@@ -1,6 +1,6 @@
 software:
   name: polispec
-  version: 0.61.3
+  version: 0.61.4
   spec_schema: polispec.app/v1
   status: released
 problem: A harness tool call can affect several projects and environments with different rules for access, release, and operator approval.
