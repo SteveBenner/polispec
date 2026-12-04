@@ -61,7 +61,7 @@ module Polispec
         value = yield
         @memo_lock.synchronize do
           @memo.shift while @memo.length >= 128
-          @memo[key] = [now, value]
+          @memo[key] = [Process.clock_gettime(Process::CLOCK_MONOTONIC), value]
         end
         value
       end
@@ -185,7 +185,7 @@ module Polispec
         label, seconds = seconds_of(window_text, MAP_WINDOWS, "24h")
         current = ledger
         stamp = epoch(current)
-        body = cached("map", 5, stamp, current.digest, label) { build_map(current, label, seconds, stamp) }
+        body = cached("map", 5, stamp, current.digest, label) { PolicySource.memoize { build_map(current, label, seconds, stamp) } }
         [body, stamp ? "#{stamp}:#{label}" : nil]
       end
 

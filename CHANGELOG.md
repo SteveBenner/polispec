@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.61.4] - 2026-12-04
+
+### Fixed
+
+- The web Map no longer fails with "The request timed out after 10.0 s" on a host with many live projects. The Map build resolved every project's policy twice and took about 12 s against the host ledger, past the browser's 10 s limit on GET requests. It now resolves each project's policy once per build (`PolicySource.memoize`), which brings the default 24 h window to about 2.8 s cold. The response cache also stamped each entry when the build started rather than when it finished, so a build slower than the 5 s cache lifetime was never served from cache; it now stamps on completion, and a repeat Map load takes about 0.3 s. No verdict changes. Not fixed: the 7 d window still reads about a week of judgment logs and takes about 11 s on this host.
+
 ## [0.61.3] - 2026-11-27
 
 ### Fixed
