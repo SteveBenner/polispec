@@ -20,15 +20,17 @@ module Polispec
       SID = /\Aases_[0-9a-f]{16}\z/.freeze
 
       class Session
-        attr_reader :sid, :kind, :project, :target_file, :target, :created
+        attr_reader :sid, :kind, :project, :target_file, :target, :created, :backend, :port
         attr_accessor :adapter_session, :stopped, :closed, :running, :used_at, :early_failure, :responded
 
-        def initialize(sid, kind, project, target_file, target)
+        def initialize(sid, kind, project, target_file, target, backend, port)
           @sid = sid
           @kind = kind
           @project = project
           @target_file = target_file
           @target = target
+          @backend = backend
+          @port = port
           @created = Time.now.utc
           @used_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           @events = []
@@ -44,6 +46,33 @@ module Polispec
           @mutex.synchronize do
             @events << [type, data]
             @cv.broadcast
+          end
+        end
+
+        def push_live(type, data)
+          @mutex.synchronize do
+            return if @stopped || @closed
+
+            @events << [type, data]
+            @cv.broadcast
+          end
+        end
+
+        def attach(id)
+          @mutex.synchronize do
+            return false if @stopped || @closed
+
+            @adapter_session = id
+            true
+          end
+        end
+
+        def halt
+          @mutex.synchronize do
+            @stopped = true
+            id = @adapter_session
+            @adapter_session = nil
+            [id, @running]
           end
         end
 
@@ -80,6 +109,8 @@ module Polispec
 
         def record_failure(error_hash)
           @mutex.synchronize do
+            return if @stopped || @closed
+
             if @responded || @events.length.positive?
               @events << ["error", error_hash]
             else
@@ -134,18 +165,24 @@ module Polispec
 
       @sessions = {}
       @lock = Mutex.new
-      @port = nil
+      @ports = {}
 
       class << self
-        def port
+        def port(backend)
           @lock.synchronize do
             Polispec::Author.ensure_available!
-            @port ||= Polispec::Author.port
+            key = backend || "default"
+            @ports[key] ||= if backend == "rllm"
+                              Polispec::Author.port(adapter: "rllm", web_adapter: Polispec::Author::WebSubprocess)
+                            else
+                              Polispec::Author.port(adapter: backend)
+                            end
           end
         end
 
         def forget_port
-          @lock.synchronize { @port = nil }
+          ports = @lock.synchronize { old = @ports.values; @ports = {}; old }
+          ports.each(&:close_all)
         end
 
         def find(sid)
@@ -196,10 +233,20 @@ module Polispec
 
           target = target_of(body)
           kind = author_kind(body, target)
+          backend = body["backend"]
+          unless backend.nil? || %w[harness-cli rllm].include?(backend)
+            raise Operator::Failure.new("invalid", "backend must be harness-cli or rllm")
+          end
+          if backend == "rllm" && !Polispec::Author::WebSubprocess.command
+            raise Operator::Failure.new("unavailable", "rLLM Author is not configured")
+          end
+          selected = backend || Polispec::Engine::Settings.author_adapter.to_s
+          selected = "harness-cli" if selected.empty?
+          session_port = port(backend)
           project = target && target["kind"] == "project" ? target["id"] : body["project"].to_s
-          session = Session.new("ases_#{SecureRandom.hex(8)}", kind, project.to_s.empty? ? nil : project.to_s, body["target_file"].to_s.empty? ? nil : body["target_file"].to_s, target)
+          session = Session.new("ases_#{SecureRandom.hex(8)}", kind, project.to_s.empty? ? nil : project.to_s, body["target_file"].to_s.empty? ? nil : body["target_file"].to_s, target, selected, session_port)
           @lock.synchronize { @sessions[session.sid] = session }
-          { "sid" => session.sid, "kind" => session.kind, "project" => session.project, "target_file" => session.target_file, "roster" => roster(session.project) }
+          { "sid" => session.sid, "kind" => session.kind, "project" => session.project, "target_file" => session.target_file, "roster" => selected == "harness-cli" ? roster(session.project) : nil, "backend" => selected }
         end
 
         def context_for(session, supplied)
@@ -240,9 +287,9 @@ module Polispec
         def relay(session)
           lambda do |event|
             type = event[:type].to_s
-            next unless PASS.include?(type)
+            next if session.stopped || !PASS.include?(type)
 
-            session.push(type, event.reject { |key, _| key == :type })
+            session.push_live(type, event.reject { |key, _| key == :type })
           end
         end
 
@@ -259,13 +306,17 @@ module Polispec
           session.used_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           Thread.new do
             begin
-              result = port.draft(kind: session.kind, intent: intent, context: context, session: session.adapter_session, on_event: relay(session))
-              session.adapter_session = result[:session]
-              session.push("draft", draft_event(session, result))
-              session.push("done", {})
+              context[:on_open] = lambda do |id|
+                session.port.close(id) unless session.attach(id)
+              end
+              result = session.port.draft(kind: session.kind, intent: intent, context: context, session: session.adapter_session, on_event: relay(session))
+              next if session.stopped
+              next unless session.attach(result[:session])
+              session.push_live("draft", draft_event(session, result))
+              session.push_live("done", {})
             rescue StandardError => e
               session.record_failure(error_hash(e)) unless session.stopped
-              session.adapter_session = nil if e.is_a?(Polispec::Author::Unavailable) && e.reason == "unknown_session"
+              session.adapter_session = nil if e.is_a?(Polispec::Author::Unavailable) && %w[unknown_session backend_failed backend_unavailable].include?(e.reason)
             ensure
               session.finish_turn
             end
@@ -275,18 +326,14 @@ module Polispec
         end
 
         def stop(session)
-          session.stopped = true
-          adapter = session.adapter_session
-          session.adapter_session = nil
-          @port&.close(adapter) if adapter
-          session.push("done", { "stopped" => true }) if session.running
+          adapter, running = session.halt
+          session.port.close(adapter) if adapter
+          session.push("done", { "stopped" => true }) if running
         end
 
         def close(session)
-          session.stopped = true
-          adapter = session.adapter_session
-          session.adapter_session = nil
-          @port&.close(adapter) if adapter
+          adapter, = session.halt
+          session.port.close(adapter) if adapter
           session.close!
           @lock.synchronize { @sessions.delete(session.sid) }
         end
@@ -300,7 +347,7 @@ module Polispec
               nil
             end
           end
-          @port.close_all if @port && @port.respond_to?(:close_all)
+          forget_port
         rescue StandardError
           nil
         end

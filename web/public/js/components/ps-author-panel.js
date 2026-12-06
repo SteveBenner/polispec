@@ -119,6 +119,9 @@ function newSession() {
     n: model.sessions.length + 1,
     uid: model.counter,
     sid: null,
+    backend: null,
+    requestedBackend: null,
+    backendPinned: false,
     items: [],
     state: "ready",
     source: null,
@@ -350,6 +353,7 @@ function stopRequest(session) {
 
 export function stopTurn(session) {
   if (!streaming(session)) return;
+  session.cancelled = true;
   const item = tailAssistant(session);
   stopRequest(session);
   endTurn(session, "Stopped");
@@ -407,6 +411,7 @@ export async function sendTurn(session, text) {
   session.firstEvent = false;
   session.turnDraft = false;
   session.restore = "";
+  session.cancelled = false;
   pushItem(session, { kind: "person", text: intent });
   pushItem(session, { kind: "assistant", text: "", live: true, thinking: true, startedAt: Date.now(), status: "" });
   setState(session, "thinking");
@@ -414,17 +419,21 @@ export async function sendTurn(session, text) {
   try {
     if (!session.sid) {
       const body = { kind: target ? target.kind : "policy" };
+      if (session.requestedBackend) body.backend = session.requestedBackend;
       if (target && target.kind === "project") body.project = target.id;
       if (target) body.target_file = `${target.kind}/${target.id}`;
       if (session.resume) body.resume = session.resume;
       const created = await post(endpoints.authorSessions, body);
       session.sid = created.sid || created.id || created.session;
+      session.backend = created.backend || session.backend;
+      session.backendPinned = true;
       session.resume = null;
       session.closed = false;
       const roster = created.roster || created;
-      session.tags = { harness: roster.harness || "", model: roster.model || "", effort: roster.effort || "" };
+      session.tags = session.backend === "harness-cli" ? { harness: roster.harness || "", model: roster.model || "", effort: roster.effort || "" } : { harness: "", model: "", effort: "" };
       emit("state", session, null);
     }
+    if (session.cancelled) return false;
     if (!session.source) openStream(session);
     await post(endpoints.authorTurns(session.sid), { intent, context: { target } });
   } catch (error) {
@@ -697,6 +706,17 @@ class PsAuthorPanel extends HTMLElement {
     this.input.setAttribute("submit", "");
     this.input.addEventListener("ps-submit", () => this.send());
     this.row = el("div", "author-composer-row");
+    this.backendSelect = document.createElement("ps-select");
+    this.backendSelect.setAttribute("label", "Author backend");
+    this.backendSelect.addEventListener("ps-change", (event) => {
+      const session = this.current();
+      if (session && !session.backendPinned) {
+        session.requestedBackend = event.detail.value === "__default" ? null : event.detail.value;
+        session.backend = session.requestedBackend;
+        this.renderComposer(session);
+      }
+    });
+    this.routing = el("p", "author-quiet text-xs");
     this.targetSelect = document.createElement("ps-select");
     this.targetSelect.setAttribute("label", "Target");
     this.targetSelect.setAttribute("hide-label", "");
@@ -725,7 +745,7 @@ class PsAuthorPanel extends HTMLElement {
     this.rate = el("p", "author-rate text-xs");
     this.rate.hidden = true;
     this.rate.setAttribute("role", "status");
-    this.composer.append(this.input, this.row, this.rate);
+    this.composer.append(this.backendSelect, this.routing, this.input, this.row, this.rate);
     this.root.append(this.head, this.meta, this.threadWrap, this.composer);
     this.renderTabs();
     this.renderSession();
@@ -784,6 +804,7 @@ class PsAuthorPanel extends HTMLElement {
 
   renderMeta(session) {
     this.tags.replaceChildren();
+    this.tags.append(el("span", "author-tag", session.backend || flag("author").default_backend || "harness-cli"));
     for (const key of ["harness", "model", "effort"]) {
       if (session.tags[key]) this.tags.append(el("span", "author-tag", session.tags[key]));
     }
@@ -793,6 +814,15 @@ class PsAuthorPanel extends HTMLElement {
   renderComposer(session) {
     const busy = streaming(session);
     const waiting = model.rateUntil && Date.now() < model.rateUntil;
+    const author = flag("author");
+    const choices = author.backends || [{ id: "harness-cli", available: true }];
+    const selected = session.backend || author.default_backend || "harness-cli";
+    const options = choices.map((item) => ({ value: item.id, label: item.id === "rllm" ? `rLLM${item.available ? "" : " (unavailable)"}` : "Claude Code / roster harness", disabled: !item.available }));
+    if (!options.some((item) => item.value === selected)) options.unshift({ value: "__default", label: `Machine default (${selected})` });
+    this.backendSelect.options = options;
+    this.backendSelect.value = options.some((item) => item.value === selected) ? selected : "__default";
+    this.backendSelect.toggleAttribute("disabled", session.backendPinned || busy);
+    this.routing.textContent = selected === "rllm" ? "Prompts and the current rulebook are sent through the operator-selected profile, which may use a cloud provider." : "";
     this.sendButton.text = busy ? "Stop" : "Send";
     this.sendButton.setAttribute("variant", busy ? "secondary" : "primary");
     this.sendButton.hidden = session.closed;

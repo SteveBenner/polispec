@@ -625,6 +625,10 @@ paths:
                   type: string
                 target_file:
                   type: string
+                backend:
+                  type: string
+                  enum: [harness-cli, rllm]
+                  description: Omit to use the machine's configured Author adapter.
                 resume:
                   type: string
       responses:
@@ -1278,7 +1282,23 @@ components:
           required: [author, feed, description, delegate]
           properties:
             author:
-              $ref: "#/components/schemas/Flag"
+              allOf:
+              - $ref: "#/components/schemas/Flag"
+              - type: object
+                properties:
+                  default_backend:
+                    type: string
+                  backends:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, available]
+                      properties:
+                        id:
+                          type: string
+                          enum: [harness-cli, rllm]
+                        available:
+                          type: boolean
             feed:
               $ref: "#/components/schemas/Flag"
             description:
@@ -2945,11 +2965,15 @@ components:
       - sid
       - kind
       - roster
+      - backend
       properties:
         sid:
           type: string
         kind:
           type: string
+        backend:
+          type: string
+          description: Selected Author adapter for this session.
         project:
           type: string
           nullable: true
@@ -2958,6 +2982,7 @@ components:
           nullable: true
         roster:
           type: object
+          nullable: true
           required: []
           properties:
             harness:

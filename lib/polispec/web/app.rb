@@ -151,7 +151,12 @@ module Polispec
         elsif !Engine::Settings.author_enabled?
           { "enabled" => false, "reason" => "polispec.author.enabled is off" }
         else
-          { "enabled" => true, "reason" => nil }
+          selected = Engine::Settings.author_adapter.to_s
+          selected = "harness-cli" if selected.empty?
+          { "enabled" => true, "reason" => nil, "default_backend" => selected, "backends" => [
+            { "id" => "harness-cli", "available" => true },
+            { "id" => "rllm", "available" => !Polispec::Author::WebSubprocess.command.nil? }
+          ] }
         end
       rescue StandardError
         { "enabled" => false, "reason" => "the author state could not be read" }

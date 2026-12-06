@@ -8,9 +8,10 @@ module Polispec
     class Standalone
       Entry = Struct.new(:id, :handle, :adapter, :lock, :used_at, :findings, :adapter_id)
 
-      def initialize(adapter: nil)
+      def initialize(adapter: nil, web_adapter: nil)
         @adapter_id = (adapter || Engine::Settings.author_adapter).to_s
         @adapter_id = BUILTIN if @adapter_id.empty?
+        @web_adapter = web_adapter
         @entries = {}
         @mutex = Mutex.new
         @reaper = nil
@@ -30,6 +31,7 @@ module Polispec
         entry = session ? fetch(session) : open_entry(kind, context, relay)
         fresh = session.nil?
         begin
+          context[:on_open].call(entry.id) if fresh && context[:on_open]
           text = Prompt.user_turn(intent, entry.findings)
           Bounds.take_turn
           started = clock
@@ -41,7 +43,7 @@ module Polispec
           announce("turn", entry, duration_ms: ((clock - started) * 1000).round, cost: done.is_a?(Hash) ? done[:cost] : nil)
           built.merge(adapter: entry.adapter_id, session: entry.id)
         rescue StandardError => e
-          close(entry.id) if fresh
+          close(entry.id) if fresh || @web_adapter
           raise Author.translate(e)
         end
       end
@@ -61,6 +63,9 @@ module Polispec
 
       def close_all
         @mutex.synchronize { @entries.keys }.each { |id| close(id) }
+        @reaper&.kill
+        @reaper&.join
+        @reaper = nil
       end
 
       def open_sessions
@@ -91,7 +96,7 @@ module Polispec
       end
 
       def open_entry(kind, context, relay)
-        klass = Author.registry[@adapter_id]
+        klass = @web_adapter || Author.registry[@adapter_id]
         extension = klass ? nil : extension_adapter
         unless klass || extension
           known = Author.registry.keys.sort.join(", ")

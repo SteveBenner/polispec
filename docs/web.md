@@ -205,6 +205,8 @@ There is no database. Everything the web app shows is read from files polispec a
 
 Author sessions keep their scratch directories and their lock files under `<state home>/author`. The change records, the sessions record and the judgment stream are polispec's own records, written by the commands and the hooks, and the web app only reads them.
 
+The Author panel offers the roster-backed harness and, when the operator configures it, rLLM. The choice belongs to a draft session and remains selected when it is restarted. With rLLM, prompts and the current rulebook follow the operator-selected profile, which may use a cloud provider. The browser cannot choose the profile or its credentials. Drafts are validated and planned before review; authoring does not apply a rulebook.
+
 ## The API
 
 The JSON API is under `/api/v1`. [`web/public/openapi.yml`](../web/public/openapi.yml) is its contract, and the running server also serves it at `/openapi.yml`. In short:

@@ -91,9 +91,9 @@ module Polispec
         true
       end
 
-      def port(adapter: nil)
+      def port(adapter: nil, web_adapter: nil)
         ensure_available!
-        Port.new(Standalone.new(adapter: adapter))
+        Port.new(Standalone.new(adapter: adapter, web_adapter: web_adapter))
       end
 
       def draft(kind:, intent:, context: {}, session: nil, on_event: nil, adapter: nil)
@@ -217,3 +217,4 @@ require_relative "author/bounds"
 require_relative "author/prompt"
 require_relative "author/draft"
 require_relative "author/standalone"
+require_relative "author/web_subprocess"
