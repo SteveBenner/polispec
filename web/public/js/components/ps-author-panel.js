@@ -9,7 +9,7 @@ import "./ps-select.js";
 import "./ps-textarea.js";
 import "./ps-command.js";
 import { get, post, del, BASE, endpoints } from "../core/api.js";
-import { flag } from "../core/store.js";
+import { app, flag } from "../core/store.js";
 import { announce } from "../core/announce.js";
 import { middleTruncate } from "../core/format.js";
 import * as router from "../core/router.js";
@@ -804,7 +804,8 @@ class PsAuthorPanel extends HTMLElement {
 
   renderMeta(session) {
     this.tags.replaceChildren();
-    this.tags.append(el("span", "author-tag", session.backend || flag("author").default_backend || "harness-cli"));
+    const defaultBackend = app.get().config?.flags?.author?.default_backend || "harness-cli";
+    this.tags.append(el("span", "author-tag", session.backend || defaultBackend));
     for (const key of ["harness", "model", "effort"]) {
       if (session.tags[key]) this.tags.append(el("span", "author-tag", session.tags[key]));
     }
@@ -814,7 +815,7 @@ class PsAuthorPanel extends HTMLElement {
   renderComposer(session) {
     const busy = streaming(session);
     const waiting = model.rateUntil && Date.now() < model.rateUntil;
-    const author = flag("author");
+    const author = app.get().config?.flags?.author || {};
     const choices = author.backends || [{ id: "harness-cli", available: true }];
     const selected = session.backend || author.default_backend || "harness-cli";
     const options = choices.map((item) => ({ value: item.id, label: item.id === "rllm" ? `rLLM${item.available ? "" : " (unavailable)"}` : "Claude Code / roster harness", disabled: !item.available }));
