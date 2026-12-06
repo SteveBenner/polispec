@@ -107,7 +107,8 @@ module Polispec
         return nil unless ports && ports.respond_to?(:author)
 
         ports.author
-      rescue StandardError, LoadError
+      rescue StandardError, LoadError => error
+        Events.emit("polispec.finding", kind: "author_extension_unavailable", detail: "loading the Author extension failed: #{error.class}")
         nil
       end
 
@@ -116,7 +117,8 @@ module Polispec
         return [] unless chain && chain.respond_to?(:adapter_names)
 
         Array(chain.adapter_names).filter_map { |name| extension_id_of(name) }.uniq
-      rescue StandardError, LoadError
+      rescue StandardError, LoadError => error
+        Events.emit("polispec.finding", kind: "author_extension_unavailable", detail: "listing Author extensions failed: #{error.class}")
         []
       end
 

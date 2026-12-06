@@ -182,7 +182,11 @@ module Polispec
 
         def forget_port
           ports = @lock.synchronize { old = @ports.values; @ports = {}; old }
-          ports.each(&:close_all)
+          ports.each do |port|
+            port.close_all
+          rescue StandardError => error
+            Events.emit("polispec.finding", kind: "author_close_failed", detail: "closing the Author port failed: #{error.class}")
+          end
         end
 
         def find(sid)
@@ -273,15 +277,21 @@ module Polispec
         def draft_event(session, result)
           findings = Array(result[:findings]).map { |item| finding(item) }
           yaml = result[:yaml]
-          refused = false
-          if yaml && Description.ahead_of_runtime?
-            refused = (YAML.safe_load(yaml, permitted_classes: [Date, Time], aliases: false) || {})["description"] ? true : false rescue false
-          end
           {
             "target" => session.target, "yaml" => yaml, "rationale" => result[:rationale].to_s, "adapter" => result[:adapter], "session" => result[:session],
             "validation" => { "ok" => findings.none? { |item| item["severity"] == "error" } && !yaml.nil?, "findings" => findings },
-            "plan" => result[:plan], "description_refused" => refused
+            "plan" => result[:plan], "description_refused" => description_refused?(yaml)
           }
+        end
+
+        def description_refused?(yaml)
+          return false unless yaml && Description.ahead_of_runtime?
+
+          document = YAML.safe_load(yaml, permitted_classes: [Date, Time], aliases: false)
+          document.is_a?(Hash) && !!document["description"]
+        rescue Psych::Exception => error
+          Events.emit("polispec.finding", kind: "author_description_unreadable", detail: "reading the draft description failed: #{error.class}")
+          true
         end
 
         def relay(session)
@@ -334,6 +344,7 @@ module Polispec
         def close(session)
           adapter, = session.halt
           session.port.close(adapter) if adapter
+        ensure
           session.close!
           @lock.synchronize { @sessions.delete(session.sid) }
         end
@@ -341,15 +352,12 @@ module Polispec
         def close_all
           list = @lock.synchronize { @sessions.values }
           list.each do |session|
-            begin
-              close(session)
-            rescue StandardError
-              nil
-            end
+            close(session)
+          rescue StandardError => error
+            Events.emit("polispec.finding", kind: "author_close_failed", detail: "closing an Author session failed: #{error.class}")
           end
+        ensure
           forget_port
-        rescue StandardError
-          nil
         end
       end
     end

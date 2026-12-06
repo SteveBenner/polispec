@@ -130,7 +130,8 @@ module Polispec
 
       def epoch
         Polispec::Effect.epoch
-      rescue StandardError
+      rescue StandardError => error
+        Events.emit("polispec.finding", kind: "web_epoch_unavailable", detail: "reading the web policy epoch failed: #{error.class}")
         nil
       end
 

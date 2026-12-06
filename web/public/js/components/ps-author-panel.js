@@ -219,10 +219,11 @@ function armTimeout(session) {
   clearTimeout(session.turnTimer);
   session.turnTimer = setTimeout(() => {
     if (!streaming(session)) return;
+    session.cancelled = true;
     stopRequest(session);
     endTurn(session, "");
-    pushItem(session, { kind: "error", title: "This turn took longer than 3 minutes and was stopped.", detail: "Turn timeout after 180 s", retry: true, intent: session.lastIntent });
-    announce("This turn took longer than 3 minutes and was stopped.", { assertive: true });
+    pushItem(session, { kind: "error", title: "This turn took longer than 3 minutes.", detail: "Turn timeout after 180 s", retry: true, intent: session.lastIntent });
+    announce("This turn took longer than 3 minutes.", { assertive: true });
   }, TURN_LIMIT_MS);
 }
 
@@ -346,24 +347,51 @@ function openStream(session) {
   });
 }
 
-function stopRequest(session) {
-  if (!session.sid) return Promise.resolve();
-  return post(endpoints.authorStop(session.sid), {}).catch(() => null);
+async function stopRequest(session) {
+  if (!session.sid) return true;
+  try {
+    await post(endpoints.authorStop(session.sid), {});
+    return true;
+  } catch (error) {
+    if (error.status === 404) return true;
+    const title = "Could not confirm that the Author turn stopped.";
+    pushItem(session, { kind: "error", title, detail: error.message, retry: false });
+    announce(title, { assertive: true });
+    return false;
+  }
 }
 
 export function stopTurn(session) {
   if (!streaming(session)) return;
   session.cancelled = true;
   const item = tailAssistant(session);
-  stopRequest(session);
-  endTurn(session, "Stopped");
+  stopRequest(session).then((stopped) => {
+    if (stopped) announce("Turn stopped");
+  });
+  endTurn(session, "");
   if (item && item.text) {
     item.stopped = true;
     touch(session, item);
   }
 }
 
+async function closeRemoteSession(session) {
+  if (!session.sid) return true;
+  try {
+    await del(endpoints.authorSession(session.sid));
+    return true;
+  } catch (error) {
+    if (error.status === 404) return true;
+    const title = "Could not close the Author session.";
+    pushItem(session, { kind: "error", title, detail: error.message, retry: false });
+    announce(title, { assertive: true });
+    return false;
+  }
+}
+
 export async function closeSession(session) {
+  if (!model.sessions.includes(session) || !(await closeRemoteSession(session))) return;
+  session.cancelled = true;
   stopSource(session);
   clearTimeout(session.turnTimer);
   const index = model.sessions.indexOf(session);
@@ -372,7 +400,6 @@ export async function closeSession(session) {
   labelSessions();
   model.active = Math.max(0, Math.min(model.active, model.sessions.length - 1));
   emit("sessions", null, null);
-  if (session.sid) await del(endpoints.authorSession(session.sid)).catch(() => null);
 }
 
 function refusal(session, error) {
@@ -425,6 +452,10 @@ export async function sendTurn(session, text) {
       if (session.resume) body.resume = session.resume;
       const created = await post(endpoints.authorSessions, body);
       session.sid = created.sid || created.id || created.session;
+      if (!model.sessions.includes(session)) {
+        await closeRemoteSession(session);
+        return false;
+      }
       session.backend = created.backend || session.backend;
       session.backendPinned = true;
       session.resume = null;
