@@ -1,7 +1,7 @@
 schema: rplugin/v1
 id: polispec
 name: Polispec
-version: 0.61.6
+version: 0.62.0
 rplugin: ">= 1.17.0"
 native: true
 description: "Spec-based policy guardrails for agentic development and operations: committed environment policies and deterministic harness controls, with explicit backend capabilities and enforcement limits."
@@ -35,6 +35,7 @@ settings:
   - { key: polispec.global.path, type: string, default: polispec, scopes: [machine], description: "Directory inside polispec.global.repo that holds global.yml, profiles.yml and modules/." }
   - { key: polispec.operator, type: string, default: "the operator", scopes: [machine], description: "How deny and next-step messages name the person who promotes to stable and redeems allow-once." }
   - { key: polispec.supervisor.status_command, type: string, default: "", scopes: [machine], description: "Command (argv, no shell) that prints JSON {\"units\": [...], \"pids\": [...]} for the components a supervisor runs. Rules with match.supervised read it; unset means the predicate is unavailable. RPLUGIN_POLISPEC_POLISPEC_SUPERVISOR_STATUS_COMMAND overrides it." }
+  - { key: polispec.claims.status_command, type: string, default: "", scopes: [machine], description: "Command (argv, no shell) that reads JSON {\"path\": ..., \"pids\": [...]} on stdin and prints JSON {\"required\": bool, \"claimed\": bool, \"reason\": str}. Rules with match.claim_missing read it; unset means the predicate is unavailable. RPLUGIN_POLISPEC_POLISPEC_CLAIMS_STATUS_COMMAND overrides it." }
   - { key: polispec.exposure.audit_command, type: string, default: "", scopes: [machine], description: "Command (argv, no shell) that polispec exposure scan runs in the repository to audit the commits a push would publish to a public remote. It receives POLISPEC_EXPOSURE_REPO, POLISPEC_EXPOSURE_FROM, POLISPEC_EXPOSURE_TO and POLISPEC_EXPOSURE_REMOTE; exit 0 is clean and records an attestation. Unset means the verb refuses. RPLUGIN_POLISPEC_POLISPEC_EXPOSURE_AUDIT_COMMAND overrides it." }
   - { key: polispec.pin.allowed_signers, type: string, default: "", scopes: [machine], description: "An ssh allowed-signers file. When set, polispec pin runs git verify-tag against it and refuses an unsigned or unverified tag; unset, pin prints that the tag is not signature-checked." }
   - { key: polispec.exposure.visibility_file, type: path, default: "~/.config/release-gate/visibility.yml", scopes: [machine], description: "YAML file whose public_remotes and private_remotes lists hold case-insensitive globs over a normalized remote (host/owner/repo). A public match wins, then a private one; a github.com remote in neither list is asked of gh. RPLUGIN_POLISPEC_POLISPEC_EXPOSURE_VISIBILITY_FILE overrides it." }

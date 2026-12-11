@@ -115,6 +115,7 @@ $defs:
       delete_protected_file: { const: true }
       delete_unbacked: { const: true }
       supervised: { const: true }
+      claim_missing: { const: true }
       pin_regress: { const: true }
       tag_claimed: { const: true }
       base_unpushed: { const: true }

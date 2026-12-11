@@ -170,6 +170,7 @@ $defs:
       delete_protected_file: { type: boolean }
       delete_unbacked: { type: boolean }
       supervised: { type: boolean }
+      claim_missing: { type: boolean }
       pin_regress: { type: boolean }
       tag_claimed: { type: boolean }
       base_unpushed: { type: boolean }

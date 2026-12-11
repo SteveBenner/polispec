@@ -6,7 +6,7 @@ require_relative "git_safe"
 
 module Polispec
   module Predicates
-    NAMES = %w[lock_held live_binary delete_protected delete_protected_file delete_unbacked supervised pin_regress tag_claimed base_unpushed public_remote public_path push_unscanned in_development].freeze
+    NAMES = %w[lock_held live_binary delete_protected delete_protected_file delete_unbacked supervised claim_missing pin_regress tag_claimed base_unpushed public_remote public_path push_unscanned in_development].freeze
     BUDGET = 2.0
     FAIL_CLOSED = %w[delete_protected delete_protected_file delete_unbacked supervised pin_regress tag_claimed base_unpushed public_remote public_path push_unscanned].freeze
     CONTENTS_LEAVES = %w[* .* .[!.]* ..?* .??*].freeze
@@ -15,6 +15,8 @@ module Polispec
     CALLER = :polispec_caller_pid
     SUPERVISOR_TTL = 60
     SUPERVISOR_TIMEOUT = 1.0
+    CLAIMS_TTL = 5
+    CLAIMS_TIMEOUT = 1.0
     STALE_FETCH = 3600
     ZERO = /\A0+\z/.freeze
     DEV_HISTORY_NAMES = %w[DECISIONS.md TOKENS.jsonl].freeze
@@ -111,10 +113,15 @@ module Polispec
       Result.new(false, nil, finding)
     end
 
-    def capture(argv, dir: nil, env: {}, timeout: nil)
+    def capture(argv, dir: nil, env: {}, timeout: nil, input: nil)
       limit = [remaining, timeout || BUDGET].min
       options = dir ? { chdir: dir } : {}
       Open3.popen3(env, *argv, **options) do |stdin, stdout, stderr, thread|
+        begin
+          stdin.write(input) if input
+        rescue Errno::EPIPE
+          nil
+        end
         stdin.close
         reader = Thread.new { stdout.read }
         drain = Thread.new { stderr.read }
@@ -432,6 +439,77 @@ module Polispec
       tmp = "#{cache_file}.#{Process.pid}"
       File.write(tmp, JSON.generate("argv" => argv, "fetched_at" => Time.now.to_f, "units" => parsed[:units], "pids" => parsed[:pids]), perm: 0o600)
       File.rename(tmp, cache_file)
+    rescue SystemCallError
+      nil
+    end
+
+    def check_claim_missing(action, _ctx)
+      return no unless action.action_class == "fs.write"
+
+      path = hint(action)["path"]
+      return no if path.to_s.empty? || Engine.store_ref?(path)
+
+      argv = Engine::Settings.argv(Engine::Settings::CLAIMS_KEY)
+      return no("polispec.claims.status_command is not set; claim_missing is unavailable") if argv.empty?
+
+      pids = ancestors(Thread.current[CALLER] || Process.pid)
+      target = File.expand_path(path)
+      reply = cached_claims(argv, pids, target) || fresh_claims(argv, pids, target)
+      return no(reply[:finding]) unless reply[:ok]
+
+      reply[:required] && !reply[:claimed] ? yes("no live claim: #{reply[:reason]}") : no
+    end
+
+    def fresh_claims(argv, pids, target)
+      request = JSON.generate("path" => target, "pids" => pids)
+      out, status, = capture(argv, timeout: CLAIMS_TIMEOUT, input: request)
+      return { ok: false, finding: "claims status command exited #{status.exitstatus}" } unless status.success?
+
+      parsed = parse_claims(out)
+      return { ok: false, finding: "claims status command printed unparseable output" } unless parsed
+
+      write_claims_cache(argv, pids, target, parsed)
+      parsed.merge(ok: true)
+    rescue Expired
+      { ok: false, finding: "claims status command exceeded #{CLAIMS_TIMEOUT} s" }
+    rescue StandardError => e
+      { ok: false, finding: "claims status command failed: #{e.message}" }
+    end
+
+    def parse_claims(text)
+      data = JSON.parse(text)
+      return nil unless data.is_a?(Hash) && [true, false].include?(data["required"]) && [true, false].include?(data["claimed"])
+
+      { required: data["required"], claimed: data["claimed"], reason: data["reason"].to_s }
+    rescue JSON::ParserError
+      nil
+    end
+
+    def claims_file(argv, pids, target)
+      key = Digest::SHA256.hexdigest(JSON.generate([argv, pids, target]))
+      File.join(cache_dir, "claims-#{key[0, 32]}.json")
+    end
+
+    def cached_claims(argv, pids, target)
+      data = JSON.parse(File.read(claims_file(argv, pids, target)))
+      return nil unless Time.now.to_f - data["fetched_at"].to_f < CLAIMS_TTL && [true, false].include?(data["required"]) && [true, false].include?(data["claimed"])
+
+      { ok: true, required: data["required"], claimed: data["claimed"], reason: data["reason"].to_s }
+    rescue SystemCallError, JSON::ParserError, TypeError
+      nil
+    end
+
+    def write_claims_cache(argv, pids, target, parsed)
+      FileUtils.mkdir_p(cache_dir, mode: 0o700)
+      Dir.glob(File.join(cache_dir, "claims-*.json")).each do |stale|
+        File.delete(stale) if Time.now - File.mtime(stale) > 60
+      rescue SystemCallError
+        next
+      end
+      file = claims_file(argv, pids, target)
+      tmp = "#{file}.#{Process.pid}"
+      File.write(tmp, JSON.generate(parsed.merge(fetched_at: Time.now.to_f)), perm: 0o600)
+      File.rename(tmp, file)
     rescue SystemCallError
       nil
     end

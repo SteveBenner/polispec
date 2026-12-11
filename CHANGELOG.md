@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.62.0] - 2026-12-11
+
+### Added
+
+- A rule can match `claim_missing`. It matches an `fs.write` with a path when the command in the new setting `polispec.claims.status_command` reports that the writing agent needs a claim and has none. The command is run without a shell and a 1 s timeout, receives `{"path", "pids"}` on stdin, where `pids` are the caller's ancestor processes, and prints `{"required", "claimed", "reason"}`. Replies are cached for 5 s. An unset setting, a timeout, a failing command, or output that does not parse never matches and raises a finding. Harness controls accept the key as a dynamic match. No existing verdict changes, because no shipped rule uses it. The smoke comparison against 0.61.6 differs only in the new setting appearing in `settings list`, the new key appearing in the harness grammar catalogue, and the version number.
+
 ## [0.61.6] - 2026-12-05
 
 ### Fixed
