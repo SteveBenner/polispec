@@ -1,5 +1,7 @@
 # Features
 
+Test health bootstrap passed isolated command checks and three deployment smoke scenarios in the 0.62.1 candidate. Installation is pending. An operator can approve a pinned test health command for a scaffold placeholder without changing the stable promotion gates.
+
 Registry version: 0.35.1. Harness-control evidence audited on 2026-10-13. The existing capability table is retained below; the numbered additions distinguish an installed CLI from native or privileged enforcement. Since 0.23.0 `harness_controls` is enabled; since 0.45.1 `sealed_plane` is enabled by operator direction. No lock certification or live-project activation is claimed.
 
 | Capability | Build | Deployment | Verification |

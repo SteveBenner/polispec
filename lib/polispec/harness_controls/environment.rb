@@ -1,4 +1,5 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: true
 # SPDX-License-Identifier: MIT
 
 require "etc"
@@ -352,7 +353,7 @@ module Polispec
         context_host = context && context["status"] == "success" ? context["stdout"].strip.delete_prefix('"').delete_suffix('"') : ""
         rootless_context = context_host.start_with?("unix:///run/user/")
         rootless = rootless_socket == "reachable" || rootless_info == true || rootless_context
-        daemon_reachable = info && info["status"] == "success"
+        daemon_reachable = info&.fetch("status", nil) == "success"
         reachable_rootful = rootful["access"] == "reachable" || (daemon_reachable && !rootless)
         group_authority = groups.include?("docker")
         evidence = []

@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.62.1] - 2026-12-25
+
+- When the Docker CLI is absent, keep access unknown and record a Boolean for observed root-equivalent access. A null value previously caused the scanner to reject its own entry.
+
+- Add operator-confirmed test health bootstrap for a scaffold placeholder that would otherwise prevent the first healthy deployment and block stable promotion.
+
 ## [0.62.0] - 2026-12-11
 
 ### Added

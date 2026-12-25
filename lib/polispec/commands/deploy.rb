@@ -1,4 +1,5 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: true
 # SPDX-License-Identifier: MIT
 
 require_relative "../operator/gates"
@@ -7,7 +8,7 @@ require_relative "../operator/deploy"
 module Polispec
   module Commands
     class Deploy
-      USAGE = "usage: polispec deploy <project> <test|stable> [--tag vX.Y.Z] [--skip-drain] [--dry-run] [--json]"
+      USAGE = "usage: polispec deploy <project> <test|stable> [--tag vX.Y.Z] [--bootstrap-health SHA] [--skip-drain] [--dry-run] [--json]"
 
       def run(args)
         args = args.dup
@@ -15,10 +16,14 @@ module Polispec
         dry_run = args.delete("--dry-run")
         skip_drain = args.delete("--skip-drain")
         tag = extract_tag(args)
+        if (index = args.index("--bootstrap-health"))
+          return usage unless args[index + 1]&.match?(/\A[0-9a-f]{40}\z/)
+          _, health_sha = args.slice!(index, 2)
+        end
         return usage unless args.length == 2
 
         Polispec::Trace.info("deploy options", project: args[0], env: args[1], tag: tag, dry_run: dry_run ? "yes" : nil, skip_drain: skip_drain ? "yes" : nil) if Polispec::Trace.on?
-        result = Polispec::Operator::Deploy.call(args[0], args[1], tag: tag, dry_run: !dry_run.nil?, skip_drain: !skip_drain.nil?)
+        result = Polispec::Operator::Deploy.call(args[0], args[1], tag: tag, dry_run: !dry_run.nil?, skip_drain: !skip_drain.nil?, health_sha: health_sha)
         json ? puts(JSON.generate(result)) : print_text(result)
         0
       rescue Polispec::Operator::Failure => e
@@ -53,6 +58,7 @@ module Polispec
           puts "dry run: deploy #{result['project']} #{result['env']} into #{result['dir']} from #{result['source']}"
           Array(result["steps"]).each { |step| puts "  step: #{step}" }
           puts "  deploy block: #{result['deploy_source']}" if result["deploy_source"]
+          puts "  health: #{result['health']['run'].inspect}" if result["deploy_source"]&.start_with?("health:")
           return
         end
 

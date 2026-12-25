@@ -1,5 +1,11 @@
 # Operator guide
 
+## Test health bootstrap
+
+Run `polispec deploy PROJECT test --bootstrap-health FULL_SHA --dry-run --json` to review the health command from the current test commit. Inspect the referenced code at that commit before running the command without `--dry-run`. The operator must confirm the project and commit at a terminal after reviewing the displayed command. This applies to one in-place test deployment with the exact service scaffold placeholder. Normal deployments continue to use the trusted policy.
+
+Reject a different branch tip, a dirty or mismatched checkout, missing health command, existing real health check, non-test tier, or changed deployment strategy. Preserve the trusted deployment steps, timeouts, and other settings. Record the command source and actual exit status through normal deployment accounting. Only a successful check on the requested commit can satisfy G-TESTED. Stable promotion and signing remain separate operator actions.
+
 `polispec promote` moves code between branches and `polispec deploy` puts a branch or tag into an environment checkout. Both read the project from the ledger and the promotion policy from the trust ref (`PolicySource.load`), never from the working tree. Both accept `--json` and `--dry-run`.
 
 ```

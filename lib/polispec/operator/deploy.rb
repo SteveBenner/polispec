@@ -1,10 +1,12 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: true
 # SPDX-License-Identifier: MIT
 
 require "net/http"
 require "uri"
 require_relative "git"
 require_relative "gates"
+require_relative "deploy_health"
 require_relative "../delegate"
 
 module Polispec
@@ -22,7 +24,10 @@ module Polispec
 
       module_function
 
-      def call(project_id, env, tag: nil, confirmed: false, dry_run: false, skip_drain: false)
+      def call(project_id, env, tag: nil, confirmed: false, dry_run: false, skip_drain: false, health_sha: nil)
+        if health_sha && (env != "test" || !/\A[0-9a-f]{40}\z/.match?(health_sha))
+          raise Failure.new("invalid_health_source", "health bootstrap requires test and a full commit id")
+        end
         name = env.to_s == "prod" ? "stable" : env.to_s
         raise Failure.new("invalid_env", "env must name a deployable environment") unless ENV_PATTERN.match?(name) && name != "dev"
         raise Failure.new("tag_unsupported", "test deploys follow the branch tip; --tag applies to stable only") if tag && name == "test"
@@ -35,16 +40,19 @@ module Polispec
         raise Failure.new("skip_drain_unsupported", "--skip-drain applies to stable only") if skip_drain && name == "test"
 
         Gates.with_lock("deploy-#{project.id}-#{name}") do
-          Polispec::Trace.step("deploy #{name}", project: project.id, tag: tag, dry_run: dry_run ? "yes" : nil) { deploy(project, name, tag, confirmed, dry_run, skip_drain) }
+          Polispec::Trace.step("deploy #{name}", project: project.id, tag: tag, dry_run: dry_run ? "yes" : nil) { deploy(project, name, tag, confirmed, dry_run, skip_drain, health_sha) }
         end
       end
 
-      def deploy(project, name, tag, confirmed, dry_run, skip_drain = false)
+      def deploy(project, name, tag, confirmed, dry_run, skip_drain = false, health_sha = nil)
         started = Gates.now_ms
         config = project.environment(Gates.env_key(name))
         settings = config["deploy"]
         deploy_source = nil
-        if !settings.is_a?(Hash) && name == "test"
+        if health_sha
+          settings = bootstrap_health(project, config, health_sha, dry_run)
+          deploy_source = "health:#{health_sha}"
+        elsif !settings.is_a?(Hash) && name == "test"
           settings, deploy_source = bootstrap_deploy(project, name)
           config = config.merge("deploy" => settings) if settings
         end
@@ -102,6 +110,7 @@ module Polispec
         ctx = early
         unless started
           sha, resolved = Polispec::Trace.step("checkout") { checkout(git, name, config, tag) }
+          verify_health_source(git, sha, settings) if settings[:health_commit]
           version = Gates.version_at(git, sha)
           Polispec::Trace.info("checked out", sha: sha.to_s[0, 12], tag: resolved, version: version) if Polispec::Trace.on?
           ctx = context_for(project, name, dir, sha, version, resolved, git, guard)
@@ -115,6 +124,7 @@ module Polispec
         elsif outcome[:code]
           { "status" => "failed", "detail" => outcome[:detail] }
         else
+          verify_health_source(git, sha, settings) if settings[:health_commit]
           Polispec::Trace.step("health") { check_health(settings["health"], ctx) }
         end
         { git: git, sha: sha, tag: resolved, version: version, dir: dir, outcome: outcome, health: health, drain: drain.empty? ? nil : drain, detail: outcome[:detail] }
