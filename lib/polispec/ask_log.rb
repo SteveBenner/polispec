@@ -4,6 +4,7 @@
 require "fileutils"
 require "json"
 require "time"
+require_relative "sessions"
 
 module Polispec
   module AskLog
@@ -66,6 +67,20 @@ module Polispec
         end
       end
       list
+    end
+
+    def tally(seconds, now: Time.now)
+      cutoff = now - seconds
+      calls = Sessions.tail_judgments(cutoff).length
+      asks = records.count { |row| row["event"] == "asked" && (at = Sessions.stamp(row["ts"])) && at >= cutoff }
+      [calls, asks]
+    end
+
+    def last_report
+      file = State.log_path("asks_reports")
+      return nil unless File.file?(file)
+
+      File.foreach(file).filter_map { |line| State.parse_line(line) }.filter_map { |row| Sessions.stamp(row["ts"]) }.max
     end
 
     def tool_use_id(raw)

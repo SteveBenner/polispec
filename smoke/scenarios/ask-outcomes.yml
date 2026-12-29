@@ -4,6 +4,9 @@ summary: an ask the guard renders writes one asked row and a post-tool event for
 requires: [harness_controls]
 fixture:
   enforce: enforce
+  global: files
+  global_files:
+    "global.yml": "schema: polispec.global/v1\nsummary: Smoke baseline with one rule that nothing hits.\nrules:\n  - { id: SMOKE-NEVER, match: { class: [secrets.read], env: prod }, verdict: deny, reason: \"smoke baseline: no production secrets\" }\n"
   projects:
     - id: shop
       variant: service
@@ -84,3 +87,30 @@ steps:
   - name: the log is unchanged and no open file exists
     run: [sh, -c, 'test "$(wc -l < "$1")" -eq 2 && test ! -e "$2"', sh, "{{scratch}}/state/asks.jsonl", "{{scratch}}/state/asks.open"]
     expect: { exit: 0 }
+  - name: a fixture journal holds 100 judged calls, 25 asks and the outcomes the report must count
+    run: [ruby, -rjson, -rtime, -rfileutils, -e, 'dir = ARGV[0]; FileUtils.mkdir_p(dir); now = Time.now.utc; calls = []; asks = []; 100.times { |i| calls << { "schema" => "polispec.judgment/v1", "id" => format("jdg_%012x", i), "ts" => (now - 7200 - i).iso8601(3), "action" => { "tool" => "Bash", "harness" => "claude", "session_id" => "fx" }, "targets" => [{ "project" => "shop", "verdict" => "allow", "rule_id" => "R-DEV", "rows" => [] }], "control" => nil, "outcome" => { "verdict" => "allow", "rule_id" => "R-DEV", "rendered" => "none" } } }; ask = lambda { |id, at, rule, extra| { "schema" => "polispec.ask/v1", "event" => "asked", "ts" => at.iso8601(3), "judgment_id" => id, "session_id" => "fx", "harness" => "claude", "project" => "shop", "tier" => "live", "rules" => [rule], "rendered" => "ask" }.merge(extra) }; 20.times { |i| id = format("jdg_a%011x", i); at = now - 3600; asks << ask.call(id, at, "RULE-A", {}); asks << { "schema" => "polispec.ask/v1", "event" => "settled", "ts" => (at + 2).iso8601(3), "judgment_id" => id, "outcome" => "ran", "latency_ms" => 2000, "basis" => "post_tool" } }; asks << ask.call("jdg_b00000000000", now - 3600, "RULE-B", {}); asks << { "schema" => "polispec.ask/v1", "event" => "settled", "ts" => (now - 3596).iso8601(3), "judgment_id" => "jdg_b00000000000", "outcome" => "ran", "latency_ms" => 4000, "basis" => "post_tool" }; 2.times { |i| asks << ask.call(format("jdg_b%011x", i + 1), now - 7200, "RULE-B", {}) }; asks << ask.call("jdg_c00000000000", now - 60, "RULE-C", {}); asks << ask.call("jdg_d00000000000", now - 3600, "RULE-D", { "rendered" => "deny", "allow_once_id" => "alo_fixture1", "harness" => "codex" }); File.write(File.join(dir, "judgments.jsonl"), calls.map { |row| JSON.generate(row) + "\n" }.join); File.write(File.join(dir, "asks.jsonl"), asks.map { |row| JSON.generate(row) + "\n" }.join); File.write(ARGV[1], [{ "event" => "issued", "id" => "alo_fixture1", "project" => "shop", "issued_at" => (now - 3600).iso8601 }, { "event" => "consumed", "id" => "alo_fixture1", "project" => "shop", "consumed_at" => (now - 3593).iso8601 }].map { |row| JSON.generate(row) + "\n" }.join)', "{{scratch}}/fixture-state", "{{scratch}}/allow_once.jsonl"]
+    expect: { exit: 0 }
+  - name: the report as json counts the calls, the asks, the budget line and the outcomes
+    run: ["{{polispec}}", asks, report, --since, 30d, --json]
+    env: { POLISPEC_STATE_HOME: "{{scratch}}/fixture-state" }
+    expect:
+      exit: 0
+      json: { since: "30d", calls: 100, asks: 25, asks_per_1000: 250.0, budget_per_1000: 1.0, over_budget: true, outcomes: { ran: 22, not_run: 2, open: 1 } }
+  - name: the per-rule rows, the convert list and the retire list hold what the fixture built
+    run: [sh, -c, '"$1" asks report --since 30d --json | ruby -rjson -e "r = JSON.parse(STDIN.read); a = r[%q(by_rule)].find { |x| x[%q(key)] == %q(RULE-A) }; b = r[%q(by_rule)].find { |x| x[%q(key)] == %q(RULE-B) }; d = r[%q(by_rule)].find { |x| x[%q(key)] == %q(RULE-D) }; ok = a[%q(asks)] == 20 && a[%q(ran_share)] == 1.0 && a[%q(median_ms)] == 2000 && a[%q(within_10s_share)] == 1.0 && b[%q(asks)] == 3 && b[%q(not_run)] == 2 && b[%q(ran_share)].between?(0.33, 0.34) && d[%q(ran)] == 1 && d[%q(median_ms)] == 7000 && r[%q(convert)].map { |x| x[%q(key)] } == [%q(RULE-A)] && r[%q(retire)].include?(%q(SMOKE-NEVER)) && !r[%q(retire)].include?(%q(R-DEV)) && r[%q(by_tier)].map { |x| x[%q(key)] } == [%q(live)] && r[%q(by_project)].map { |x| x[%q(key)] } == [%q(shop)]; exit(ok ? 0 : 1)"', sh, "{{polispec}}"]
+    env: { POLISPEC_STATE_HOME: "{{scratch}}/fixture-state" }
+    expect: { exit: 0 }
+  - name: the text report names the over-budget line and the convert and retire lists
+    run: ["{{polispec}}", asks, report, --since, 30d]
+    env: { POLISPEC_STATE_HOME: "{{scratch}}/fixture-state" }
+    expect:
+      exit: 0
+      stdout_includes: ["polispec asks report, last 30d", "calls 100, asks 25, 250.0 asks per 1,000 calls against a budget of 1.0 (over budget)", "rules to convert", "RULE-A", "rules to retire", "SMOKE-NEVER"]
+  - name: each report run appended one line to the report log
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 3 && grep -q "\"over_budget\":true" "$1"', sh, "{{scratch}}/fixture-state/asks_reports.jsonl"]
+    expect: { exit: 0 }
+  - name: a bad window and a bad verb print usage
+    run: ["{{polispec}}", asks, report, --since, soon]
+    expect:
+      exit: 2
+      stderr_includes: ["usage: polispec asks report [--since 60d] [--json]"]
