@@ -16,6 +16,9 @@ fixture:
       status: live
       checkouts: true
 steps:
+  - name: operator can discover resume syntax without making a change
+    run: ["{{polispec}}", resume, --help]
+    expect: { exit: 0, stdout_includes: ["polispec resume DIR"] }
   - name: noninteractive pause is refused
     run: ["{{polispec}}", pause, "."]
     cwd: "{{scratch}}/projects"
@@ -37,6 +40,9 @@ steps:
     cwd: "{{scratch}}/projects"
     tty: ["pause {{scratch}}/projects"]
     expect: { exit: 0, stdout_includes: ["paused until manual resume"] }
+  - name: repeating the pause leaves it in place
+    run: ["{{polispec}}", pause, "{{scratch}}/projects"]
+    expect: { exit: 0, stdout_includes: ["already paused"] }
   - name: parent file gets a scoped decision
     run: ["{{polispec}}", explain, Write, "{{scratch}}/projects/readme.txt", --cwd, "{{scratch}}/projects", --json]
     expect: { exit: 0, stdout_includes: ["POLISPEC-DIRECTORY-PAUSE"] }
@@ -69,6 +75,9 @@ steps:
     run: ["{{polispec}}", resume, "{{scratch}}/projects"]
     tty: ["resume {{scratch}}/projects"]
     expect: { exit: 0, stdout_includes: ["directory pause removed"] }
+  - name: repeating resume does not touch the child
+    run: ["{{polispec}}", resume, "{{scratch}}/projects"]
+    expect: { exit: 0, stdout_includes: ["has no directory pause"] }
   - name: child remains paused across processes
     run: ["{{polispec}}", explain, Write, "{{project.shop}}/readme.txt", --cwd, "{{project.shop}}", --json]
     expect: { exit: 0, stdout_includes: ["POLISPEC-DIRECTORY-PAUSE"] }

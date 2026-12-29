@@ -10,12 +10,23 @@ module Polispec
     MAX_MINUTES = 240
     USAGE = "usage: polispec pause <project> --minutes N --reason TEXT | polispec pause DIR"
 
-    def self.run(args)
-      new.run(args)
+    def self.run(args, **streams)
+      new(args, **streams).run
     end
 
-    def run(args)
-      return DirectoryPauses.change("pause", args.first) if args.length == 1 && DirectoryPauses.operand?(args.first)
+    def initialize(args, stdout: $stdout, stderr: $stderr)
+      @args = args
+      @out = stdout
+      @err = stderr
+    end
+
+    def run
+      args = @args
+      if args == ["--help"] || args == ["-h"]
+        @out.puts USAGE
+        return 0
+      end
+      return DirectoryPauses.change("pause", args.first, out: @out) if args.length == 1 && DirectoryPauses.operand?(args.first)
 
       project_id, minutes, reason = parse(args)
       return usage unless project_id && minutes && reason
@@ -34,13 +45,13 @@ module Polispec
       record = Trace.step("record pause", project: project.id) { Engine::Pauses.start!(ledger, project.id, capped, reason) }
       Trace.info("pause recorded", project: project.id, minutes: capped, expires_at: record["expires_at"])
       Events.emit("polispec.pause", project: project.id, minutes: capped, reason: reason, expires_at: record["expires_at"], actor: "operator")
-      puts "polispec: #{project.id} paused until #{record['expires_at']}#{" (capped from #{minutes})" if capped != minutes}"
+      @out.puts "polispec: #{project.id} paused until #{record['expires_at']}#{" (capped from #{minutes})" if capped != minutes}"
       0
     rescue Operator::Tty::NotTty => e
-      warn "polispec: not_tty: #{e.message}"
+      @err.puts "polispec: not_tty: #{e.message}"
       1
     rescue Operator::Tty::PhraseMismatch => e
-      warn "polispec: confirmation_failed: #{e.message}"
+      @err.puts "polispec: confirmation_failed: #{e.message}"
       1
     end
 
@@ -66,7 +77,7 @@ module Polispec
     end
 
     def usage
-      warn USAGE
+      @err.puts USAGE
       2
     end
   end

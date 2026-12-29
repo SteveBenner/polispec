@@ -9,11 +9,22 @@ module Polispec
   class StatusCommand
     USAGE = "usage: polispec status [<project>] [--json] | polispec status DIR [--json]"
 
-    def self.run(args)
-      new.run(args)
+    def self.run(args, **streams)
+      new(args, **streams).run
     end
 
-    def run(args)
+    def initialize(args, stdout: $stdout, stderr: $stderr)
+      @args = args
+      @out = stdout
+      @err = stderr
+    end
+
+    def run
+      args = @args
+      if args == ["--help"] || args == ["-h"]
+        @out.puts USAGE
+        return 0
+      end
       args = args.dup
       json = args.delete("--json")
       return usage unless args.length <= 1
@@ -25,13 +36,13 @@ module Polispec
       raise Polispec::Operator::Failure.new("unknown_project", "#{args.first} is not in the ledger") if projects.empty? && !args.empty?
 
       report = { "ledger" => ledger.path, "enforce" => Engine::Settings.enforce_mode, "projects" => projects.map { |project| Polispec::Trace.step("describe project", project: project.id) { describe(ledger, project) } } }
-      json ? puts(JSON.generate(report)) : print_text(report)
+      json ? @out.puts(JSON.generate(report)) : print_text(report)
       0
     rescue Polispec::Operator::Failure => e
-      e.report(json: json)
+      e.report(json: json, out: @out, err: @err)
       1
     rescue Polispec::Error => e
-      Polispec::Operator::Failure.new("error", e.message).report(json: json)
+      Polispec::Operator::Failure.new("error", e.message).report(json: json, out: @out, err: @err)
       1
     end
 
@@ -43,10 +54,10 @@ module Polispec
       project = ledger.project_for(path)
       timed = project && Engine::Pauses.active(ledger, project.id)
       if json
-        puts JSON.generate(directory: path, directory_paused: !scope.nil?, paused_at: scope, project: project&.id, timed_pause: timed)
+        @out.puts JSON.generate(directory: path, directory_paused: !scope.nil?, paused_at: scope, project: project&.id, timed_pause: timed)
       else
-        puts "#{path}: #{scope ? "paused until manual resume at #{scope}" : "no directory pause"}"
-        puts "Project #{project.id} also has a timed pause until #{timed['expires_at']}" if timed
+        @out.puts "#{path}: #{scope ? "paused until manual resume at #{scope}" : "no directory pause"}"
+        @out.puts "Project #{project.id} also has a timed pause until #{timed['expires_at']}" if timed
       end
       0
     end
@@ -105,25 +116,25 @@ module Polispec
     end
 
     def print_text(report)
-      puts "ledger #{report['ledger']}; guard mode #{report['enforce']}"
+      @out.puts "ledger #{report['ledger']}; guard mode #{report['enforce']}"
       health = GuardHealth.line
-      puts health if health
+      @out.puts health if health
       report["projects"].each do |entry|
-        puts "#{entry['id']}: #{entry['status']} trust_ref=#{entry['trust_ref']}"
-        Array(entry["packages"]).each { |item| puts "  package #{item['name']} #{item['version']}#{item['variant'] ? " (#{item['variant']})" : ''} applied #{item['applied_at']}" }
+        @out.puts "#{entry['id']}: #{entry['status']} trust_ref=#{entry['trust_ref']}"
+        Array(entry["packages"]).each { |item| @out.puts "  package #{item['name']} #{item['version']}#{item['variant'] ? " (#{item['variant']})" : ''} applied #{item['applied_at']}" }
         next unless entry["policy_source"]
 
-        puts "  policy #{entry['policy_source']} #{entry['policy_digest']}"
-        puts "  finding #{entry['finding']['kind']}: #{entry['finding']['detail']}" if entry["finding"]
-        puts "  finding #{entry['proof_gap']['kind']}: #{entry['proof_gap']['detail']}" if entry["proof_gap"]
-        puts "  paused until #{entry['pause']['expires_at']} (#{entry['pause']['reason']})" if entry["pause"]
-        entry["freezes"].each { |window| puts "  frozen #{window['id']} until #{window['until']}" }
-        puts "  allow-once ids outstanding or unconsumed: #{entry['pending_allow_once']}"
+        @out.puts "  policy #{entry['policy_source']} #{entry['policy_digest']}"
+        @out.puts "  finding #{entry['finding']['kind']}: #{entry['finding']['detail']}" if entry["finding"]
+        @out.puts "  finding #{entry['proof_gap']['kind']}: #{entry['proof_gap']['detail']}" if entry["proof_gap"]
+        @out.puts "  paused until #{entry['pause']['expires_at']} (#{entry['pause']['reason']})" if entry["pause"]
+        entry["freezes"].each { |window| @out.puts "  frozen #{window['id']} until #{window['until']}" }
+        @out.puts "  allow-once ids outstanding or unconsumed: #{entry['pending_allow_once']}"
       end
     end
 
     def usage
-      warn USAGE
+      @err.puts USAGE
       2
     end
   end

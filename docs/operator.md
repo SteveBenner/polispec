@@ -2,6 +2,8 @@
 
 ## Directory pauses
 
+If another terminal changes the pause while you are confirming it, the command refuses the stale change. Run `polispec status .` to check the current state before trying again.
+
 In your own terminal, change to the project directory. Run each command when you need it.
 
 | Action | Command |

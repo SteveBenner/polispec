@@ -1043,15 +1043,16 @@ module Polispec
         def load_policy(id)
           given = @ctx[:policies] && (@ctx[:policies][id] || @ctx[:policies][id.to_sym])
           found = given || (id == @target.project ? @target.policy : lookup(id))
-          found.is_a?(Hash) ? found : {}
-        rescue StandardError => error
-          warn "polispec: #{__method__} failed (#{error.class})"
-          {}
+          raise Polispec::Error, "invalid location policy for #{id}" unless found.is_a?(Hash)
+
+          found
         end
 
         def lookup(id)
           entry = @ledger.project(id)
-          entry ? HookMemo.fetch(:spec_policy, @ledger.object_id, entry.id) { PolicySource.load(entry, ledger: @ledger)[0] } : {}
+          raise Polispec::Error, "missing location policy project #{id}" unless entry
+
+          HookMemo.fetch(:spec_policy, @ledger.object_id, entry.id) { PolicySource.load(entry, ledger: @ledger)[0] }
         end
 
         def path_loc(hint)
