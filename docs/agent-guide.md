@@ -62,6 +62,10 @@ Each ask blocks unattended runs, so the goal is fewer distinct asks, not faster 
 
 Plan the work to stay inside what is declared: run a script file by path rather than `eval`, `source` or `.`; name tools exactly; keep commands in one parseable line. That is planning ahead. It is never a way to rework a call that was already refused.
 
+### A limit added for you
+
+With `polispec.rewrite.ulimit` on (default off), enforce mode, and a harness that accepts rewritten tool input (Claude Code), a `Bash` line whose only refusal is a rule that matches `fsize_unset` is not denied: the hook returns the same line with `ulimit -f N; ` in front, `N` being `polispec.rewrite.ulimit_blocks` (default 131072), and a context note saying so. The rewritten line is judged through the full guard first; if any other rule or control would deny or ask, the original deny stands. The hook output carries no permission decision, so the harness's own permission checks still run. The journal records the call as an allow under `POLISPEC-REWRITE-ULIMIT`. A given line in a session is rewritten once; sending the identical line again returns the original deny, and a call with no session identity is never rewritten. A line that already sets a limit is never rewritten. Add the limit yourself in the first place and the question never arises.
+
 ## When a spec should change
 
 | Event | Signal | Route |
