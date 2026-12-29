@@ -63,6 +63,8 @@ settings:
   - { key: polispec.author.adapter, type: string, default: harness-cli, scopes: [machine], description: "Adapter of the author port: harness-cli (built in, default) or the id of an adapter an rplugin extension declares under adapters: author:." }
   - { key: polispec.proof.runner, type: string, default: local, scopes: [machine], description: "Adapter of the proof_runner port: local (built in, default) or the id of an adapter an rplugin extension declares under adapters: proof_runner:. POLISPEC_PROOF_RUNNER=off is its kill switch: every adapter raises unavailable and proof run refuses runner_unavailable." }
   - { key: polispec.notice, type: enum, options: ["off", "on"], default: "on", scopes: [machine], description: "on or off; default on. Kill switch for the in-band epoch notice the pretool hook adds once per session per epoch." }
+  - { key: polispec.asks.outcomes, type: enum, options: ["off", "on"], default: "on", scopes: [machine], description: "on or off; default on. on: the guard writes one row to asks.jsonl in the state home for each ask it renders or queues, and a row that settles it when the harness reports the tool call finished; off: nothing is written. polispec asks report reads it." }
+  - { key: polispec.asks.budget_per_1000, type: string, default: "1", scopes: [machine], description: "A decimal number; default 1. The number of asks per 1,000 judged calls that polispec asks report and polispec doctor treat as the budget; doctor warns when the last 7 days pass it." }
 contents:
   skills:
     - { id: polispec, path: skills/polispec/SKILL.md }

@@ -15,6 +15,7 @@ require_relative "../effect"
 require_relative "../sessions"
 require_relative "../notice"
 require_relative "../rewrite"
+require_relative "../ask_log"
 require_relative "../fastpath"
 require_relative "../protected_state"
 require_relative "../shadow"
@@ -70,7 +71,7 @@ module Polispec
       "deepseek" => ["{\"decision\":\"block\",\"reason\":\"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor\"}\n", 0]
     }.freeze
     OVERSIZE_REASON = "hook input exceeds 8 MiB; call denied. Split the change into smaller calls."
-    USAGE = "usage: polispec hook pretool|session --harness <claude|codex|hermes|pi|deepseek|antigravity>\n       polispec hook git <pre-commit|pre-push|reference-transaction|install|uninstall> [args...]"
+    USAGE = "usage: polispec hook pretool|session|posttool --harness <claude|codex|hermes|pi|deepseek|antigravity>\n       polispec hook git <pre-commit|pre-push|reference-transaction|install|uninstall> [args...]"
 
     def self.run(args)
       new.run(args)
@@ -81,6 +82,8 @@ module Polispec
       return GitHook.run(args) if sub == "git"
 
       @subcommand = sub
+      return posttool(args) if sub == "posttool"
+
       indexes = args.each_index.select { |index| args[index] == "--harness" }
       named = indexes.map { |index| args[index + 1].to_s }.select { |name| HARNESSES.include?(name) }.uniq
       @native_harness = named.first if named.length == 1
@@ -273,6 +276,7 @@ module Polispec
       @started = started
       input = adapter.parse(raw)
       @input = input
+      @raw_input = raw
       @diagnostic_read = diagnostic_input?(adapter, input)
       output = decide(adapter, input, started, options)
       Shadow.handoff(harness: adapter.name, raw: raw, entry: @judgment, verdict: @judged && @judged["verdict"])
@@ -285,7 +289,32 @@ module Polispec
       output = judge(adapter, input, options)
       output = noticed(adapter, input, output)
       @judgment = record_judgment(adapter, input, started, output)
+      note_ask(input)
       output
+    end
+
+    def note_ask(input)
+      return nil if @explain || !@judgment.is_a?(Hash)
+
+      cwd = input.cwd.to_s.empty? ? Dir.pwd : input.cwd.to_s
+      AskLog.asked(judgment: @judgment, tool_use_id: AskLog.tool_use_id(@raw_input), ledger: @ledger, cwd: cwd)
+    rescue *AskLog::FAILURES => failure
+      Trace.info("ask not logged", error: "#{failure.class}: #{failure.message}") if Trace.on?
+      nil
+    end
+
+    def posttool(args)
+      index = args.index("--harness")
+      return 0 unless index && args[index + 1] == "claude"
+
+      raw = $stdin.read(INPUT_LIMIT + 1).to_s
+      return 0 if raw.bytesize > INPUT_LIMIT
+
+      AskLog.settle(JSON.parse(readable_input(raw)))
+      0
+    rescue *AskLog::FAILURES => failure
+      Trace.info("ask not settled", error: "#{failure.class}: #{failure.message}") if Trace.on?
+      0
     end
 
     def noticed(adapter, input, output)
