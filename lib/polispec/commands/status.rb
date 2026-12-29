@@ -7,7 +7,7 @@ require_relative "../directory_pauses"
 
 module Polispec
   class StatusCommand
-    USAGE = "usage: polispec status [<project>|DIR] [--json]"
+    USAGE = "usage: polispec status [<project>] [--json] | polispec status DIR [--json]"
 
     def self.run(args)
       new.run(args)

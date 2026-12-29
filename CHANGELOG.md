@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Hook and policy evaluation fallbacks report the method and error class on standard error without including command text.
+- In the comparison with 0.63.0, the new directory commands and their status output change only the directory scenario. Its development write switches from deny to allow while paused, and resume restores deny. The source checkout and installed release also differ in how they protect their own runtime paths. The checkout asks before a runtime write or commit, while the installed release denies it. This distinction predates directory pauses.
 
 ## [0.63.0] - 2026-12-29
 
