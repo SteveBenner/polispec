@@ -48,7 +48,10 @@ module Polispec
       calls = judgments.length
       per_thousand = calls.positive? ? (asked.length * 1000.0 / calls).round(2) : nil
       budget = AskLog.budget
+      prompted = asked.count { |row| row["rendered"] == "ask" }
+      observed = rows.count { |row| row["event"] == "settled" && row["basis"] == "post_tool" && at(row) && at(row) >= cutoff }
       {
+        "prompted" => prompted, "post_tool_settled" => observed, "outcome_evidence" => prompted.positive? && observed.zero? ? "none" : "observed",
         "since" => since, "generated_at" => now.utc.iso8601(3), "calls" => calls, "asks" => asked.length, "asks_per_1000" => per_thousand,
         "budget_per_1000" => budget, "over_budget" => !per_thousand.nil? && per_thousand > budget,
         "outcomes" => counts(resolved.map(&:last)),
@@ -158,6 +161,7 @@ module Polispec
       puts "polispec asks report, last #{report['since']}"
       puts "  calls #{report['calls']}, asks #{report['asks']}, #{per.nil? ? 'no calls to rate' : "#{per} asks per 1,000 calls"} against a budget of #{report['budget_per_1000']}#{report['over_budget'] ? ' (over budget)' : ''}"
       puts "  outcomes: ran #{report['outcomes']['ran']}, not run #{report['outcomes']['not_run']}, open #{report['outcomes']['open']}"
+      puts "  no post-tool event settled an ask in this window, so not run does not show that an ask was declined; check that the post-tool hook is installed" if report["outcome_evidence"] == "none"
       { "by_rule" => "rule", "by_tier" => "tier", "by_project" => "project" }.each do |name, label|
         puts "by #{label}:"
         puts "  none" if report[name].empty?

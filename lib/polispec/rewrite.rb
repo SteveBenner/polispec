@@ -14,6 +14,8 @@ module Polispec
     DIR = "rewrites"
     WINDOW = 3600
     CAPACITY = 256
+    SWEEP_AGE = 7 * 86_400
+    SWEEP_BATCH = 32
     FAILURES = [Polispec::Error, SystemCallError, IOError, ArgumentError].freeze
 
     module_function
@@ -67,10 +69,21 @@ module Polispec
 
         seen[digest] = stamp
         store(file, seen.sort_by { |_, at| at }.last(CAPACITY).to_h)
+        sweep(file, now)
         true
       end
     rescue *FAILURES
       false
+    end
+
+    def sweep(keep, now)
+      cutoff = now - SWEEP_AGE
+      stale = Dir.children(dir).first(SWEEP_BATCH * 4).map { |name| File.join(dir, name) }.select do |path|
+        path != keep && path != "#{keep}.lock" && File.file?(path) && File.mtime(path) < cutoff
+      end
+      stale.first(SWEEP_BATCH).each { |path| File.delete(path) }
+    rescue SystemCallError => failure
+      Trace.info("rewrite store not swept", error: "#{failure.class}: #{failure.message}") if Trace.on?
     end
 
     def load_entries(file)
