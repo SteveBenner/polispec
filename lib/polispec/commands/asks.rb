@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 require_relative "../ask_log"
+require_relative "../incidents"
 require_relative "../sessions"
 
 module Polispec
@@ -55,7 +56,8 @@ module Polispec
         "by_tier" => grouped(resolved) { |row| [row["tier"] || "unledgered"] },
         "by_project" => grouped(resolved) { |row| [row["project"] || "(none)"] },
         "convert" => convert_list(resolved),
-        "retire" => retire_list(ledger, judgments)
+        "retire" => retire_list(ledger, judgments),
+        "incidents" => Incidents.summary(since: cutoff.utc.to_date)
       }
     end
 
@@ -167,6 +169,13 @@ module Polispec
       puts "rules to retire (composed, no hit in the window):"
       puts "  none" if report["retire"].empty?
       report["retire"].each { |id| puts "  #{id}" }
+      print_incidents(report["incidents"])
+    end
+
+    def print_incidents(summary)
+      severities = summary["by_severity"].map { |name, count| "#{name} #{count}" }.join(", ")
+      puts "incidents: #{summary['count']} (#{severities}), escaped #{summary['escaped']}"
+      summary["caught_by"].each { |rule, count| puts "  caught by #{rule} x#{count}" }
     end
 
     def share(value)

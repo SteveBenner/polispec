@@ -1,0 +1,82 @@
+schema: polispec.smoke-scenario/v1
+unit: judgments
+summary: polispec incident add writes one append-only incident line with the date, severity, summary and the optional project, cause, catching rule, escaped flag and source, incident list reads it back in text and json and honors a window, bad input prints a usage or a plain refusal and records nothing, and polispec asks report counts the incident under its severity and catching rule
+requires: [harness_controls]
+fixture:
+  enforce: enforce
+  projects:
+    - id: shop
+      variant: service
+      status: live
+steps:
+  - name: list before any incident is empty
+    run: ["{{polispec}}", incident, list]
+    expect:
+      exit: 0
+      stdout_includes: ["polispec incidents, last 60d: 0"]
+  - name: add records an incident with every field
+    run: [sh, -c, '"$1" incident add --date "$(date -u +%F)" --severity minor --summary "a write reached a scratch checkout the rule should have asked about" --project shop --cause agent --caught-by R-DEV-REWRITE --source "session notes"', sh, "{{polispec}}"]
+    expect:
+      exit: 0
+      stdout_includes: ["recorded inc_", "(minor,"]
+  - name: add records an escaped major incident with the flag
+    run: [sh, -c, '"$1" incident add --date "$(date -u +%F)" --severity major --summary "a push the guard did not see" --escaped --cause human', sh, "{{polispec}}"]
+    expect:
+      exit: 0
+      stdout_includes: ["recorded inc_", "(major,"]
+  - name: the ledger holds two lines in a private file
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 2 && grep -q "\"schema\":\"polispec.incident/v1\"" "$1" && grep -q "\"caught_by\":\"R-DEV-REWRITE\"" "$1" && grep -q "\"escaped\":true" "$1" && test "$(stat -c %a "$1")" = 600', sh, "{{scratch}}/state/incidents.jsonl"]
+    expect: { exit: 0 }
+  - name: list prints both incidents with their details
+    run: ["{{polispec}}", incident, list]
+    expect:
+      exit: 0
+      stdout_includes: ["polispec incidents, last 60d: 2", "minor a write reached a scratch checkout", "shop, agent, caught by R-DEV-REWRITE", "major a push the guard did not see", "human, escaped"]
+  - name: list as json carries the records
+    run: ["{{polispec}}", incident, list, --json]
+    expect:
+      exit: 0
+      stdout_includes: ["\"incidents\":[", "\"severity\":\"major\"", "\"caught_by\":\"R-DEV-REWRITE\"", "\"escaped\":true"]
+  - name: a one-hour window by date still holds today's incidents
+    run: ["{{polispec}}", incident, list, --since, 1h]
+    expect:
+      exit: 0
+      stdout_includes: ["last 1h: 2"]
+  - name: the report counts the incidents under their severity and catching rule
+    run: ["{{polispec}}", asks, report, --since, 30d, --json]
+    expect:
+      exit: 0
+      json: { incidents: { count: 2, by_severity: { near_miss: 0, minor: 1, major: 1 }, escaped: 1, caught_by: { "R-DEV-REWRITE": 1 } } }
+  - name: the text report summarizes the incidents
+    run: ["{{polispec}}", asks, report, --since, 30d]
+    expect:
+      exit: 0
+      stdout_includes: ["incidents: 2 (near_miss 0, minor 1, major 1), escaped 1", "caught by R-DEV-REWRITE x1"]
+  - name: a bad severity is refused and records nothing
+    run: ["{{polispec}}", incident, add, --date, "2026-01-01", --severity, catastrophic, --summary, "x"]
+    expect:
+      exit: 2
+      stderr_includes: ["severity must be one of near_miss, minor, major"]
+  - name: a bad date is refused
+    run: ["{{polispec}}", incident, add, --date, "yesterday", --severity, minor, --summary, "x"]
+    expect:
+      exit: 2
+      stderr_includes: ["date must be YYYY-MM-DD"]
+  - name: a missing summary prints usage
+    run: ["{{polispec}}", incident, add, --date, "2026-01-01", --severity, minor]
+    expect:
+      exit: 2
+      stderr_includes: ["usage: polispec incident add"]
+  - name: an unknown flag prints usage
+    run: ["{{polispec}}", incident, add, --bogus]
+    expect:
+      exit: 2
+      stderr_includes: ["usage: polispec incident add"]
+  - name: an unknown verb and a bad window print usage
+    run: ["{{polispec}}", incident, list, --since, soon]
+    expect:
+      exit: 2
+      stderr_includes: ["usage: polispec incident add"]
+  - name: the refusals left the ledger at two lines
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 2', sh, "{{scratch}}/state/incidents.jsonl"]
+    expect: { exit: 0 }
