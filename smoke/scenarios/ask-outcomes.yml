@@ -1,0 +1,86 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/hook pretool|session
+summary: an ask the guard renders writes one asked row and a post-tool event for its tool use id writes one settled row with the latency, an event for an unknown id or with no ask open writes nothing and starts no Ruby process through the launcher, and polispec.asks.outcomes off writes nothing
+requires: [harness_controls]
+fixture:
+  enforce: enforce
+  projects:
+    - id: shop
+      variant: service
+      status: live
+steps:
+  - name: a recording stand-in binary replaces polispec for the launcher
+    run: [sh, -c, 'mkdir -p "$1/fake" && printf "#!/bin/sh\ncat >/dev/null\ntouch \"%s/ran\"\n" "$1" > "$1/fake/polispec" && chmod +x "$1/fake/polispec"', sh, "{{files}}"]
+    expect: { exit: 0 }
+  - name: a post-tool event with no ask open exits without starting the binary
+    run: ["{{tree}}/bin/polispec-guard", posttool, --harness, claude-code]
+    env: { POLISPEC_BIN: "{{files}}/fake/polispec" }
+    stdin: "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Write\",\"tool_use_id\":\"toolu_first\",\"session_id\":\"ask-s1\",\"cwd\":\"{{project.shop}}\"}"
+    expect:
+      exit: 0
+  - name: nothing started the stand-in
+    run: [test, "!", -e, "{{files}}/ran"]
+    expect: { exit: 0 }
+  - name: a policy edit asks
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    stdin: "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Write\",\"tool_use_id\":\"toolu_first\",\"tool_input\":{\"file_path\":\"{{project.shop}}/specs/polispec/policy.yml\",\"content\":\"x\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"ask-s1\"}"
+    expect:
+      exit: 0
+      stdout_includes: ["\"permissionDecision\":\"ask\""]
+  - name: the ask log holds one asked row naming the session, the tool use id, the project, the tier and the rule
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 1 && grep -q "\"event\":\"asked\"" "$1" && grep -q "\"tool_use_id\":\"toolu_first\"" "$1" && grep -q "\"session_id\":\"ask-s1\"" "$1" && grep -q "\"project\":\"shop\"" "$1" && grep -q "\"tier\":\"live\"" "$1" && grep -q "\"rendered\":\"ask\"" "$1" && grep -q "\"judgment_id\":\"jdg_" "$1" && test "$(stat -c %a "$1")" = 600', sh, "{{scratch}}/state/asks.jsonl"]
+    expect: { exit: 0 }
+  - name: an event for another tool use id leaves the stand-in unstarted
+    run: ["{{tree}}/bin/polispec-guard", posttool, --harness, claude-code]
+    env: { POLISPEC_BIN: "{{files}}/fake/polispec" }
+    stdin: "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Write\",\"tool_use_id\":\"toolu_other\",\"session_id\":\"ask-s1\",\"cwd\":\"{{project.shop}}\"}"
+    expect:
+      exit: 0
+  - name: the stand-in is still unstarted
+    run: [test, "!", -e, "{{files}}/ran"]
+    expect: { exit: 0 }
+  - name: an event for an unknown id through the real binary writes nothing
+    run: ["{{polispec}}", hook, posttool, --harness, claude]
+    stdin: "{\"hook_event_name\":\"PostToolUse\",\"tool_use_id\":\"toolu_other\",\"duration_ms\":5,\"session_id\":\"ask-s1\"}"
+    expect:
+      exit: 0
+      stdout_excludes: ["{"]
+  - name: the ask log still holds one row
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 1', sh, "{{scratch}}/state/asks.jsonl"]
+    expect: { exit: 0 }
+  - name: an event for the asked id starts the binary through the launcher and prints nothing
+    run: ["{{tree}}/bin/polispec-guard", posttool, --harness, claude-code]
+    env: { POLISPEC_BIN: "{{files}}/fake/polispec" }
+    stdin: "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Write\",\"tool_use_id\":\"toolu_first\",\"session_id\":\"ask-s1\",\"cwd\":\"{{project.shop}}\"}"
+    expect:
+      exit: 0
+      stdout_excludes: ["{"]
+  - name: the stand-in ran
+    run: [test, -e, "{{files}}/ran"]
+    expect: { exit: 0 }
+  - name: the real post-tool event settles the ask as ran with a latency
+    run: ["{{polispec}}", hook, posttool, --harness, claude]
+    stdin: "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Write\",\"tool_use_id\":\"toolu_first\",\"duration_ms\":10,\"session_id\":\"ask-s1\"}"
+    expect:
+      exit: 0
+      stdout_excludes: ["{"]
+  - name: the ask log holds the asked row and one settled row with outcome ran, the latency and the post_tool basis
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 2 && tail -n 1 "$1" | grep -q "\"event\":\"settled\"" && tail -n 1 "$1" | grep -q "\"outcome\":\"ran\"" && tail -n 1 "$1" | grep -q "\"latency_ms\":[0-9]" && tail -n 1 "$1" | grep -q "\"basis\":\"post_tool\"" && tail -n 1 "$1" | grep -q "\"upper_bound\":false" && test ! -e "$2"', sh, "{{scratch}}/state/asks.jsonl", "{{scratch}}/state/asks.open"]
+    expect: { exit: 0 }
+  - name: a repeated event writes nothing more
+    run: ["{{polispec}}", hook, posttool, --harness, claude]
+    stdin: "{\"hook_event_name\":\"PostToolUse\",\"tool_use_id\":\"toolu_first\",\"session_id\":\"ask-s1\"}"
+    expect: { exit: 0 }
+  - name: the log still holds two rows
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 2', sh, "{{scratch}}/state/asks.jsonl"]
+    expect: { exit: 0 }
+  - name: with outcomes off an ask writes nothing
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_OUTCOMES: "off" }
+    stdin: "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Write\",\"tool_use_id\":\"toolu_off\",\"tool_input\":{\"file_path\":\"{{project.shop}}/specs/polispec/policy.yml\",\"content\":\"y\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"ask-s2\"}"
+    expect:
+      exit: 0
+      stdout_includes: ["\"permissionDecision\":\"ask\""]
+  - name: the log is unchanged and no open file exists
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 2 && test ! -e "$2"', sh, "{{scratch}}/state/asks.jsonl", "{{scratch}}/state/asks.open"]
+    expect: { exit: 0 }

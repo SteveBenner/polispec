@@ -18,7 +18,7 @@ module Polispec
     HARNESSES = %w[claude codex].freeze
     SCOPES = %w[user project].freeze
     RULE_NAMES = %w[polispec.md polispec-stewardship.md].freeze
-    CLAUDE_EVENTS = { "PreToolUse" => "pretool", "SessionStart" => "session", "SubagentStart" => "session" }.freeze
+    CLAUDE_EVENTS = { "PreToolUse" => "pretool", "PostToolUse" => "posttool", "PostToolUseFailure" => "posttool", "SessionStart" => "session", "SubagentStart" => "session" }.freeze
     CODEX_EVENTS = [
       ["PreToolUse", "*", "pretool"],
       ["SessionStart", "startup|resume|clear|compact", "session"],
@@ -291,6 +291,7 @@ module Polispec
       CLAUDE_EVENTS.each do |event, kind|
         command = guard_command(plan.wired_root, kind, "claude-code")
         ours = { "hooks" => [{ "type" => "command", "command" => command, "timeout" => 10 }] }
+        ours = { "matcher" => "*" }.merge(ours) if kind == "posttool"
         groups = hooks[event].is_a?(Array) ? hooks[event] : []
         marked = groups.select { |group| group_hooks(group).any? { |hook| marked_command?(hook) } }
         if marked.length == 1 && marked.first == ours

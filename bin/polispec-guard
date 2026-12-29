@@ -22,6 +22,19 @@ self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/polispec"
 if [ -n "${POLISPEC_STATE_HOME:-}" ] && [ ! -e /etc/polispec/active.json ]; then state="$POLISPEC_STATE_HOME"; fi
 export POLISPEC_GUARD_PATH="$self_dir/polispec-guard"
+if [ "$mode" = posttool ]; then
+  [ "$harness" = claude ] || exit 0
+  open_ids="$state/asks.open"
+  [ -s "$open_ids" ] || exit 0
+  open_hit=0
+  while read -r open_id _; do
+    [ -n "$open_id" ] || continue
+    case "$input" in
+      *"\"$open_id\""*) open_hit=1; break ;;
+    esac
+  done < "$open_ids"
+  [ "$open_hit" = 1 ] || exit 0
+fi
 skip() {
   key=""
   { IFS= read -r key || true; } < "$state/fastpath.txt"
@@ -127,10 +140,18 @@ code_phase=""
 code_env_re=$'(^|\n)(POLISPEC_CODE_[^\n]*|RPLUGIN_POLISPEC_POLISPEC_CODE_[^\n]*|POLISPEC_SPECS_[^\n]*|POLISPEC_HOME)(\n|$)'
 code_cwd_re='"cwd"[[:space:]]*:[[:space:]]*"[^"]+"'
 case "$mode" in
-  pretool | session) ;;
+  pretool | session | posttool) ;;
   code-pre | code-post | code-session | code-stop) code_phase="${mode#code-}" ;;
   *) exit 0 ;;
 esac
+if [ "$mode" = posttool ]; then
+  if command -v timeout >/dev/null 2>&1; then
+    printf '%s' "$input" | timeout -k 1 "$deadline" "$bin" hook posttool --harness "$harness" >/dev/null 2>&1
+  else
+    printf '%s' "$input" | "$bin" hook posttool --harness "$harness" >/dev/null 2>&1
+  fi
+  exit 0
+fi
 launcher_note() {
   session=""
   if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi
