@@ -1,18 +1,22 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: true
 # SPDX-License-Identifier: MIT
 
 require_relative "../harness_controls/plane"
+require_relative "../directory_pauses"
 
 module Polispec
   class PauseCommand
     MAX_MINUTES = 240
-    USAGE = "usage: polispec pause <project> --minutes N --reason TEXT"
+    USAGE = "usage: polispec pause <project> --minutes N --reason TEXT | polispec pause DIR"
 
     def self.run(args)
       new.run(args)
     end
 
     def run(args)
+      return DirectoryPauses.change("pause", args.first) if args.length == 1 && DirectoryPauses.operand?(args.first)
+
       project_id, minutes, reason = parse(args)
       return usage unless project_id && minutes && reason
 
@@ -68,4 +72,4 @@ module Polispec
   end
 end
 
-Polispec::CLI.register("pause", Polispec::PauseCommand, summary: "pause the guard for a project (terminal and typed phrase)")
+Polispec::CLI.register("pause", Polispec::PauseCommand, summary: "pause a directory until resume, or a project for up to 240 minutes (operator)")

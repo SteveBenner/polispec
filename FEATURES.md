@@ -1,5 +1,7 @@
 # Features
 
+Directory pause and resume are built in the 0.64.0 candidate. The isolated CLI and Codex hook scenario passed on Linux, including independent parent and child repositories, symlinks, mixed edits, and restoration. Installation and authenticated changes on a sealed host remain unverified.
+
 The 0.63.0 candidate adds the settings and commands that cut asks carrying no decision: deny-first answers for unclassifiable calls and for rules a host names, the `ulimit -f` rewrite, ask outcomes with a budget and a report, an incident ledger, and queued asks. Every one is off or neutral at its default. It is built and verified by scenario, was promoted to test on 2026-12-29 (`prm_b5cf2ea12c4ccbdb3778`, health ok) and is pinned on the release host. Stable is not promoted and no host has set any of the settings. Three things are not observed: Claude Code running a rewritten line in a live session, a post-tool event settling an ask in a live session, and the queue against a real sealed plane.
 
 Test health bootstrap passed isolated command checks and three deployment smoke scenarios in the 0.62.1 candidate. Installation is pending. An operator can approve a pinned test health command for a scaffold placeholder without changing the stable promotion gates.

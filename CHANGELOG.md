@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.64.0] - 2026-12-29
+
+### Added
+
+- Operators can use `polispec pause .`, `polispec status .`, and `polispec resume .` in registered and unregistered directories. A directory pause lasts until manual resume within the same authority generation. Affected local development actions report `POLISPEC-DIRECTORY-PAUSE`. Nested repositories retain their own rules. Timed project pauses keep the four-hour cap.
+
+### Changed
+
+- Hook and policy evaluation fallbacks report the method and error class on standard error without including command text.
+
 ## [0.63.0] - 2026-12-29
 
 Fewer asks without less protection. Every new behavior is off or neutral at its default, so this release changes no verdict until a host sets one of the settings below. On a sealed host that means a new sealed generation.

@@ -607,6 +607,32 @@ features:
     - commands/promote, deploy
     - "--no-record"
     rung: 2
+- id: commands.directory-pause
+  summary: Pause and resume a directory independently of nested repositories.
+  paths:
+  - lib/polispec/commands/pause.rb
+  - lib/polispec/commands/resume.rb
+  - lib/polispec/commands/status.rb
+  - lib/polispec/commands/hook.rb
+  - lib/polispec/directory_pauses.rb
+  - lib/polispec/engine.rb
+  - smoke/scenarios/directory-pause.yml
+  spec:
+    file: specs/app.yml
+    at: commands/directory pause
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - commands/directory pause
+    - "--no-record"
+    rung: 2
 - id: commands.pause-allow-once
   summary: Smoke proof for the commands/pause, allow-once coverage unit of specs/app.yml.
   paths:

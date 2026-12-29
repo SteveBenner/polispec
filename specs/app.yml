@@ -1,6 +1,6 @@
 software:
   name: polispec
-  version: 0.63.0
+  version: 0.64.0
   spec_schema: polispec.app/v1
   status: released
   test_health_bootstrap: "deploy PROJECT test --bootstrap-health SHA previews the pinned test health command only for a trusted in-place test scaffold placeholder. Execution requires operator confirmation and a clean matching checkout. Preserve all other trusted settings and record the health source."
@@ -13,7 +13,12 @@ architecture:
   detail: See model, wiring, and protected_authorizations for evaluation order, process boundaries, and record transitions.
 schema_version: 1
 name: polispec
-version: 0.63.0
+version: 0.64.0
+directory_pause:
+  scope: "An operator can pause a project directory until manual resume. The real path, device, and inode identify it. A nested repository, worktree, or registered project has its own boundary. No project registration is necessary."
+  authority: "Require a typed terminal confirmation and, when sealed, the active authenticated launcher. A new generation starts with enforcement active. Store no permission in the checkout."
+  evaluation: "Evaluate classified local development actions individually against canonical paths. Keep external targets, test and production environments, runtime protection, independent controls, and code checks in force. A timed project pause remains independent."
+  visibility: "Report the directory scope and state through status, session context, and POLISPEC-DIRECTORY-PAUSE decisions. Resuming restores normal evaluation without editing the ledger or rules."
 handed_command:
   summary: "Since 0.60.4 a program no classifier family recognizes asks with POLISPEC-SHELL-UNPARSED and the reason an unrecognized program is handed a command to run when its arguments hold git, gh, systemctl, service, polispec, rm, rmdir, shred or a shell, or a multi-word string after -c or --command, that classifies as git.push, git.tag, git.rewrite, release.publish, promote, deploy, fs.delete, service.control or service.config. This covers wrappers the parser does not know, such as setpriv, prlimit, runuser, nsenter, firejail, numactl, strace and ltrace. It asks and never denies at the defaults, up to 16 candidates per command; since 0.63.0 polispec.unknown_call.mode can answer it by a deny or a first-sighting deny instead (ask_economy). docker and podman are left to the runs-elsewhere check, so docker rm does not ask."
 sandbox_wrapper:
@@ -135,6 +140,7 @@ features:
   - { id: ask_outcomes, status: built, since: 0.63.0, surfaces: [asks.jsonl, polispec hook posttool, polispec asks report, polispec doctor, polispec digest], section: ask_economy, limits: "No hook fires when a prompt is declined, so not run is inferred from 30 minutes without a settling event. Only Claude Code reports tool completion; on other harnesses every ask reads as not run." }
   - { id: ask_queue, status: built, since: 0.63.0, surfaces: [polispec.asks.mode, polispec.asks.queue_ttl, polispec queue, polispec allow-once, asks/queue.jsonl], section: ask_economy, limits: "Off by default. Under a sealed plane the list and every redemption need the operator's protected launcher at 0.63.0 or later, and that path is exercised only through the in-process development service. The sidecar stores command text." }
   - { id: incident_ledger, status: built, since: 0.63.0, surfaces: [polispec incident, incidents.jsonl], section: ask_economy, limits: "Hand-entered; nothing detects an incident, and the file grows only by a command a person runs." }
+  - { id: directory_pause, status: built, since: 0.64.0, surfaces: [polispec pause DIR, polispec resume DIR, polispec status DIR], section: directory_pause, limits: "Development actions with known local paths only. A sealed host requires a matching authenticated launcher." }
 model:
   summary: "The engine's vocabulary as the code defines it. Each row names the constant it restates and no check ties the two, so where they differ the constant is the truth. A tool call becomes actions; an action has a class, an environment, hints and shapes; rules match actions; layers compose rules and the strictest verdict wins; the control ceiling caps the result; one record is written."
   verdicts: "Polispec::LEVELS allow, warn and deny. A harness with native ask (Claude Code, Hermes, Antigravity) asks the user on warn; Codex and the generic adapter (Pi, DeepSeek) render warn as deny with an allow-once id. Under polispec.enforce advise every verdict is recorded and the reply allows. Since 0.63.0 polispec.asks.mode queue renders warn as that deny with an allow-once id on every harness, and the deny-first settings answer the first sighting of a call in a session by a deny and the identical second call by the ask (ask_economy)."
@@ -282,6 +288,7 @@ schemas:
   delegate_grants: { id: polispec.delegate_grants/v1, file: schemas/delegate_grants.v1.yml, path: "<state home>/delegate/grants.yml", note: "See delegation storage." }
   editions: { id: polispec.editions/v1, file: schemas/editions.v1.yml, path: specs/editions.yml, note: "See editions." }
 commands:
+  - { name: "directory pause", status: built, usage: "polispec pause DIR | polispec resume DIR | polispec status DIR [--json]", note: "Use an explicit path such as . or ./repo. Directory pauses have no deadline. Only the operator changes them." }
   - { name: behavior, status: built, usage: "polispec behavior compile FILE [--out json] [--root DIR] | export-package NAME | decide FILE EVENT FACTS.json | render FILE --surface ID [--root DIR] [--write] | drift FILE [--root DIR] [--surface ID]... [--json] | lint FILE [--root DIR] [--corpus GLOB]... [--json]", note: "since 0.18.4 decide renders empty arrays and maps as [] and {}; since 0.34.0 render, drift (exit 1 on drift) and lint (exit 1 when a surface, message, directive or corpus sentence of 8 or more tokens overlaps a directive's rule or body by 0.8 or more without naming it; duplicate_of exempts only the linked pair from each other)" }
   - { name: validate, status: built, usage: "polispec validate <kind|auto> <file> [--json] [--semantic]", note: "built into lib/polispec/cli.rb; kind is one of Schema::KINDS: policy, environments, roster, ledger, behavior, spec, waivers, global, module, profiles, control, smoke, smoke-scenario, package, judgment, exceptions, delegate_grants, editions, session, change, manifest, app, index, contract, contract-vocabulary, catalog, catalog-state and, since 0.48.0, deployments; auto reads the file's own schema id. validate policy merges a sibling environments.yml when the policy has no environments block; --semantic adds the advisory description judgment through the decide port (description judge)" }
   - { name: contract, status: built, usage: "polispec contract check FILE|DIR [--vocabulary FILE] [--runner CMD] [--root DIR] [--format text|json] | render FILE|DIR [--surface ID] [--root DIR] [--write] | digest FILE [--root DIR] | diff FILE|DIR --from REF [--root DIR] [--format text|json] | approve FILE --actor NAME --role ROLE [--root DIR] | export DIR [--out FILE] [--root DIR]", note: "since 0.43.0; see the contract section. check, digest, diff, export to stdout and render without --write are read-only for the guard; approve classifies policy.edit." }

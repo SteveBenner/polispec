@@ -1,4 +1,5 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: true
 # SPDX-License-Identifier: MIT
 
 require "open3"
@@ -11,6 +12,7 @@ require_relative "scratch_cap"
 require_relative "text_match"
 require_relative "native_settings"
 require_relative "hook_memo"
+require_relative "directory_pauses"
 
 module Polispec
   module Engine
@@ -87,19 +89,22 @@ module Polispec
 
       def exceptions?
         text(EXCEPTIONS_KEY, "on").downcase != "off"
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
 
       def relax_dev?
         text(RELAX_DEV_KEY, "on").downcase != "off"
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
 
       def description_strict?
         text(DESCRIPTION_STRICT_KEY, "off").downcase == "on"
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
 
@@ -117,7 +122,8 @@ module Polispec
 
       def lint_strict?
         text(LINT_STRICT_KEY, "off").downcase == "on"
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
 
@@ -136,7 +142,8 @@ module Polispec
 
       def verbose_pty?
         text(VERBOSE_PTY_KEY, "off").downcase == "on"
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
 
@@ -165,7 +172,8 @@ module Polispec
         return forced.downcase != "off" if !forced.empty? && plane_settings.nil?
 
         text(AUTHOR_ENABLED_KEY, "on").downcase != "off"
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
 
@@ -175,7 +183,8 @@ module Polispec
 
       def notice?
         text(NOTICE_KEY, "on").downcase != "off"
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
 
@@ -573,7 +582,8 @@ module Polispec
             Thread.current.report_on_exception = false
             Thread.current[HookMemo::SLOT] = memo
             HookMemo.fetch(:spec_policy, ledger.object_id, project.id) { PolicySource.load(project, ledger: ledger)[0] }
-          rescue StandardError
+          rescue StandardError => error
+            warn "polispec: #{__method__} failed (#{error.class})"
             nil
           end
         end.each(&:join)
@@ -1034,7 +1044,8 @@ module Polispec
           given = @ctx[:policies] && (@ctx[:policies][id] || @ctx[:policies][id.to_sym])
           found = given || (id == @target.project ? @target.policy : lookup(id))
           found.is_a?(Hash) ? found : {}
-        rescue StandardError
+        rescue StandardError => error
+          warn "polispec: #{__method__} failed (#{error.class})"
           {}
         end
 
@@ -1125,7 +1136,8 @@ module Polispec
 
         name = Classify::Shell.parse(action.raw.to_s, ctx[:cwd].to_s.empty? ? Dir.pwd : ctx[:cwd].to_s).commands.first&.name
         Array(loc.writers).include?(name)
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
 
@@ -1209,7 +1221,8 @@ module Polispec
 
         cwd = Envs.hint_of(action)["path"] || ctx[:cwd]
         Classify::Shell.destructive_command?(action.raw.to_s, cwd.to_s.empty? ? Dir.pwd : cwd.to_s)
-      rescue StandardError
+      rescue StandardError => error
+        warn "polispec: #{__method__} failed (#{error.class})"
         false
       end
     end
@@ -1415,6 +1428,10 @@ module Polispec
       def stricter_runtime(action, env, target, ctx)
         guard = runtime_guard(action, env, ctx)
         rule = by_rule(action, env, target, ctx)
+        if !guard && env == "dev" && !DirectoryPauses::PROTECTED.include?(rule.rule_id)
+          scope = DirectoryPauses.match(action, target, ctx)
+          return Verdict.new(level: "allow", rule_id: "POLISPEC-DIRECTORY-PAUSE", reason: "Development rules paused at #{scope} until manual resume") if scope
+        end
         return rule unless guard
 
         rule.severity > guard.severity ? rule : guard

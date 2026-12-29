@@ -1,11 +1,13 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: true
 # SPDX-License-Identifier: MIT
 
 require_relative "../operator/git"
+require_relative "../directory_pauses"
 
 module Polispec
   class StatusCommand
-    USAGE = "usage: polispec status [<project>] [--json]"
+    USAGE = "usage: polispec status [<project>|DIR] [--json]"
 
     def self.run(args)
       new.run(args)
@@ -17,6 +19,8 @@ module Polispec
       return usage unless args.length <= 1
 
       ledger = Polispec::Trace.step("load ledger") { Ledger.load }
+      return directory_status(ledger, args.first, json) if DirectoryPauses.operand?(args.first)
+
       projects = args.empty? ? ledger.projects : [ledger.project(args.first)].compact
       raise Polispec::Operator::Failure.new("unknown_project", "#{args.first} is not in the ledger") if projects.empty? && !args.empty?
 
@@ -32,6 +36,20 @@ module Polispec
     end
 
     private
+
+    def directory_status(ledger, name, json)
+      path = DirectoryPauses.directory(name)
+      scope = DirectoryPauses.scope(path, ledger)
+      project = ledger.project_for(path)
+      timed = project && Engine::Pauses.active(ledger, project.id)
+      if json
+        puts JSON.generate(directory: path, directory_paused: !scope.nil?, paused_at: scope, project: project&.id, timed_pause: timed)
+      else
+        puts "#{path}: #{scope ? "paused until manual resume at #{scope}" : "no directory pause"}"
+        puts "Project #{project.id} also has a timed pause until #{timed['expires_at']}" if timed
+      end
+      0
+    end
 
     def describe(ledger, project)
       entry = { "id" => project.id, "status" => project.status, "trust_ref" => project.trust_ref, "repo" => project.repo }
@@ -111,4 +129,4 @@ module Polispec
   end
 end
 
-Polispec::CLI.register("status", Polispec::StatusCommand, summary: "policy source, pause, freeze and allow-once state per project")
+Polispec::CLI.register("status", Polispec::StatusCommand, summary: "directory pause status or policy, pause, freeze, and allow-once state per project")

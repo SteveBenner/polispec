@@ -845,7 +845,8 @@ Three predicates let a rule treat a public repository differently from a private
 | `polispec promote <project> --to <env> [--dry-run]` | Move code one hop through the gates |
 | `polispec deploy <project> <env> [--tag vX.Y.Z]` | Deploy an environment with a health check and rollback |
 | `polispec catalog list\|show\|activate\|deactivate\|provision` | List the shipped catalog of optional specs (`tools`, `delete-guard`, `delete-backup`, `mcp`, `harness`), none active by default, and activate, deactivate or provision one on this host; the three changes are operator-only ([operator guide](docs/operator.md#catalog)) |
-| `polispec pause` / `allow-once` | Operator-only: pause a project, or redeem a single warned action |
+| `polispec pause .` / `polispec resume .` | Pause local development rules for the current directory until the operator resumes it. Nested repositories stay independent. Check with `polispec status .`. See [scope and sealed hosts](docs/operator.md#directory-pauses). |
+| `polispec pause PROJECT --minutes N --reason TEXT` / `allow-once` | The operator can pause a registered project for up to four hours or redeem a single warned action. |
 | `polispec exceptions list\|add\|promote\|remove` | Persistent exceptions to guard asks, kept in the global shelf; changes are operator-only |
 | `polispec agents render <project\|repo>` | Write the `[ENVS]` directive from the trusted rulebook |
 | `polispec hook git install <project> <env>` | Install git hooks that apply the same rules outside a harness |

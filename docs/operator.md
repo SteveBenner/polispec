@@ -1,5 +1,21 @@
 # Operator guide
 
+## Directory pauses
+
+In your own terminal, change to the project directory. Run each command when you need it.
+
+| Action | Command |
+| --- | --- |
+| Pause until you resume | `polispec pause .` |
+| Inspect the effective directory pause and any timed project pause | `polispec status .` or `polispec status . --json` |
+| Remove the directory pause | `polispec resume .` |
+
+For another directory, replace `.` with an explicit relative or absolute path such as `./shop`. Confirm the resolved path at the terminal. On sealed hosts, use the authenticated operator launcher for both changes. Upgrade the launcher and the guard to a version that supports directory pauses before using them. A new sealed generation starts with directory pauses inactive.
+
+The directory can be outside the ledger. The pause follows the real directory and ordinary subdirectories, stopping at nested repositories, worktrees, and separately governed projects. A moved or replaced directory loses the match. If status shows an inherited pause, resume the directory that owns it. A timed project pause runs independently and can still apply after you resume a directory.
+
+Only local development actions with identifiable targets qualify. The guard checks each destination separately. External destinations, unclassified calls, recursive operations, pushes, releases, protected paths, test and production environments, runtime protection, code checks, and independent harness controls retain their usual checks. No file in a checkout grants a pause. Unsealed installations keep the current directory list in private state. Sealed installations record authenticated changes in the operator history.
+
 ## Test health bootstrap
 
 Run `polispec deploy PROJECT test --bootstrap-health FULL_SHA --dry-run --json` to review the health command from the current test commit. Inspect the referenced code at that commit before running the command without `--dry-run`. The operator must confirm the project and commit at a terminal after reviewing the displayed command. This applies to one in-place test deployment with the exact service scaffold placeholder. Normal deployments continue to use the trusted policy.

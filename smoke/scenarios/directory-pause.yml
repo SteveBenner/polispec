@@ -1,0 +1,91 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/directory pause
+summary: A terminal operator pauses and resumes a directory independently of a nested project, with no registration change.
+fixture:
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Prove that a paused directory changes a real decision.
+      rules:
+        - { id: SMOKE-WRITE, match: { class: [fs.write] }, verdict: deny, reason: "Protected example file" }
+  enforce: enforce
+  projects:
+    - id: shop
+      variant: service
+      status: live
+      checkouts: true
+steps:
+  - name: noninteractive pause is refused
+    run: ["{{polispec}}", pause, "."]
+    cwd: "{{scratch}}/projects"
+    expect: { exit: 1, stderr_includes: ["not_tty"] }
+  - name: a wrong phrase cannot change state
+    run: ["{{polispec}}", pause, "."]
+    cwd: "{{scratch}}/projects"
+    tty: ["cancel"]
+    expect: { exit: 1, stdout_includes: ["confirmation_failed"] }
+  - name: parent starts unpaused
+    run: ["{{polispec}}", status, ".", --json]
+    cwd: "{{scratch}}/projects"
+    expect: { exit: 0, json: { directory_paused: false } }
+  - name: a real hook denies a write before pausing
+    hook: { harness: codex, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "before" }, cwd: "{{scratch}}/projects" }
+    expect: { decision: deny, rule: SMOKE-WRITE }
+  - name: pause the unregistered parent
+    run: ["{{polispec}}", pause, "."]
+    cwd: "{{scratch}}/projects"
+    tty: ["pause {{scratch}}/projects"]
+    expect: { exit: 0, stdout_includes: ["paused until manual resume"] }
+  - name: parent file gets a scoped decision
+    run: ["{{polispec}}", explain, Write, "{{scratch}}/projects/readme.txt", --cwd, "{{scratch}}/projects", --json]
+    expect: { exit: 0, stdout_includes: ["POLISPEC-DIRECTORY-PAUSE"] }
+  - name: the same hook allows the paused destination
+    hook: { harness: codex, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "during" }, cwd: "{{scratch}}/projects" }
+    expect: { decision: allow }
+  - name: the nested repository still blocks the same write
+    hook: { harness: codex, event: pretool, tool: Write, input: { file_path: "{{project.shop}}/readme.txt", content: "during" }, cwd: "{{scratch}}/projects" }
+    expect: { decision: deny, rule: SMOKE-WRITE }
+  - name: a symlink into the child does not inherit the parent pause
+    run: [ln, -s, "{{project.shop}}", "{{scratch}}/projects/linked"]
+    expect: { exit: 0 }
+  - name: the linked writing target remains governed
+    hook: { harness: codex, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/linked/readme.txt", content: "during" }, cwd: "{{scratch}}/projects" }
+    expect: { decision: deny, rule: SMOKE-WRITE }
+  - name: a mixed edit cannot extend a pause to the second project
+    hook: { harness: codex, event: pretool, tool: MultiEdit, input: { edits: [{ file_path: "{{scratch}}/projects/readme.txt" }, { file_path: "{{project.shop}}/readme.txt" }] }, cwd: "{{scratch}}/projects" }
+    expect: { decision: deny, rule: SMOKE-WRITE }
+  - name: child stays independent
+    run: ["{{polispec}}", status, "{{project.shop}}", --json]
+    expect: { exit: 0, json: { directory_paused: false } }
+  - name: child file keeps normal policy
+    run: ["{{polispec}}", explain, Write, "{{project.shop}}/readme.txt", --cwd, "{{scratch}}/projects", --json]
+    expect: { exit: 0, stdout_excludes: ["POLISPEC-DIRECTORY-PAUSE"] }
+  - name: pause the child
+    run: ["{{polispec}}", pause, "{{project.shop}}"]
+    tty: ["pause {{project.shop}}"]
+    expect: { exit: 0, stdout_includes: ["paused until manual resume"] }
+  - name: resume the parent
+    run: ["{{polispec}}", resume, "{{scratch}}/projects"]
+    tty: ["resume {{scratch}}/projects"]
+    expect: { exit: 0, stdout_includes: ["directory pause removed"] }
+  - name: child remains paused across processes
+    run: ["{{polispec}}", explain, Write, "{{project.shop}}/readme.txt", --cwd, "{{project.shop}}", --json]
+    expect: { exit: 0, stdout_includes: ["POLISPEC-DIRECTORY-PAUSE"] }
+  - name: parent is no longer paused
+    run: ["{{polispec}}", status, "{{scratch}}/projects", --json]
+    expect: { exit: 0, json: { directory_paused: false } }
+  - name: an external destination keeps its policy
+    run: ["{{polispec}}", explain, Write, "{{scratch}}/other.txt", --cwd, "{{project.shop}}", --json]
+    expect: { exit: 0, stdout_excludes: ["POLISPEC-DIRECTORY-PAUSE"] }
+  - name: resume the child
+    run: ["{{polispec}}", resume, "."]
+    cwd: "{{project.shop}}"
+    tty: ["resume {{project.shop}}"]
+    expect: { exit: 0, stdout_includes: ["directory pause removed"] }
+  - name: the hook restores normal enforcement after resume
+    hook: { harness: codex, event: pretool, tool: Write, input: { file_path: "{{project.shop}}/readme.txt", content: "after" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: SMOKE-WRITE }
+  - name: child file evaluation returns to normal
+    run: ["{{polispec}}", explain, Write, "{{project.shop}}/readme.txt", --cwd, "{{project.shop}}", --json]
+    expect: { exit: 0, stdout_excludes: ["POLISPEC-DIRECTORY-PAUSE"] }

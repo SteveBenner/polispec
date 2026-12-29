@@ -1,8 +1,10 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: true
 # SPDX-License-Identifier: MIT
 
 require "timeout"
 require_relative "../harness/hermes"
+require_relative "../directory_pauses"
 require_relative "../harness/antigravity"
 require_relative "../harness_controls/plane"
 require_relative "../harness_controls/lifecycle"
@@ -200,7 +202,8 @@ module Polispec
         $stdout.flush
         detached(queue)
       end
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
@@ -715,7 +718,8 @@ module Polispec
         metadata = entry.dig("effect_params", "metadata")
         Events.emit("polispec.control.observed", { "control_id" => entry["id"], "harness" => adapter.name, "event" => "control.observed", "metadata" => metadata })
       end
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
@@ -724,7 +728,8 @@ module Polispec
       return false unless located && located.project.status == "live"
       policy = PolicySource.resolve(located.project, ledger: ledger).policy
       Array(policy["rules"]).any? { |rule| Array((rule["match"] || {})["class"]).include?(action_class) }
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       false
     end
 
@@ -740,13 +745,15 @@ module Polispec
         path = Harness::Base::PATH_KEYS.map { |key| data[key] }.find { |value| value.is_a?(String) && !value.empty? }
         !path.nil?
       end
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       false
     end
 
     def exceptions_active?
       Exceptions.active?(HarnessControls::Plane.requested_edition, @plane["status"])
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       false
     end
 
@@ -840,7 +847,8 @@ module Polispec
       labels = shown.map { |_, label| label.to_s.length > 80 ? "#{label.to_s[0, 77]}..." : label.to_s }.join("; ")
       hint = "To stop asking for [#{labels}]#{more.positive? ? " and #{more} more" : ''}, the operator can run in a separate terminal: polispec exceptions promote #{shown.map(&:first).join(' ')}"
       worst.next_step = [worst.next_step, hint].compact.join(" ")
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
@@ -958,7 +966,8 @@ module Polispec
       @judged["targets"] << Judgments.target(target, outcome, context)
       note_exception_rows(outcome, offset)
       @judged["raw"] ||= Array(outcome.rows).map { |row| row.action.raw.to_s }.find { |text| !text.empty? }
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
@@ -971,7 +980,8 @@ module Polispec
 
         (@judged["exception_rows"] ||= []) << { "row" => offset + index, "entry" => @rule_lifts.delete_at(found).last }
       end
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
@@ -987,7 +997,8 @@ module Polispec
 
     def fastpath_key(ledger, context)
       Fastpath.key(ledger, context)
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
@@ -1077,7 +1088,8 @@ module Polispec
       return nil unless input && enforcing? && deny_on_error?(adapter, input)
 
       adapter.render_deny("[POLISPEC internal] the guard failed while judging this call (#{error.class}) and fails closed for it. Ask #{Engine::Settings.operator}, or run polispec doctor")
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
@@ -1123,8 +1135,10 @@ module Polispec
       located = ledger.locate(cwd)
       live = located && located.project.status == "live"
       text = live ? SessionText.new(ledger, located.project, input, cwd, enforce_mode).to_s : ""
+      scope = DirectoryPauses.scope(cwd, ledger)
+      text = ["POLISPEC: Development rules paused at #{scope} until manual resume. Nested repositories remain independent.", text].join(" ").strip[0, 1200] if scope
       note_session(adapter, input, ledger, located, cwd, text)
-      return [nil, 0] unless live
+      return [nil, 0] unless live || scope
 
       [text.empty? ? nil : adapter.render_session(text, input.event), 0]
     end
@@ -1133,7 +1147,8 @@ module Polispec
       return unless Fastpath.repair!(ledger)
 
       Events.emit("polispec.finding", project: nil, kind: "fastpath_mismatch", detail: "rewrote fast path files whose content did not match the policy", policy_source: nil)
-    rescue StandardError
+    rescue StandardError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
@@ -1142,7 +1157,8 @@ module Polispec
 
       Sessions.record(session_id: input.session_id, harness: adapter.name, event: input.event, agent_type: input.agent_type, cwd: cwd,
                       project: located ? located.project.id : nil, epoch: Effect.epoch(ledger), text: text)
-    rescue StandardError, ScriptError
+    rescue StandardError, ScriptError => error
+      warn "polispec: #{__method__} failed (#{error.class})"
       nil
     end
 
