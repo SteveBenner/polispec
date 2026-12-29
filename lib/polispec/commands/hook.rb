@@ -14,6 +14,7 @@ require_relative "../editions"
 require_relative "../effect"
 require_relative "../sessions"
 require_relative "../notice"
+require_relative "../rewrite"
 require_relative "../fastpath"
 require_relative "../protected_state"
 require_relative "../shadow"
@@ -391,6 +392,7 @@ module Polispec
       @judged["verdict"] = worst
       emit_control_events(control, adapter, input, cwd)
       output = mode == "enforce" ? adapter.render(worst) : nil
+      output = rewrite_output(adapter, input, options, mode, control, worst, outcomes, ledger, cwd) || output
       if output.nil? && worst.allow? && !control["injections"].empty?
         output = adapter.render_context(control["injections"].map { |item| item.dig("effect_params", "text") }.compact.join("\n"), input.event)
       end
@@ -905,6 +907,59 @@ module Polispec
       Fastpath.key(ledger, context)
     rescue StandardError
       nil
+    end
+
+    def rewrite_output(adapter, input, options, mode, control, worst, outcomes, ledger, cwd)
+      return nil unless mode == "enforce" && !@explain && adapter.rewrites? && input.tool_name == "Bash" && worst.deny? && Rewrite.enabled?
+      return nil if control["verdict"] && !control["verdict"].allow?
+      return nil unless Array(control["ask_ids"]).empty? && !input.session_id.to_s.empty?
+
+      denied = Array(outcomes).flat_map { |outcome| Array(outcome.rows).map { |row| [outcome, row.verdict] } }.reject { |_, verdict| verdict.allow? }
+      return nil if denied.empty? || !denied.all? { |outcome, verdict| verdict.deny? && rewrite_rule?(outcome, verdict.rule_id, ledger, cwd) }
+
+      ids = denied.map { |_, verdict| verdict.rule_id }.uniq
+      return nil unless Array(outcomes).all? { |outcome| outcome.verdict.allow? || ids.include?(outcome.verdict.rule_id) }
+
+      count = Rewrite.blocks
+      candidate = Rewrite.candidate(input.tool_input, count)
+      return nil unless candidate && rewrite_allowed?(adapter, input, options, candidate, cwd)
+      return nil unless Rewrite.claim(input.session_id, Judgments.call_digest(input.tool_name, input.tool_input, cwd))
+
+      text = "polispec prepended `#{Rewrite.prefix(count).strip}` to this shell line because #{ids.join(', ')} refuses a write with no file-size limit in force. The line otherwise ran as written."
+      @judged["verdict"] = Verdict.new(level: "allow", rule_id: Rewrite::RULE_ID, reason: "a file-size limit of #{count} blocks satisfied #{ids.join(', ')}")
+      adapter.render_rewrite(candidate, text)
+    end
+
+    def rewrite_rule?(outcome, rule_id, ledger, cwd)
+      authority = @outcome_authority[outcome.object_id]
+      return false unless authority
+
+      id = authority["project"]
+      project = ledger.project(id)
+      target = if project
+                 loaded = PolicySource.resolve(project, ledger: ledger)
+                 Target.new(project: project.id, env: nil, policy: loaded.policy, roster: nil, policy_source: loaded.source, digest: loaded.digest)
+               else
+                 path = id != GLOBAL_ID && !ledger.path_entry(id).nil?
+                 Target.new(project: id, env: nil, policy: { "rules" => [] }, roster: nil, policy_source: path ? "path" : "global", digest: Layers.fingerprint)
+               end
+      rule, = Layers.pick(target, { ledger: ledger, cwd: cwd }) { |candidate| candidate["id"] == rule_id }
+      match = rule && rule["match"]
+      match.is_a?(Hash) && match["fsize_unset"] == true
+    end
+
+    def rewrite_allowed?(adapter, input, options, candidate, cwd)
+      raw = JSON.generate({ "hook_event_name" => "PreToolUse", "tool_name" => input.tool_name, "tool_input" => candidate, "cwd" => cwd, "session_id" => input.session_id, "agent_type" => input.agent_type }.compact)
+      queue = DeferredEvents.queue.dup
+      active = DeferredEvents.active
+      begin
+        self.class.new.explain(adapter.name, raw, options)["verdict"] == "allow"
+      ensure
+        DeferredEvents.queue.replace(queue)
+        DeferredEvents.active = active
+      end
+    rescue Polispec::Error, SystemCallError, Timeout::Error
+      false
     end
 
     def record_judgment(adapter, input, started, output)

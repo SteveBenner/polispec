@@ -1,0 +1,72 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/hook pretool|session
+summary: with polispec.rewrite.ulimit on, Claude Code gets the shell line back with the file-size limit prepended when only a fsize_unset rule denied it, the rewrite names no permission decision and is journaled as an allow under POLISPEC-REWRITE-ULIMIT, a line another rule also denies or one that already sets a limit is never rewritten, the identical line a second time in the session gets the original deny, Codex keeps the deny, and with the setting off every call keeps today's verdict
+fixture:
+  enforce: enforce
+  global: files
+  global_files:
+    "global.yml": "schema: polispec.global/v1\nsummary: Smoke baseline with a scratch size rule and a text rule.\nrules:\n  - { id: SMOKE-SCRATCH-ULIMIT, match: { class: [fs.write], shape: [bulk_write], fsize_unset: true }, verdict: deny, reason: \"smoke baseline: a bulk write needs a file-size limit\" }\n  - { id: SMOKE-NO-FORBIDDEN, match: { class: [fs.write], text_matches: \"forbidden-token\" }, verdict: deny, reason: \"smoke baseline: forbidden token\" }\n"
+  files:
+    "src/a.txt": "a\n"
+steps:
+  - name: with the setting off a bulk write with no limit is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "tar -cf /dev/null/off.tar /etc/hostname" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: SMOKE-SCRATCH-ULIMIT }
+  - name: with the setting on Claude Code gets the rewrite
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "tar -cf /dev/null/on.tar /etc/hostname", description: "pack" }, cwd: "{{files}}" }
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on" }
+    parity: ignore
+    expect:
+      decision: context
+      stdout_includes: ["\"updatedInput\":{\"command\":\"ulimit -f 131072; tar -cf /dev/null/on.tar /etc/hostname\",\"description\":\"pack\"}", "\"hookEventName\":\"PreToolUse\"", "SMOKE-SCRATCH-ULIMIT"]
+      stdout_excludes: ["permissionDecision"]
+  - name: the rewrite is journaled as an allow under the rewrite rule
+    run: [sh, -c, 'grep -h "POLISPEC-REWRITE-ULIMIT" "$1"/judgments.jsonl | grep -c "\"verdict\":\"allow\""', sh, "{{scratch}}/state"]
+    parity: ignore
+    expect: { exit: 0, stdout_includes: ["1"] }
+  - name: the identical line a second time in the session gets the original deny
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "tar -cf /dev/null/on.tar /etc/hostname", description: "pack" }, cwd: "{{files}}" }
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on" }
+    parity: ignore
+    expect: { decision: deny, rule: SMOKE-SCRATCH-ULIMIT }
+  - name: the once-only record is private to the owner
+    run: [sh, -c, 'test "$(stat -c %a "$1"/rewrites/smoke)" = 600', sh, "{{scratch}}/state"]
+    parity: ignore
+    expect: { exit: 0 }
+  - name: a different session may be rewritten for the same line
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on" }
+    stdin: "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"tar -cf /dev/null/on.tar /etc/hostname\",\"description\":\"pack\"},\"cwd\":\"{{files}}\",\"session_id\":\"other\"}"
+    parity: ignore
+    expect: { exit: 0, stdout_includes: ["ulimit -f 131072; tar"], stdout_excludes: ["permissionDecision"] }
+  - name: an empty session identity is never rewritten
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on" }
+    stdin: "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"tar -cf /dev/null/anon.tar /etc/hostname\"},\"cwd\":\"{{files}}\"}"
+    parity: ignore
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "SMOKE-SCRATCH-ULIMIT"] }
+  - name: a line another rule also denies keeps its deny
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "tar -cf /dev/null/both.tar /etc/hostname # forbidden-token" }, cwd: "{{files}}" }
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on" }
+    parity: ignore
+    expect: { decision: deny, stdout_excludes: ["updatedInput"] }
+  - name: Codex still gets the deny
+    hook: { harness: codex, event: pretool, tool: Bash, input: { command: "tar -cf /dev/null/codex.tar /etc/hostname" }, cwd: "{{files}}" }
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on" }
+    parity: ignore
+    expect: { decision: deny, rule: SMOKE-SCRATCH-ULIMIT, stdout_excludes: ["updatedInput"] }
+  - name: a line that already sets a limit is allowed as written
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ulimit -f 2048; tar -cf /dev/null/lim.tar /etc/hostname" }, cwd: "{{files}}" }
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on" }
+    parity: ignore
+    expect: { decision: allow, stdout_excludes: ["updatedInput"] }
+  - name: a line that sets the limit to unlimited is not rewritten
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ulimit -f unlimited; tar -cf /dev/null/unl.tar /etc/hostname" }, cwd: "{{files}}" }
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on" }
+    parity: ignore
+    expect: { decision: deny, rule: SMOKE-SCRATCH-ULIMIT, stdout_excludes: ["updatedInput"] }
+  - name: the block count follows the setting
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "tar -cf /dev/null/blocks.tar /etc/hostname" }, cwd: "{{files}}" }
+    env: { RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT: "on", RPLUGIN_POLISPEC_POLISPEC_REWRITE_ULIMIT_BLOCKS: "2048" }
+    parity: ignore
+    expect: { decision: context, stdout_includes: ["\"command\":\"ulimit -f 2048; tar -cf"], stdout_excludes: ["permissionDecision"] }

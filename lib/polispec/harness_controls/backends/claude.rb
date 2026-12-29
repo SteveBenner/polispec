@@ -173,6 +173,16 @@ module Polispec
           }
         end
 
+        def render_rewrite(tool_input, context)
+          JSON.generate(
+            "hookSpecificOutput" => {
+              "hookEventName" => "PreToolUse",
+              "updatedInput" => tool_input,
+              "additionalContext" => context.to_s
+            }
+          )
+        end
+
         def probe(_context = {}, _runner = nil)
           [
             probe_axis("hook_dispatch", "An isolated Claude runtime did not invoke the generated PreToolUse hook."),

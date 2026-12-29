@@ -26,6 +26,14 @@ module Polispec
         false
       end
 
+      def rewrites?
+        false
+      end
+
+      def render_rewrite(_tool_input, _text)
+        nil
+      end
+
       def parse(text)
         data = JSON.parse(text.to_s)
         raise Polispec::Error, "hook input is not a JSON object" unless data.is_a?(Hash)

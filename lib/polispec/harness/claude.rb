@@ -11,6 +11,15 @@ module Polispec
         true
       end
 
+      def rewrites?
+        true
+      end
+
+      def render_rewrite(tool_input, text)
+        @exit_status = 0
+        HarnessControls::Backends::Claude.render_rewrite(tool_input, text)
+      end
+
       def parse(text)
         HarnessControls::Backends::Claude.normalize(text)
       end
