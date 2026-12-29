@@ -129,11 +129,20 @@ steps:
     expect:
       exit: 0
       stdout_includes: ["\"rule_id\":\"POLISPEC-SHELL-UNPARSED\"", "\"action_class\":\"control\""]
-  - name: doctor on a state home with no report files ask_review_due
+  - name: doctor on the scenario's own state home, with asks from today and no report, files no review finding
     run: ["{{polispec}}", doctor, --json]
     expect:
       exit: [0, 1]
-      stdout_includes: ["\"kind\":\"ask_review_due\"", "\"severity\":\"info\""]
+      stdout_excludes: ["\"kind\":\"ask_review_due\"", "\"kind\":\"ask_budget_exceeded\""]
+  - name: a state home whose only ask is 61 days old and has no report
+    run: [ruby, -rjson, -rtime, -rfileutils, -e, 'FileUtils.mkdir_p(ARGV[0]); File.write(File.join(ARGV[0], "asks.jsonl"), JSON.generate("schema" => "polispec.ask/v1", "event" => "asked", "ts" => (Time.now - 61 * 86_400).utc.iso8601(3), "judgment_id" => "jdg_f00000000000", "session_id" => "old", "harness" => "claude", "tool" => "Bash", "rules" => ["RULE-OLD"], "rendered" => "ask") + "\n")', "{{scratch}}/old-state"]
+    expect: { exit: 0 }
+  - name: doctor on that state home files ask_review_due
+    run: ["{{polispec}}", doctor, --json]
+    env: { POLISPEC_STATE_HOME: "{{scratch}}/old-state" }
+    expect:
+      exit: [0, 1]
+      stdout_includes: ["\"kind\":\"ask_review_due\"", "\"severity\":\"info\"", "since asks were first recorded on"]
   - name: doctor on the over-budget state home warns and no longer asks for a review
     run: ["{{polispec}}", doctor, --json]
     env: { POLISPEC_STATE_HOME: "{{scratch}}/fixture-state" }

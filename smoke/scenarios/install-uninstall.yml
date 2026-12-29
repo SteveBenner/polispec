@@ -88,7 +88,7 @@ steps:
     run: [grep, -c, "polispec-guard", "{{project.wired}}/.claude/settings.json"]
     expect:
       exit: 0
-      stdout_includes: ["3"]
+      stdout_includes: ["5"]
   - name: the real claude uninstall removes the marked hooks and the links and keeps the foreign hook
     run: ["{{polispec}}", uninstall, --harness, claude, --scope, project, --project, "{{project.wired}}"]
     home: true

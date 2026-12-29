@@ -21,6 +21,17 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${PLUGIN_ROOT}/bin/polispec-guard\" posttool --harness codex",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

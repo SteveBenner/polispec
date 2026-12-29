@@ -83,6 +83,10 @@ module Polispec
       File.foreach(file).filter_map { |line| State.parse_line(line) }.filter_map { |row| Sessions.stamp(row["ts"]) }.max
     end
 
+    def first_ask
+      records.filter_map { |row| row["event"] == "asked" ? Sessions.stamp(row["ts"]) : nil }.min
+    end
+
     def tool_use_id(raw)
       data = JSON.parse(raw.to_s)
       return nil unless data.is_a?(Hash)
