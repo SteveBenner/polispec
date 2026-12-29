@@ -32,6 +32,7 @@ export const NAV_GROUPS = [
     items: [
       { name: "Manager", route: "manager", icon: "edit" },
       { name: "Gallery", route: "gallery", icon: "cards" },
+      { name: "Install directives", route: "directives", icon: "layers" },
       { name: "Exceptions", route: "exceptions", icon: "flag" },
       { name: "Register", route: "register", icon: "plus-folder" },
     ],

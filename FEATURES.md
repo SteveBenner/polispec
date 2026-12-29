@@ -1,5 +1,7 @@
 # Features
 
+Selective installation in the 0.65.0 candidate lets operators choose agent prose, hooks, or both for individual opcodes or an entire catalog. The CLI and web installer share a preview. Project scope is the default for selective installs. An explicit user scope targets the harness home. Shared hooks stay registered until the last selected owner is removed.
+
 Directory pause and resume are built in the 0.64.0 candidate. A stale confirmation is rejected under the writer lock, and location policy lookup errors stop evaluation. All 13 isolated Linux scenarios for directory pauses, timed pauses, status, hook enforcement, and explain passed. They cover independent parent and child repositories, repeated commands, symlinks, mixed edits, and restoration. Installation and authenticated changes on a sealed host remain unverified.
 
 The 0.63.0 candidate adds the settings and commands that cut asks carrying no decision: deny-first answers for unclassifiable calls and for rules a host names, the `ulimit -f` rewrite, ask outcomes with a budget and a report, an incident ledger, and queued asks. Every one is off or neutral at its default. It is built and verified by scenario, was promoted to test on 2026-12-29 (`prm_b5cf2ea12c4ccbdb3778`, health ok) and is pinned on the release host. Stable is not promoted and no host has set any of the settings. Three things are not observed: Claude Code running a rewritten line in a live session, a post-tool event settling an ask in a live session, and the queue against a real sealed plane.

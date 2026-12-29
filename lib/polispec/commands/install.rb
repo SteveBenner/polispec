@@ -4,6 +4,7 @@
 require "json"
 require_relative "../native_install"
 require_relative "../changes"
+require_relative "../directive_install"
 
 module Polispec
   class InstallCommand
@@ -15,6 +16,13 @@ module Polispec
     end
 
     def run(args)
+      if args == ["--help"] || args == ["-h"]
+        puts self.class::USAGE, DirectiveInstall::USAGE.sub("polispec install", "polispec #{self.class::VERB}"), "polispec install --list-directives [--json]"
+        return 0
+      end
+      if args.include?("--directives") || args.include?("--delivery") || args.include?("--list-directives")
+        return DirectiveInstall.new(remove: self.class::VERB == "uninstall").cli(args)
+      end
       options = parse(args)
       return usage unless options
 

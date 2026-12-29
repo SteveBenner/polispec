@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.65.0] - 2026-12-29
+
+### Added
+
+- Choose which instructions and hooks a Claude Code or Codex project needs without replacing its other settings. The CLI and web app preview the same selection. The web app requires confirmation and rejects stale previews. Selective uninstall preserves hooks still used by other directives.
+
 ## [0.64.0] - 2026-12-29
 
 ### Added

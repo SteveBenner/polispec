@@ -192,6 +192,13 @@ export async function render(container, params, signal) {
     history.text = "History";
     history.addEventListener("click", () => navigate(`history/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`));
     actions.append(edit, history);
+    if (kind === "project") {
+      const install = document.createElement("ps-button");
+      install.text = "Install directives";
+      install.setAttribute("variant", "secondary");
+      install.addEventListener("click", () => navigate(`directives/${encodeURIComponent(id)}`));
+      actions.append(install);
+    }
     const titleGroup = node("div", "ps-detail-title");
     header.textContent = "";
     titleGroup.append(title, status, kindTag, digest);

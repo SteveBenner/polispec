@@ -20,6 +20,7 @@ const VIEWS = {
   history: "History",
   manager: "Manager",
   gallery: "Gallery",
+  directives: "Install directives",
   exceptions: "Exceptions",
   register: "Register",
   manifest: "Manifest",
@@ -41,6 +42,7 @@ const GO_KEYS = {
   n: "manifest",
   c: "manager",
   a: "gallery",
+  d: "directives",
 };
 
 const GATES = {

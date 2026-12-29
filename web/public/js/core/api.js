@@ -265,6 +265,9 @@ function query(params) {
 const enc = encodeURIComponent;
 
 export const endpoints = {
+  directives: "/directives",
+  directivePreview: "/directives/preview",
+  directiveApply: "/directives/apply",
   session: "/session",
   config: "/config",
   map: "/map",

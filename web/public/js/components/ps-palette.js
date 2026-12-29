@@ -279,7 +279,7 @@ class PsPalette extends HTMLElement {
   }
 
   goKey(route) {
-    const keys = { map: "m", pipeline: "p", sessions: "s", feed: "f", timeline: "t", heatmap: "h", playground: "y", explain: "x", history: "i", manager: "c", gallery: "a", exceptions: "e", register: "r", manifest: "n" };
+    const keys = { map: "m", pipeline: "p", sessions: "s", feed: "f", timeline: "t", heatmap: "h", playground: "y", explain: "x", history: "i", manager: "c", gallery: "a", directives: "d", exceptions: "e", register: "r", manifest: "n" };
     return keys[route] || "";
   }
 

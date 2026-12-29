@@ -1,5 +1,37 @@
 # Operator guide
 
+## Selective installation
+
+Use **Change → Install directives** in `polispec web`, or start from a project's detail page. Pick a project, a harness, and a delivery mode. Select all directives or choose opcodes. Preview the files, commands, and warnings before confirming. A changed target requires another preview. The web app accepts registered project IDs only.
+
+The CLI also accepts an explicit development directory. Without `--project`, selective mode uses the current directory. The original harness installer keeps its existing defaults.
+
+```sh
+polispec install --list-directives
+polispec install --directives POLISPEC --harness codex --delivery both --dry-run
+polispec install --directives POLISPEC --harness codex --delivery both
+polispec uninstall --directives POLISPEC --harness codex --delivery both
+polispec install --directives all --harness claude --delivery prose --scope user --dry-run
+```
+
+Select `prose`, `hooks`, or `both`. Separate multiple opcodes with commas. Project prose goes in AGENTS.md or CLAUDE.md. Project hooks go in .codex/config.toml or .claude/settings.json. Explicit user scope writes the corresponding files in the harness home. Use `--json` for structured results. Review hook commands before trusting them in the harness. Registration alone cannot establish enforcement.
+
+The built-in catalog ships POLISPEC and STEWARDSHIP. For an operator catalog, set `POLISPEC_DIRECTIVES` to an absolute, trusted directory for the CLI, web server, and agents reading the pointers. Each lower-case Markdown filename matches its uppercase opcode. Use one field per line between `---` delimiters, followed by the full rule. For example, in `review.md` use
+
+```markdown
+---
+id: REVIEW
+rule: Review shell commands against project policy.
+harness: [claude, codex]
+when: [tool:Bash]
+route_claude: PreToolUse Bash pretool
+route_codex: PreToolUse Bash pretool
+---
+Inspect the command and its target before running it.
+```
+
+The installed summary includes conditions and a pointer to the full rule. A route names an event, a matcher, and a supported handler. Use `pretool` for PreToolUse or `session` for SessionStart. A local script must be an executable .sh file in the harness hooks directory, owned by the operator or root, with group and world writes disabled. Missing routes produce warnings. A hooks-only request needs an eligible hook. Keep the catalog and handlers available when removing directives. Review manually changed blocks before reinstalling.
+
 ## Directory pauses
 
 If another terminal changes the pause while you are confirming it, the command refuses the stale change. Run `polispec status .` to check the current state before trying again.

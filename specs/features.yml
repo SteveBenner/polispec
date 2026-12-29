@@ -243,6 +243,10 @@ features:
   paths:
   - lib/polispec/commands/install.rb
   - lib/polispec/commands/uninstall.rb
+  - lib/polispec/directive_catalog.rb
+  - lib/polispec/directive_files.rb
+  - lib/polispec/directive_install.rb
+  - smoke/scenarios/directives.yml
   - lib/polispec/native_install.rb
   - lib/polispec/native_settings.rb
   - install.sh

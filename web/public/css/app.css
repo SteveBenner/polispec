@@ -38,6 +38,7 @@
 @import url("components/ps-author-panel.css") layer(components);
 @import url("views/map.css") layer(views);
 @import url("views/detail.css") layer(views);
+@import url("views/directives.css") layer(views);
 @import url("views/pipeline.css") layer(views);
 @import url("views/sessions.css") layer(views);
 @import url("views/timeline.css") layer(views);

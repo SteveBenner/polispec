@@ -1,0 +1,95 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/install, uninstall
+summary: Select agent instructions and hooks independently, preserve other settings, and remove just the chosen directives.
+fixture:
+  enforce: enforce
+  files:
+    "catalog/review.md": |
+      ---
+      id: REVIEW
+      rule: Review tool calls.
+      route_claude: PreToolUse Bash pretool
+      route_codex: PreToolUse Bash pretool
+      ---
+      Review shell commands before execution.
+    "catalog/check.md": |
+      ---
+      id: CHECK
+      rule: Check tool calls.
+      route_claude: PreToolUse Bash pretool
+      route_codex: PreToolUse Bash pretool
+      ---
+      Check the project's policy.
+  projects:
+    - id: page
+      variant: service
+      status: live
+      files:
+        "AGENTS.md": "Keep these instructions.\n"
+        ".claude/settings.json": '{"permissions":{"allow":["Read"]}}'
+        ".codex/config.toml": 'model = "example"'
+steps:
+  - name: preview both without writing
+    run: ["{{polispec}}", install, --directives, all, --harness, codex, --project, page, --delivery, both, --dry-run, --json]
+    expect: { exit: 0, json: { applied: false, scope: project }, stdout_includes: ["AGENTS.md", "config.toml"] }
+  - name: leave the instructions untouched until installation
+    run: [grep, -c, polispec-directive, "{{project.page}}/AGENTS.md"]
+    expect: { exit: 1 }
+  - name: install one instruction
+    run: ["{{polispec}}", install, --directives, POLISPEC, --harness, codex, --project, page, --delivery, prose]
+    expect: { exit: 0, stdout_includes: ["AGENTS.md"], stdout_excludes: ["config.toml"] }
+  - name: install the whole set
+    run: ["{{polispec}}", install, --directives, all, --harness, codex, --project, page, --delivery, both]
+    expect: { exit: 0, stdout_includes: ["config.toml", "AGENTS.md"] }
+  - name: repeat without duplicating
+    run: ["{{polispec}}", install, --directives, all, --harness, codex, --project, page, --delivery, both]
+    expect: { exit: 0, stdout_includes: ["No changes"] }
+  - name: remove one directive
+    run: ["{{polispec}}", uninstall, --directives, POLISPEC, --harness, codex, --project, page, --delivery, both]
+    expect: { exit: 0 }
+  - name: keep the second directive and existing content
+    run: [grep, -E, "Keep these|polispec-directive:", "{{project.page}}/AGENTS.md"]
+    expect: { exit: 0, stdout_includes: ["Keep these", "STEWARDSHIP"], stdout_excludes: ["directive:POLISPEC"] }
+  - name: keep unrelated hook configuration
+    run: [grep, -E, "model|directive ", "{{project.page}}/.codex/config.toml"]
+    expect: { exit: 0, stdout_includes: ["example", "STEWARDSHIP"], stdout_excludes: ["directive POLISPEC"] }
+  - name: install only Claude hooks
+    home: true
+    run: ["{{polispec}}", install, --directives, POLISPEC, --harness, claude, --project, page, --delivery, hooks]
+    expect: { exit: 0, stdout_includes: ["settings.json"], stdout_excludes: ["CLAUDE.md"] }
+  - name: preserve the original permissions
+    run: [grep, -E, "Read|POLISPEC_DIRECTIVE", "{{project.page}}/.claude/settings.json"]
+    expect: { exit: 0, stdout_includes: ["Read", "POLISPEC_DIRECTIVE=POLISPEC"] }
+  - name: unknown directives cannot silently install everything
+    run: ["{{polispec}}", install, --directives, MISSING, --harness, claude, --project, page, --delivery, both]
+    expect: { exit: 1, stderr_includes: ["unknown or incompatible"] }
+  - name: explicit user scope creates a new harness directory
+    home: true
+    run: ["{{polispec}}", install, --directives, STEWARDSHIP, --harness, claude, --scope, user, --delivery, prose]
+    expect: { exit: 0, stdout_includes: ["{{home}}/.claude/CLAUDE.md"], stdout_excludes: ["settings.json"] }
+  - name: install shared claude hook once
+    home: true
+    env: { POLISPEC_DIRECTIVES: "{{files}}/catalog" }
+    run: ["{{polispec}}", install, --directives, all, --harness, claude, --scope, user, --delivery, both]
+    expect: { exit: 0, stdout_includes: ["CHECK,REVIEW PreToolUse"] }
+  - name: remove one owner from the claude hook
+    home: true
+    env: { POLISPEC_DIRECTIVES: "{{files}}/catalog" }
+    run: ["{{polispec}}", uninstall, --directives, CHECK, --harness, claude, --scope, user, --delivery, both]
+    expect: { exit: 0 }
+  - name: retain claude hook for REVIEW
+    run: [grep, REVIEW, "{{home}}/.claude/settings.json"]
+    expect: { exit: 0, stdout_excludes: ["CHECK"] }
+  - name: install shared codex hook once
+    home: true
+    env: { POLISPEC_DIRECTIVES: "{{files}}/catalog" }
+    run: ["{{polispec}}", install, --directives, all, --harness, codex, --scope, user, --delivery, both]
+    expect: { exit: 0, stdout_includes: ["CHECK,REVIEW PreToolUse"] }
+  - name: remove one owner from the codex hook
+    home: true
+    env: { POLISPEC_DIRECTIVES: "{{files}}/catalog" }
+    run: ["{{polispec}}", uninstall, --directives, CHECK, --harness, codex, --scope, user, --delivery, both]
+    expect: { exit: 0 }
+  - name: retain codex hook for REVIEW
+    run: [grep, REVIEW, "{{home}}/.codex/config.toml"]
+    expect: { exit: 0, stdout_excludes: ["CHECK"] }

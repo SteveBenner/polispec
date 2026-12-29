@@ -1,0 +1,135 @@
+.view.directives .di-grid,
+.view.directives .di-form,
+.view.directives .di-review,
+.view.directives .di-output {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+
+.view.directives .di-grid {
+  margin-block-start: var(--space-4);
+}
+
+.view.directives [hidden] {
+  display: none;
+}
+
+.view.directives .di-field,
+.view.directives .di-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-sm);
+}
+
+.view.directives .di-item {
+  align-items: start;
+  padding-block: var(--space-2);
+  border-block-start: var(--border-w) solid var(--border);
+}
+
+.view.directives .di-item > div {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-md);
+  line-height: var(--lh-md);
+}
+
+.view.directives .di-list {
+  max-height: 38dvh;
+  overflow: auto;
+}
+
+.view.directives .di-hint,
+.view.directives .di-field > span {
+  color: var(--text);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+
+.view.directives ps-segmented {
+  border: none;
+  box-shadow: inset 0 0 0 var(--border-w) var(--control-border);
+}
+
+.view.directives :is(.ps-label, .ps-value, ps-segmented .ps-native) {
+  color: var(--text);
+}
+
+.view.directives .di-list:empty,
+.view.directives .di-hint:empty {
+  display: none;
+}
+
+.view.directives :is(h2, h3) {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--lh-md);
+  font-weight: var(--weight-strong);
+}
+
+.view.directives code {
+  white-space: pre-wrap;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.view.directives input {
+  height: var(--control-md);
+  padding-inline: var(--space-2);
+  background: var(--surface);
+  border: var(--border-w) solid var(--border);
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+
+.view.directives ps-button {
+  justify-self: start;
+}
+
+.view.directives ps-button[disabled] {
+  --btn-fill: var(--surface);
+  --btn-line: var(--control-border);
+  --btn-ink-disabled: var(--text);
+}
+
+@media (min-width: 521px) {
+  .view.directives .di-list {
+    display: grid;
+    grid-template-columns: fit-content(44%) minmax(0, 1fr);
+    column-gap: var(--space-3);
+  }
+
+  .view.directives .di-item {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1024px) {
+  .view.directives .di-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+
+  .view.directives .di-review {
+    position: sticky;
+    inset-block-start: var(--space-3);
+    padding-inline: var(--space-4);
+    border-inline-start: var(--border-w) solid var(--border);
+  }
+}
+
+@media (max-width: 520px) {
+  .view.directives .di-item {
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+}

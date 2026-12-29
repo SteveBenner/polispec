@@ -80,6 +80,19 @@ fixture:
         shop = Array(map["entries"]).find { |entry| entry["id"] == "shop" }
         check("map lists the shop project", status == 200 && !shop.nil? && shop["kind"] == "project")
 
+        status, catalog = client.request("GET", "/directives")
+        check("installer offers shop", status == 200 && catalog.fetch("projects", []).include?("shop"))
+        subject = { "scope" => "project", "project" => "shop", "harness" => "codex", "delivery" => "both", "directives" => ["POLISPEC"] }
+        status, = client.request("POST", "/directives/preview", subject.merge("project" => "/"))
+        check("installer refuses arbitrary paths", status == 422)
+        status, report = client.request("POST", "/directives/preview", subject)
+        check("preview lists both files", status == 200 && report.fetch("changes", []).size == 2 && report["applied"] == false)
+        confirmed = subject.merge("confirm" => report["digest"])
+        status, installed = client.request("POST", "/directives/apply", confirmed)
+        check("confirmed installation succeeds", status == 200 && installed["applied"])
+        status, = client.request("POST", "/directives/apply", confirmed)
+        check("installer refuses stale previews", status == 409)
+
         status, source = client.request("GET", "/rulebooks/project/shop/source")
         yaml = source["yaml"].to_s
         check("shop policy source is readable", status == 200 && yaml.include?("rules:"))
