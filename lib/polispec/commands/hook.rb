@@ -575,11 +575,17 @@ module Polispec
     end
 
     def compose_ask_authority(control, adapter, input, actions, documents, edition, outcomes, ledger, cwd)
+      verdict = compose_ask_verdict(control, adapter, input, actions, documents, edition, outcomes, ledger, cwd)
+      note_queued(verdict, control, adapter, input, outcomes, ledger, cwd)
+      verdict
+    end
+
+    def compose_ask_verdict(control, adapter, input, actions, documents, edition, outcomes, ledger, cwd)
       legacy_verdicts = Array(outcomes).map(&:verdict).compact
       control_verdict = control["verdict"]
       independent = legacy_verdicts + [control_verdict]
       return Verdict.worst(independent) if independent.any?(&:deny?)
-      return Verdict.worst(independent) if adapter.ask?
+      return Verdict.worst(independent) if native_ask?(adapter)
       warning_rows = environment_warning_rows(outcomes)
       legacy_warn = !warning_rows.empty?
       control_warn = control_verdict.warn?
@@ -650,6 +656,43 @@ module Polispec
       row = action.to_h
       hint = row["env_hint"]
       row.merge("env_hint" => hint.is_a?(Hash) ? hint.reject { |key, _| %w[text text_truncated].include?(key.to_s) } : hint)
+    end
+
+    def native_ask?(adapter)
+      adapter.ask? && !AskQueue.queue?
+    end
+
+    def note_queued(verdict, control, adapter, input, outcomes, ledger, cwd)
+      id = verdict.respond_to?(:allow_once_id) ? verdict.allow_once_id.to_s : ""
+      return if id.empty? || @explain || !AskQueue.queue?
+
+      located = ledger && ledger.locate(cwd)
+      entry = AskQueue.row(
+        id: id, session_id: input.session_id, harness: adapter.name, agent_type: input.agent_type, cwd: cwd, project: located && located.project.id,
+        tool: input.tool_name, rule_ids: queued_rule_ids(verdict, control, outcomes), reason: queued_reason(verdict, control, outcomes), command: queued_command(input)
+      )
+      AskQueue.record(entry)
+    rescue Polispec::Error, SystemCallError, TypeError => error
+      { "recorded" => false, "reason" => error.class.name }
+    end
+
+    def queued_rule_ids(verdict, control, outcomes)
+      [verdict.rule_id, *Array(control["ask_ids"]), *environment_warning_rows(outcomes).map { |row| row[2] }].map(&:to_s).reject(&:empty?).uniq
+    end
+
+    def queued_reason(verdict, control, outcomes)
+      reasons = Array(outcomes).flat_map { |outcome| Array(outcome.rows).select { |row| row.verdict.warn? }.map { |row| row.verdict.reason } }
+      reasons << control["verdict"].reason if control["verdict"] && control["verdict"].warn?
+      reasons = [verdict.reason] if reasons.compact.empty?
+      reasons.compact.map(&:to_s).uniq.join("; ")
+    end
+
+    def queued_command(input)
+      data = input.tool_input
+      return data.to_s unless data.is_a?(Hash)
+
+      text = data["command"] || data["file_path"] || data["path"]
+      text.nil? ? JSON.generate(data) : text.to_s
     end
 
     def authorization_denial(rule_id, reason)
@@ -877,7 +920,7 @@ module Polispec
       digest = Layers.fingerprint
       @policy_digests << digest unless digest.to_s.empty?
       target = Target.new(project: id, env: env, policy: { "rules" => [] }, roster: nil, policy_source: path ? "path" : "global", digest: digest)
-      context = { ledger: ledger, cwd: cwd, session_id: input.session_id, role: (input.agent_type.to_s.empty? ? nil : input.agent_type), tool: input.tool_name.to_s, issue_allow_once: mode == "enforce" && !adapter.ask? }
+      context = { ledger: ledger, cwd: cwd, session_id: input.session_id, role: (input.agent_type.to_s.empty? ? nil : input.agent_type), tool: input.tool_name.to_s, issue_allow_once: mode == "enforce" && !native_ask?(adapter) }
       context.merge!(excepted: rule_lifter(input, cwd), exceptions_used: @exceptions_used) if @exceptions_active
       outcome = Engine.explain(actions, target, context)
       @outcome_authority[outcome.object_id] = { "project" => target.project, "policy_digest" => target.digest }
@@ -892,7 +935,7 @@ module Polispec
         project: project.id, env: Engine::Envs.cwd_env(loaded.policy, ledger, project.id, cwd), policy: loaded.policy,
         roster: nil, policy_source: loaded.source, digest: loaded.digest
       )
-      context = { ledger: ledger, cwd: cwd, session_id: input.session_id, role: (input.agent_type.to_s.empty? ? nil : input.agent_type), tool: input.tool_name.to_s, issue_allow_once: mode == "enforce" && !adapter.ask? }
+      context = { ledger: ledger, cwd: cwd, session_id: input.session_id, role: (input.agent_type.to_s.empty? ? nil : input.agent_type), tool: input.tool_name.to_s, issue_allow_once: mode == "enforce" && !native_ask?(adapter) }
       context.merge!(excepted: rule_lifter(input, cwd), exceptions_used: @exceptions_used) if @exceptions_active
       outcome = Engine.explain(actions, target, context)
       @outcome_authority[outcome.object_id] = { "project" => target.project, "policy_digest" => target.digest }

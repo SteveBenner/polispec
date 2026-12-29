@@ -386,6 +386,16 @@ module Polispec
       TTL = 600
       module_function
 
+      def ttl
+        require_relative "ask_queue"
+        AskQueue.ttl
+      end
+
+      def lapsed?(entry, now = Time.now)
+        require_relative "ask_queue"
+        AskQueue.lapsed?(entry, now)
+      end
+
       def digest(project_id, rows)
         material = [project_id.to_s, rows.map { |row| [row.action.action_class, row.env, row.action.raw.to_s] }]
         Digest::SHA256.hexdigest(JSON.generate(material))
@@ -419,7 +429,7 @@ module Polispec
         end
         digest = digest(project_id, rows)
         reusable = fold(ledger).values.find do |entry|
-          entry["project"] == project_id && entry["action_digest"] == digest && entry["redeemed_at"].nil? && Time.parse(entry["issued_at"]) + TTL > now
+          entry["project"] == project_id && entry["action_digest"] == digest && entry["redeemed_at"].nil? && Time.parse(entry["issued_at"]) + ttl > now
         end
         return reusable["id"] if reusable
 
@@ -441,8 +451,9 @@ module Polispec
         entry = fold(ledger)[id]
         raise Polispec::Error, "unknown allow-once id #{id}" unless entry
         raise Polispec::Error, "#{id} was already consumed" if entry["consumed_at"]
+        raise Polispec::Error, "#{id} has expired" if lapsed?(entry, now)
 
-        Logs.append(ledger.allow_once_log, { "event" => "redeemed", "id" => id, "project" => entry["project"], "redeemed_at" => now.utc.iso8601, "expires_at" => (now + TTL).utc.iso8601 })
+        Logs.append(ledger.allow_once_log, { "event" => "redeemed", "id" => id, "project" => entry["project"], "redeemed_at" => now.utc.iso8601, "expires_at" => (now + ttl).utc.iso8601 })
         entry
       end
 
@@ -461,7 +472,7 @@ module Polispec
 
       def usable?(item, project_id, digest, now)
         item["project"] == project_id && item["action_digest"] == digest && item["redeemed_at"] && item["consumed_at"].nil? &&
-          Time.parse(item["redeemed_at"]) + TTL > now
+          Time.parse(item["redeemed_at"]) + ttl > now
       end
 
       def protected_plane?

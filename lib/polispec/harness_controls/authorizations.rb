@@ -6,6 +6,7 @@ require "socket"
 require "timeout"
 require_relative "plane"
 require_relative "operator_records"
+require_relative "../ask_queue"
 
 module Polispec
   module HarnessControls
@@ -274,7 +275,7 @@ module Polispec
               "uid" => uid,
               "context" => context,
               "issued_at" => Authorizations.timestamp(now),
-              "request_expires_at" => Authorizations.timestamp(now + REQUEST_TTL)
+              "request_expires_at" => Authorizations.timestamp(now + Authorizations.request_ttl)
             }
             append_transition(record)
             result = reply("request", "pending", id: id)
@@ -490,6 +491,14 @@ module Polispec
 
       module_function
 
+      def request_ttl
+        AskQueue.ttl
+      end
+
+      def redemption_ttl
+        AskQueue.ttl
+      end
+
       def request(context)
         response = client.request(context)
         return response["id"] if response["status"] == "pending"
@@ -550,7 +559,7 @@ module Polispec
             "event" => "redeemed",
             "id" => entry["id"],
             "redeemed_at" => timestamp(now),
-            "expires_at" => timestamp(now + REDEMPTION_TTL)
+            "expires_at" => timestamp(now + redemption_ttl)
           }
           authenticated = adapter.append(record)
           rows = adapter.read
@@ -671,7 +680,7 @@ module Polispec
             context = validate_context(record["context"])
             issued = parse_time(record["issued_at"])
             expires = parse_time(record["request_expires_at"])
-            raise Failure.new("invalid_history", "authorization request expiry is invalid") unless expires > issued && expires <= issued + REQUEST_TTL
+            raise Failure.new("invalid_history", "authorization request expiry is invalid") unless expires > issued && expires <= issued + AskQueue::MAX_TTL
             raise Failure.new("invalid_history", "authorization UID is invalid") unless record["uid"].is_a?(Integer) && record["uid"].positive?
             validate_authorization!(record["authorization"], context["generation"], development)
             states[id] = record.merge("state" => "issued", "context" => context)
@@ -683,7 +692,7 @@ module Polispec
             expires = parse_time(record["expires_at"])
             raise Failure.new("invalid_history", "authorization redemption predates issuance") if redeemed < parse_time(prior["issued_at"])
             raise Failure.new("invalid_history", "authorization was redeemed after request expiry") if redeemed >= parse_time(prior["request_expires_at"])
-            raise Failure.new("invalid_history", "authorization redemption expiry is invalid") unless expires > redeemed && expires <= redeemed + REDEMPTION_TTL
+            raise Failure.new("invalid_history", "authorization redemption expiry is invalid") unless expires > redeemed && expires <= redeemed + AskQueue::MAX_TTL
             validate_authorization!(record["authorization"], prior.dig("context", "generation"), development)
             states[id] = prior.merge("state" => "redeemed", "redeemed_at" => record["redeemed_at"], "expires_at" => record["expires_at"])
           when "consumed"

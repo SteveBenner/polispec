@@ -18,6 +18,7 @@ module Polispec
         SCOPES = %w[project user managed].freeze
         EDITIONS = %w[standard lock].freeze
         LINUX_SANDBOX_EXECUTABLES = %w[bwrap socat].freeze
+        QUEUED_TEXT = "This call is queued for the operator under %<id>s. Go on with other work. Once the operator has authorized %<id>s, the exact same call may be retried. Never run polispec allow-once yourself.".freeze
 
         module_function
 
@@ -155,6 +156,9 @@ module Polispec
           reason = verdict["reason"].to_s
           next_step = verdict["next_step"].to_s
           reason = "#{reason} #{next_step}" unless next_step.empty?
+          queued_id = verdict["allow_once_id"].to_s
+          decision = "deny" if !queued_id.empty? && %w[ask warn].include?(decision)
+          reason = "#{reason} #{format(QUEUED_TEXT, id: queued_id)}".strip if !queued_id.empty? && decision == "deny"
           reason = "polispec denied an unrecognized control verdict" if reason.empty? && !%w[allow deny ask warn].include?(decision)
           rule_id = verdict["rule_id"].to_s
           reason = "[POLISPEC #{rule_id}] #{decision == 'deny' ? 'DENIED' : 'WARNING'}: #{reason}" unless rule_id.empty? || rule_id == "POLISPEC-INTERNAL" || reason.empty? || decision == "allow"

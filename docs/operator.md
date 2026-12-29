@@ -565,6 +565,23 @@ After a crash leaves a socket, recovery first proves that the fixed socket has n
 
 Recovery authenticates the operator even for a dry run. Actual recovery requires confirmation. The unit's restart policy does not silently remove a stale socket.
 
+## Queueing asks instead of blocking the session
+
+By default a harness with a native prompt (Claude Code) asks you inline and the session waits. `polispec.asks.mode queue` settles those asks the way a harness without a prompt is settled: the exact one-use authorization. The call is denied with an authorization id, the denial tells the agent that the call is queued, to go on with other work, that the exact call may be retried after the operator authorizes it, and never to run `allow-once` itself. Nothing else about authorization changes: the same context binding, the same typed confirmation, the same single use. A harness without a native prompt (Codex) behaves as before in both modes. The lock edition is untouched.
+
+```sh
+polispec queue
+polispec queue --json
+polispec queue --all
+polispec allow-once alo_0123456789ab alo_ba9876543210
+```
+
+`queue` lists the authorizations that are issued, unredeemed and unexpired, read from the authoritative records (the protected stream while a plane is active, the allow-once log otherwise). `--all` adds those redeemed, consumed or expired in the last 24 hours. Each row is joined to a display sidecar, `asks/queue.jsonl` in the state home (mode 0600, rotated at 4 MiB, two files kept), that the hook writes when it issues an id: the time, session, harness, agent type, working directory, project, tool, rule ids, reason, and the first 2048 characters of the command. The sidecar informs you and carries no authority; everything in it was reported by the session, and `queue` and `allow-once` label it that way and print control characters escaped. Judge the request by the authoritative fields (project, environment, rule, action class, harness, session), not by the reported command.
+
+`allow-once` takes several ids. Each keeps its own typed phrase and every existing check, and before each prompt the command prints that id's reported row. A failed id does not stop the next one, except that a missing terminal ends the run. The exit status is 0 only when every id was redeemed.
+
+`polispec.asks.queue_ttl` (60 to 86400 seconds, default 600) replaces the 600-second request and redemption limits in the protected records and in the allow-once log. A queued id older than the limit is neither listed nor redeemable, and a redeemed id stays consumable for the same limit. With both settings at their defaults the behavior is today's.
+
 ## Removing another user's tightening overlay
 
 Without `--owner`, uninstall selects protected operator records only, except that on a host with no active sealed plane a non-root user can remove their own user-scope or project-scope overlay (receipt `owner_uid` equal to the caller's uid) from a TTY by typing `uninstall INSTALLATION_ID`; see `docs/harness-controls.md`. To remove a mutable overlay, the operator explicitly selects its passwd owner and original scope:

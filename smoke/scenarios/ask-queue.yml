@@ -1,0 +1,267 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/pause, allow-once
+summary: with polispec.asks.mode queue a Claude Code ask becomes a denial that names an authorization id, polispec queue lists it with the reported command, the identical call returns the same id, a redeemed id allows the call once and the next call is queued again, allow-once settles several ids each after its own typed phrase, an id older than the queue limit is neither listed nor redeemable, and Codex and the default mode are unchanged
+fixture:
+  global: example
+  enforce: enforce
+  projects:
+    - id: shop
+      variant: service
+      status: live
+      checkouts: true
+steps:
+  - name: by default Claude Code gets a native ask for a policy edit
+    hook:
+      harness: claude
+      event: pretool
+      tool: Write
+      input: { file_path: "{{project.shop}}/specs/polispec/policy.yml", content: "schema: x\n" }
+      cwd: "{{project.shop}}"
+    expect:
+      decision: ask
+      rule: R-POLICY
+      stdout_includes: ["[POLISPEC R-POLICY] WARNING:"]
+      stdout_excludes: ["queued for the operator"]
+  - name: by default nothing is queued
+    run: ["{{polispec}}", queue, --json]
+    expect:
+      exit: 0
+      stdout_includes: ["\"mode\":\"native\"", "\"ttl\":600", "\"queue\":[]"]
+  - name: in queue mode the same call is denied with an id and the queued text
+    hook:
+      harness: claude
+      event: pretool
+      tool: Write
+      input: { file_path: "{{project.shop}}/specs/polispec/policy.yml", content: "schema: x\n" }
+      cwd: "{{project.shop}}"
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      decision: deny
+      rule: R-POLICY
+      stdout_includes: ["queued for the operator under alo_", "Go on with other work", "the exact same call may be retried", "Never run polispec allow-once yourself"]
+      stdout_excludes: ["\"permissionDecision\":\"ask\""]
+  - name: queue lists it with the command the session reported
+    run: ["{{polispec}}", queue, --json]
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      exit: 0
+      stdout_includes: ["\"mode\":\"queue\"", "\"state\":\"issued\"", "\"rule_id\":\"R-POLICY\"", "\"reported\":{", "\"command\":\"{{project.shop}}/specs/polispec/policy.yml\"", "\"harness\":\"claude\"", "\"tool\":\"Write\""]
+  - name: queue text names the reported fields as unverified
+    run: ["{{polispec}}", queue]
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      exit: 0
+      stdout_includes: ["alo_", "issued", "reported by the session, not verified", "reported command: {{project.shop}}/specs/polispec/policy.yml"]
+  - name: the identical call again returns the same id
+    run:
+      - ruby
+      - -e
+      - |
+        pol, payload = ARGV
+        ask = lambda do
+          IO.popen([pol, "hook", "pretool", "--harness", "claude"], "r+") { |io| io.write(payload); io.close_write; io.read }
+        end
+        first = ask.call[/alo_[0-9a-f]{12}/]
+        second = ask.call[/alo_[0-9a-f]{12}/]
+        abort "no id" unless first
+        puts "same=#{first == second}"
+        listed = IO.popen([pol, "queue", "--json"], &:read)
+        puts "once=#{listed.scan(first).length == 1}"
+      - "{{polispec}}"
+      - '{"hook_event_name":"PreToolUse","session_id":"s","cwd":"{{project.shop}}","tool_name":"Write","tool_input":{"file_path":"{{project.shop}}/specs/polispec/policy.yml","content":"schema: x\n"}}'
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      exit: 0
+      stdout_includes: ["same=true", "once=true"]
+  - name: a redeemed id allows the call once and the next call is queued again
+    run:
+      - ruby
+      - -e
+      - |
+        require "pty"
+        pol, payload = ARGV
+        ask = lambda do
+          IO.popen([pol, "hook", "pretool", "--harness", "claude"], "r+") { |io| io.write(payload); io.close_write; io.read }
+        end
+        id = ask.call[/alo_[0-9a-f]{12}/]
+        abort "no id" unless id
+        buf = +""
+        status = nil
+        PTY.spawn(pol, "allow-once", id) do |r, w, pid|
+          buf << r.readpartial(4096) until buf.include?("Type exactly: allow-once #{id}")
+          sleep 0.2
+          w.puts("allow-once #{id}")
+          begin
+            loop { buf << r.readpartial(4096) }
+          rescue EOFError, Errno::EIO
+          end
+          _, status = Process.wait2(pid)
+        end
+        puts buf
+        first = ask.call
+        puts "retry1=#{first.empty? ? 'allowed' : 'blocked'}"
+        second = ask.call
+        puts "retry2=#{second.include?('queued for the operator') ? 'queued' : 'other'}"
+        puts "newid=#{second[/alo_[0-9a-f]{12}/] != id}"
+        exit status.exitstatus
+      - "{{polispec}}"
+      - '{"hook_event_name":"PreToolUse","session_id":"s","cwd":"{{project.shop}}","tool_name":"Write","tool_input":{"file_path":"{{project.shop}}/specs/polispec/policy.yml","content":"schema: x\n"}}'
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      exit: 0
+      stdout_includes: ["as reported by the session, not verified by polispec:", "command {{project.shop}}/specs/polispec/policy.yml", "Type exactly: allow-once alo_", "redeemed; the matching call is allowed once within 10 minutes", "retry1=allowed", "retry2=queued", "newid=true"]
+  - name: allow-once with two ids settles both, each after its own typed phrase
+    run:
+      - ruby
+      - -e
+      - |
+        require "pty"
+        require "json"
+        pol, cwd = ARGV
+        payload = lambda do |name|
+          JSON.generate("hook_event_name" => "PreToolUse", "session_id" => "s", "cwd" => cwd, "tool_name" => "Write", "tool_input" => { "file_path" => "#{cwd}/specs/polispec/#{name}", "content" => "schema: x\n" })
+        end
+        ask = lambda do |name|
+          IO.popen([pol, "hook", "pretool", "--harness", "claude"], "r+") { |io| io.write(payload.call(name)); io.close_write; io.read }
+        end
+        first = ask.call("policy.yml")[/alo_[0-9a-f]{12}/]
+        second = ask.call("roster.yml")[/alo_[0-9a-f]{12}/]
+        abort "no id" unless first && second && first != second
+        buf = +""
+        status = nil
+        PTY.spawn(pol, "allow-once", first, second) do |r, w, pid|
+          [first, second].each do |id|
+            buf << r.readpartial(4096) until buf.include?("Type exactly: allow-once #{id}")
+            sleep 0.2
+            w.puts("allow-once #{id}")
+          end
+          begin
+            loop { buf << r.readpartial(4096) }
+          rescue EOFError, Errno::EIO
+          end
+          _, status = Process.wait2(pid)
+        end
+        puts buf
+        puts "policy=#{ask.call('policy.yml').empty? ? 'allowed' : 'blocked'}"
+        puts "roster=#{ask.call('roster.yml').empty? ? 'allowed' : 'blocked'}"
+        exit status.exitstatus
+      - "{{polispec}}"
+      - "{{project.shop}}"
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      exit: 0
+      stdout_includes: ["polispec/policy.yml", "polispec/roster.yml", "redeemed; the matching call is allowed once", "policy=allowed", "roster=allowed"]
+  - name: an id older than the queue limit is neither listed nor redeemable
+    run:
+      - ruby
+      - -e
+      - |
+        require "json"
+        require "time"
+        issued = (Time.now.utc - 7200).iso8601
+        pol, log = ARGV
+        File.open(log, "a") do |file|
+          file.puts(JSON.generate("event" => "issued", "id" => "alo_0123456789ab", "project" => "shop", "action_digest" => "0" * 64, "action_class" => "policy.edit", "env" => "dev", "rule_id" => "R-POLICY", "raw" => "stale", "issued_at" => issued))
+        end
+        listed = IO.popen([pol, "queue", "--json"], &:read)
+        puts "listed=#{listed.include?('alo_0123456789ab')}"
+        everything = IO.popen([pol, "queue", "--json", "--all"], &:read)
+        puts "all=#{everything.include?('alo_0123456789ab') && everything.include?("\"state\":\"expired\"")}"
+        wider = IO.popen({ "RPLUGIN_POLISPEC_POLISPEC_ASKS_QUEUE_TTL" => "86400" }, [pol, "queue", "--json"], &:read)
+        puts "wide=#{wider.include?('alo_0123456789ab')}"
+      - "{{polispec}}"
+      - "{{scratch}}/allow_once.jsonl"
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      exit: 0
+      stdout_includes: ["listed=false", "all=true", "wide=true"]
+  - name: redeeming the expired id is refused before any prompt
+    run: ["{{polispec}}", allow-once, alo_0123456789ab]
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      exit: 1
+      stderr_includes: ["alo_0123456789ab has expired"]
+      stdout_excludes: ["Type exactly"]
+  - name: the protected service takes both limits from polispec.asks.queue_ttl
+    run:
+      - ruby
+      - -e
+      - |
+        require File.join(File.expand_path("../..", ARGV.first), "lib", "polispec")
+        require File.join(Polispec::LIB, "harness_controls", "authorizations")
+        auth = Polispec::HarnessControls::Authorizations
+        generation = "a" * 32
+        clock = Time.now.utc
+        records = auth::DevelopmentRecords.new
+        plane = auth::DevelopmentPlane.new(generation: generation)
+        service = auth.development_service(socket_path: "/tmp/ask-queue.sock", records: records, plane: plane, clock: -> { clock })
+        context = { "generation" => generation, "project" => "shop", "action_digest" => "b" * 64, "rule_id" => "ask_x", "session_id" => "s", "harness" => "claude", "action_class" => "policy.edit", "env" => "dev" }
+        confirmer = Object.new
+        def confirmer.confirm!(*_args, **_options)
+          true
+        end
+        window = lambda do |entry, from, to|
+          Time.iso8601(entry[to]) - Time.iso8601(entry[from])
+        end
+        issued = service.dispatch({ "operation" => "request", "context" => context }, 1000)
+        id = issued["id"]
+        entry = auth.fold_rows(records.read, development: true)[id]
+        puts "request_window=#{window.call(entry, 'issued_at', 'request_expires_at').to_i}"
+        clock += 5
+        auth.redeem(id, clock: -> { clock }, records: records, plane: plane, confirmer: confirmer)
+        entry = auth.fold_rows(records.read, development: true)[id]
+        puts "redeem_window=#{window.call(entry, 'redeemed_at', 'expires_at').to_i}"
+        consumed = service.dispatch({ "operation" => "consume", "context" => context }, 1000)
+        puts "consume=#{consumed['status']}"
+        second = service.dispatch({ "operation" => "request", "context" => context.merge("action_digest" => "c" * 64) }, 1000)
+        clock += 200
+        begin
+          auth.redeem(second["id"], clock: -> { clock }, records: records, plane: plane, confirmer: confirmer)
+          puts "late=redeemed"
+        rescue auth::Failure => error
+          puts "late=#{error.code}"
+        end
+        ENV.delete("RPLUGIN_POLISPEC_POLISPEC_ASKS_QUEUE_TTL")
+        third = service.dispatch({ "operation" => "request", "context" => context.merge("action_digest" => "d" * 64) }, 1000)
+        entry = auth.fold_rows(records.read, development: true)[third["id"]]
+        puts "default_window=#{window.call(entry, 'issued_at', 'request_expires_at').to_i}"
+      - "{{polispec}}"
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_QUEUE_TTL: "120" }
+    expect:
+      exit: 0
+      stdout_includes: ["request_window=120", "redeem_window=120", "consume=consumed", "late=authorization_expired", "default_window=600"]
+  - name: Codex is denied with an id and the allow-once wording in queue mode
+    hook:
+      harness: codex
+      event: pretool
+      tool: Write
+      input: { file_path: "{{project.shop}}/specs/polispec/policy.yml", content: "schema: x\n" }
+      cwd: "{{project.shop}}"
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_MODE: queue }
+    expect:
+      decision: deny
+      rule: R-POLICY
+      stdout_includes: ["AUTHORIZATION REQUIRED", "polispec allow-once alo_", "the agent must never run it"]
+      stdout_excludes: ["queued for the operator"]
+  - name: Codex is denied the same way by default
+    hook:
+      harness: codex
+      event: pretool
+      tool: Write
+      input: { file_path: "{{project.shop}}/specs/polispec/policy.yml", content: "schema: x\n" }
+      cwd: "{{project.shop}}"
+    expect:
+      decision: deny
+      rule: R-POLICY
+      stdout_includes: ["AUTHORIZATION REQUIRED", "polispec allow-once alo_", "the agent must never run it"]
+      stdout_excludes: ["queued for the operator"]
+  - name: queue refuses an unknown argument with the usage
+    run: ["{{polispec}}", queue, --bogus]
+    expect:
+      exit: 2
+      stderr_includes: ["usage: polispec queue [--json] [--all]"]
+  - name: allow-once with a repeated id prints the usage
+    run: ["{{polispec}}", allow-once, alo_0123456789ab, alo_0123456789ab]
+    expect:
+      exit: 2
+      stderr_includes: ["usage: polispec allow-once <alo_id> [<alo_id> ...]"]
