@@ -5,6 +5,38 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.63.0] - 2026-12-29
+
+Fewer asks without less protection. Every new behavior is off or neutral at its default, so this release changes no verdict until a host sets one of the settings below. On a sealed host that means a new sealed generation.
+
+### Added
+
+- `polispec.unknown_call.mode` (`ask`, `deny_first` or `deny`; default `ask`) and `polispec.unknown_call.dev_mode` (`inherit`, `ask`, `deny_first` or `deny`; default `inherit`) choose the answer for a call the guard cannot classify: an unreadable shell line, an unknown tool, or an undeclared MCP operation. `deny` refuses with a hint for each reason the line could not be read, from the new `config/unparsed_hints.yml`. `deny_first` gives that deny on the first sighting of a call in a session and asks when the identical call is sent again within the hour. `dev_mode` applies when every offending action lies only in ledger projects with status `onboarding`, which is how a host sets a different answer per tier. A settings change or a remote change still asks. The lock edition honors neither setting (editions row `unknown_call.modes`).
+- `polispec.asks.deny_first_rules` (rule ids, default empty) gives the same deny-first answer to a call whose only warns come from the named environment rules, with no control ask. The identical call sent again is asked. An empty session id or an unreadable attempt store keeps the ask. Not honored under lock (editions row `asks.deny_first`).
+- An attempt store, `attempts/` in the state home: one file per session, mode 0600, entries kept for an hour, at most 256 per session, and files older than seven days swept.
+- `polispec.rewrite.ulimit` (`off` or `on`; default `off`) and `polispec.rewrite.ulimit_blocks` (default 131072). On Claude Code in enforce mode, a `Bash` line refused only by rules that match `fsize_unset` comes back with `ulimit -f N; ` prepended in place of the deny. The rewritten line is judged first and emitted only when it is allowed, the hook output carries no `permissionDecision`, a given line is rewritten once per session, and the judgment is an allow under `POLISPEC-REWRITE-ULIMIT`. Codex and every other harness keep the deny.
+- `polispec.asks.outcomes` (default `on`) records each ask in `asks.jsonl` in the state home (mode 0600, rotated at 8 MiB, four files kept): the rules that asked, the project and its tier (live, onboarding or unledgered), and how it was rendered. On Claude Code a PostToolUse or PostToolUseFailure event settles the ask as ran, with its latency. A declined prompt fires no event, so an ask with no settling event after 30 minutes counts as not run.
+- `polispec asks report [--since 60d] [--json]` prints calls, asks and asks per 1,000 calls against `polispec.asks.budget_per_1000` (default 1); per rule, tier and project the asks, the share that ran, median and 90th percentile latency and the share settled within 10 seconds; the rules to convert (20 or more asks, 95 percent or more ran); the rules to retire (composed, no hit in the window); and the incident summary. It says so when no post-tool event settled any ask in the window.
+- `polispec incident add` and `polispec incident list` keep an incident ledger, `incidents.jsonl` in the state home, one line per incident with its date, severity, summary, project, cause, the rule that caught it and whether it escaped.
+- `polispec doctor` reports `ask_budget_exceeded` (warn) when the last seven days hold at least 100 judged calls and 5 asks and pass the budget, and `ask_review_due` (info) when the last report, or with no report the first recorded ask, is more than 60 days old.
+- `polispec.asks.mode` (`native` or `queue`; default `native`). In queue mode a harness with its own prompt is settled the way a harness without one already is, through the exact one-use operator authorization: the call is denied with an authorization id and text that tells the agent to go on with other work and never to run `allow-once` itself.
+- `polispec queue [--json] [--all]` lists the authorizations waiting for the operator, joined to a display sidecar, `asks/queue.jsonl` in the state home (mode 0600, rotated at 4 MiB). The sidecar holds the first 2048 characters of each queued command so the operator can see what is asked, also while `polispec.records.raw` is off. It carries no authority.
+- `polispec allow-once` accepts several ids. Each keeps its own typed phrase and every existing check, and the reported row is printed before each prompt.
+- `polispec.asks.queue_ttl` (60 to 86400 seconds, default 600) replaces the 600 second request and redemption limits of the protected records and the allow-once log.
+
+### Changed
+
+- `polispec install --harness claude` installs PostToolUse and PostToolUseFailure hooks beside the existing three, and the rplugin hook projection gains `post_tool` and `post_tool_failure`. The launcher's `posttool` mode starts no Ruby process and contacts no judge unless the payload names an open ask, never prints, and exits at once for a harness other than Claude Code.
+- `polispec digest` lists control asks and control denies under their own ids. Before, it dropped them.
+- The history check of the protected authorization records accepts a request or redemption window of up to 86400 seconds, where it accepted 600. Expiry is still enforced from the stored times.
+- `polispec settings list` gains ten settings and `polispec editions` two rows.
+
+### Upgrade notes
+
+- No verdict changes at the defaults.
+- A host that raises `polispec.asks.queue_ttl` above 600 must run 0.63.0 everywhere that reads the protected records first: the hook runtime, then the protected release with its launcher and authorization service. An older reader rejects a longer-lived record as invalid history.
+- The rewrite depends on the harness applying `updatedInput`. Its hook output is covered by a scenario; a live session that shows the harness running the rewritten line has not been recorded.
+
 ## [0.62.1] - 2026-12-25
 
 - When the Docker CLI is absent, keep access unknown and record a Boolean for observed root-equivalent access. A null value previously caused the scanner to reject its own entry.

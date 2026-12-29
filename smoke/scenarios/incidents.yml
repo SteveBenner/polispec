@@ -1,5 +1,5 @@
 schema: polispec.smoke-scenario/v1
-unit: judgments
+unit: commands/asks, incident
 summary: polispec incident add writes one append-only incident line with the date, severity, summary and the optional project, cause, catching rule, escaped flag and source, incident list reads it back in text and json and honors a window, bad input prints a usage or a plain refusal and records nothing, and polispec asks report counts the incident under its severity and catching rule
 requires: [harness_controls]
 fixture:

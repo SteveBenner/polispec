@@ -582,6 +582,25 @@ polispec allow-once alo_0123456789ab alo_ba9876543210
 
 `polispec.asks.queue_ttl` (60 to 86400 seconds, default 600) replaces the 600-second request and redemption limits in the protected records and in the allow-once log. A queued id older than the limit is neither listed nor redeemable, and a redeemed id stays consumable for the same limit. With both settings at their defaults the behavior is today's.
 
+**Upgrade order.** Raise `polispec.asks.queue_ttl` above 600 only after every reader of the protected records runs 0.63.0 or later: the hook runtime first, then the protected release with its launcher and authorization service, then the setting. A reader older than 0.63.0 rejects a record that lives longer than 600 seconds as invalid history, and the guard then denies until the readers match. Under an active plane `polispec queue` and `polispec allow-once` run through the protected launcher, so that launcher needs 0.63.0 too.
+
+**What it costs.** In queue mode an inline Yes becomes a typed phrase in another terminal. It pays off for sessions that run unattended; for a session you are watching, the native prompt is quicker. Cut the volume first with the settings in the next section, then queue what is left.
+
+## Fewer asks: deny first, measure, review
+
+Three settings remove asks that carry no decision, one records what the remaining asks cost, and two commands review them. Each setting is off or neutral at its default.
+
+| Setting | Effect when set |
+|---|---|
+| `polispec.unknown_call.mode deny_first` | An unreadable shell line, an unknown tool or an undeclared MCP operation is refused once with a hint for a plainer form, and asked when the identical call comes again. See `docs/harness-controls.md`. |
+| `polispec.asks.deny_first_rules RULE-ID[,RULE-ID]...` | The same first refusal for a call whose only warns come from the named environment rules. Name a rule only when a plainer form of the call exists that the rule accepts, for example a rule that asks about a delete whose target is a shell variable: the literal path is the plainer form. A rule whose ask is the decision itself, such as a release or a policy edit, does not belong here. |
+| `polispec.rewrite.ulimit on` | On Claude Code a shell line refused only for lacking a file-size limit gets the limit prepended in place of the deny. See `docs/agent-guide.md`. |
+| `polispec.asks.outcomes on` (the default) | Each ask is recorded in `asks.jsonl` with its rules, project and tier, and on Claude Code with whether the call ran and how long the prompt took. |
+
+`polispec asks report --since 60d` then shows asks per 1,000 calls against `polispec.asks.budget_per_1000`, which rules are approved nearly every time (candidates to declare, narrow or name in `deny_first_rules`), and which composed rules nothing hit (candidates to retire, which is a loosening and goes through a plan). `polispec incident add` keeps the other side of the ledger: one line per incident or near miss, with the rule that caught it or the fact that it escaped. Run the report every 60 days; `polispec doctor` reminds you. Read a low "ran" share with care: a declined prompt fires no hook event, so not run is inferred from 30 minutes of silence, and the report says so when no post-tool event settled any ask at all.
+
+Under `deny_first` a verdict depends on what the session sent in the last hour, and nothing else about it changes: the same rule id, the same reason, and the same ask on the second identical call. A session with no id, or an attempt store that cannot be read, keeps the ask. The lock edition honors none of these settings.
+
 ## Removing another user's tightening overlay
 
 Without `--owner`, uninstall selects protected operator records only, except that on a host with no active sealed plane a non-root user can remove their own user-scope or project-scope overlay (receipt `owner_uid` equal to the caller's uid) from a TTY by typing `uninstall INSTALLATION_ID`; see `docs/harness-controls.md`. To remove a mutable overlay, the operator explicitly selects its passwd owner and original scope:

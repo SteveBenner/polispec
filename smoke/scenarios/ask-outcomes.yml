@@ -1,5 +1,5 @@
 schema: polispec.smoke-scenario/v1
-unit: commands/hook pretool|session
+unit: commands/asks, incident
 summary: an ask the guard renders writes one asked row and a post-tool event for its tool use id writes one settled row with the latency, an event for an unknown id or with no ask open writes nothing and starts no Ruby process through the launcher, and polispec.asks.outcomes off writes nothing
 requires: [harness_controls]
 fixture:

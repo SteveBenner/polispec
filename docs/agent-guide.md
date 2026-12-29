@@ -66,6 +66,19 @@ Plan the work to stay inside what is declared: run a script file by path rather 
 
 With `polispec.rewrite.ulimit` on (default off), enforce mode, and a harness that accepts rewritten tool input (Claude Code), a `Bash` line whose only refusal is a rule that matches `fsize_unset` is not denied: the hook returns the same line with `ulimit -f N; ` in front, `N` being `polispec.rewrite.ulimit_blocks` (default 131072), and a context note saying so. The rewritten line is judged through the full guard first; if any other rule or control would deny or ask, the original deny stands. The hook output carries no permission decision, so the harness's own permission checks still run. The journal records the call as an allow under `POLISPEC-REWRITE-ULIMIT`. A given line in a session is rewritten once; sending the identical line again returns the original deny, and a call with no session identity is never rewritten. A line that already sets a limit is never rewritten. Add the limit yourself in the first place and the question never arises.
 
+### A refusal that names a plainer form
+
+A host may answer a call the guard cannot read (an unreadable shell line, an unknown tool, an undeclared MCP operation), or a call that only a rule the operator named asks about, with a deny on its first sighting in a session. That deny keeps the rule id and reason of the ask it replaces, gives a hint, and ends with: "If the identical call is sent once more in this session, it is put to the user."
+
+1. Send the plainer form the hint describes: a literal path where a variable stood, a script file run by path where an inline program stood, one command per line where a construct could not be parsed. This is the way forward the deny names, not a rework of a refused call.
+2. Only when no plainer form does the job, send the identical call once more. The user is then asked, exactly as before the host changed the setting.
+
+Do not vary the call slightly to see what passes. A varied call is a new first sighting and is denied again, and the journal shows each one.
+
+### A queued call
+
+With `polispec.asks.mode queue` a call that would have prompted the user is denied with an authorization id and the sentence that it is queued for the operator. Tell the user which call waits and why, go on with work that does not depend on it, and retry the exact call only after the user says it is authorized. `polispec queue` lists what waits. Never run `polispec allow-once`.
+
 ## When a spec should change
 
 | Event | Signal | Route |

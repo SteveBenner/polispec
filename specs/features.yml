@@ -470,6 +470,11 @@ features:
   - smoke/scenarios/guard-failclosed.yml
   - smoke/scenarios/guard-shim.yml
   - smoke/scenarios/policy-memo.yml
+  - lib/polispec/ask_first.rb
+  - lib/polispec/attempts.rb
+  - lib/polispec/rewrite.rb
+  - smoke/scenarios/ask-first.yml
+  - smoke/scenarios/rewrite-ulimit.yml
   - smoke/live/live-hook-pretool-session.yml
   spec:
     file: specs/app.yml
@@ -622,6 +627,53 @@ features:
     - run
     - "--unit"
     - commands/pause, allow-once
+    - "--no-record"
+    rung: 2
+- id: commands.asks-incident
+  summary: Smoke proof for the commands/asks, incident coverage unit of specs/app.yml.
+  paths:
+  - lib/polispec/commands/asks.rb
+  - lib/polispec/commands/incident.rb
+  - lib/polispec/ask_log.rb
+  - lib/polispec/incidents.rb
+  - smoke/scenarios/ask-outcomes.yml
+  - smoke/scenarios/incidents.yml
+  spec:
+    file: specs/app.yml
+    at: commands/asks, incident
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - commands/asks, incident
+    - "--no-record"
+    rung: 2
+- id: commands.queue
+  summary: Smoke proof for the commands/queue coverage unit of specs/app.yml.
+  paths:
+  - lib/polispec/commands/queue.rb
+  - lib/polispec/ask_queue.rb
+  - smoke/scenarios/ask-queue.yml
+  spec:
+    file: specs/app.yml
+    at: commands/queue
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - commands/queue
     - "--no-record"
     rung: 2
 - id: commands.catalog
@@ -1327,6 +1379,8 @@ features:
   - smoke/scenarios/fastpath-reads.yml
   - smoke/scenarios/noise.yml
   - smoke/scenarios/source-follow.yml
+  - smoke/scenarios/unknown-call-modes.yml
+  - config/unparsed_hints.yml
   - smoke/live/live-harness.yml
   spec:
     file: specs/app.yml

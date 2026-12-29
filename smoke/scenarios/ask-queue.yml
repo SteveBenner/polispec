@@ -1,5 +1,5 @@
 schema: polispec.smoke-scenario/v1
-unit: commands/pause, allow-once
+unit: commands/queue
 summary: with polispec.asks.mode queue a Claude Code ask becomes a denial that names an authorization id, polispec queue lists it with the reported command, the identical call returns the same id, a redeemed id allows the call once and the next call is queued again, allow-once settles several ids each after its own typed phrase, an id older than the queue limit is neither listed nor redeemable, and Codex and the default mode are unchanged
 fixture:
   global: example
