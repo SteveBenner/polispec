@@ -29,7 +29,7 @@ Fewer asks without less protection. Every new behavior is off or neutral at its 
 - `polispec install --harness claude` installs PostToolUse and PostToolUseFailure hooks beside the existing three, and the rplugin hook projection gains `post_tool` and `post_tool_failure`. The launcher's `posttool` mode starts no Ruby process and contacts no judge unless the payload names an open ask, never prints, and exits at once for a harness other than Claude Code.
 - `polispec digest` lists control asks and control denies under their own ids. Before, it dropped them.
 - The history check of the protected authorization records accepts a request or redemption window of up to 86400 seconds, where it accepted 600. Expiry is still enforced from the stored times.
-- `polispec settings list` gains ten settings and `polispec editions` two rows.
+- `polispec settings list` gains nine settings and `polispec editions` two rows.
 
 ### Upgrade notes
 
