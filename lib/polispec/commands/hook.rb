@@ -16,6 +16,7 @@ require_relative "../sessions"
 require_relative "../notice"
 require_relative "../rewrite"
 require_relative "../ask_log"
+require_relative "../ask_first"
 require_relative "../fastpath"
 require_relative "../protected_state"
 require_relative "../shadow"
@@ -414,7 +415,7 @@ module Polispec
       }
       @explain_state["control_context"] = control_context if @explain
       control = Controls.evaluate(input, control_context)
-      worst = compose_ask_authority(control, adapter, input, actions, documents, edition, outcomes, ledger, cwd)
+      worst = ask_first(control, input, outcomes, edition, mode, cwd) || compose_ask_authority(control, adapter, input, actions, documents, edition, outcomes, ledger, cwd)
       @judged["control"] = { "control_digest" => effective_digest, "edition" => edition, "verdict" => control["verdict"] ? control["verdict"].level.to_s : "allow", "ask_ids" => Array(control["ask_ids"]).map(&:to_s) }
       stamp_exceptions(control)
       propose_exceptions(worst, outcomes, input, cwd)
@@ -430,6 +431,15 @@ module Polispec
 
     def attempt_digest(input, cwd)
       -> { Judgments.call_digest(input.tool_name, input.tool_input, cwd) }
+    end
+
+    def ask_first(control, input, outcomes, edition, mode, cwd)
+      return nil unless mode == "enforce" && Editions.included?(AskFirst::FEATURE, edition)
+      return nil if control["verdict"] && !control["verdict"].allow?
+      return nil unless AskFirst.covered?(outcomes, AskFirst.rule_ids)
+      return nil unless AskFirst.first?(input.session_id, attempt_digest(input, cwd), explain: @explain == true)
+
+      AskFirst.verdict(outcomes)
     end
 
     def bounded_input

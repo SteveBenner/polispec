@@ -1,0 +1,63 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/hook pretool|session
+summary: with polispec.asks.deny_first_rules naming a rule, a call whose only warn comes from that rule is denied on its first sighting in a session with the note that the identical call is put to the user, the identical call is then asked, a warn from a rule the setting does not name keeps its ask, Codex is denied without an authorization id on the first sighting and with one on the second, a call with no session id is asked, and with the setting empty every call keeps today's ask
+fixture:
+  enforce: enforce
+  global: files
+  global_files:
+    "global.yml": "schema: polispec.global/v1\nsummary: Smoke baseline with one rule so every path is governed.\nrules:\n  - { id: SMOKE-NOSECRETS, match: { class: [secrets.read], env: prod }, verdict: deny, reason: \"smoke baseline\" }\n"
+  projects:
+    - id: shop
+      variant: service
+      status: live
+      files:
+        "README.md": "shop\n"
+        "work/a.txt": "x\n"
+steps:
+  - name: activate the delete-backup spec on a terminal
+    run: ["{{polispec}}", catalog, activate, delete-backup]
+    tty: ["activate catalog delete-backup"]
+    parity: ignore
+    expect: { exit: 0, stdout_includes: ["delete-backup/opaque"] }
+  - name: with the setting empty an unresolved recursive delete asks
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "rm -rf \"$GONE\"" }, cwd: "{{project.shop}}" }
+    home: true
+    parity: ignore
+    expect: { decision: ask, rule: G-DELETE-UNRESOLVED }
+  - name: with the rule named the first sighting is denied with the repeat note
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "rm -rf \"$FIRST\"" }, cwd: "{{project.shop}}" }
+    home: true
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_DENY_FIRST_RULES: "G-DELETE-UNRESOLVED" }
+    parity: ignore
+    expect: { decision: deny, rule: G-DELETE-UNRESOLVED, stdout_includes: ["If the identical call is sent once more in this session, it is put to the user."] }
+  - name: the identical call is then asked
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "rm -rf \"$FIRST\"" }, cwd: "{{project.shop}}" }
+    home: true
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_DENY_FIRST_RULES: "G-DELETE-UNRESOLVED" }
+    parity: ignore
+    expect: { decision: ask, rule: G-DELETE-UNRESOLVED }
+  - name: a warn from a rule the setting does not name keeps its ask
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "rm -rf {{project.shop}}/work" }, cwd: "{{project.shop}}" }
+    home: true
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_DENY_FIRST_RULES: "G-DELETE-UNRESOLVED" }
+    parity: ignore
+    expect: { decision: ask, rule: G-DELETE-UNBACKED }
+  - name: Codex is denied without an authorization id on the first sighting
+    hook: { harness: codex, event: pretool, tool: Bash, input: { command: "rm -rf \"$CODEX\"" }, cwd: "{{project.shop}}" }
+    home: true
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_DENY_FIRST_RULES: "G-DELETE-UNRESOLVED" }
+    parity: ignore
+    expect: { decision: deny, stdout_includes: ["put to the user"], stdout_excludes: ["alo_"] }
+  - name: Codex gets the authorization id on the identical second call
+    hook: { harness: codex, event: pretool, tool: Bash, input: { command: "rm -rf \"$CODEX\"" }, cwd: "{{project.shop}}" }
+    home: true
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_DENY_FIRST_RULES: "G-DELETE-UNRESOLVED" }
+    parity: ignore
+    expect: { decision: deny, stdout_includes: ["alo_"] }
+  - name: a call with no session id is asked
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_ASKS_DENY_FIRST_RULES: "G-DELETE-UNRESOLVED" }
+    stdin: "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf \\\"$NOSESSION\\\"\"},\"cwd\":\"{{project.shop}}\"}"
+    home: true
+    parity: ignore
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"ask\"", "G-DELETE-UNRESOLVED"] }
