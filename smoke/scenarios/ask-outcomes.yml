@@ -114,3 +114,30 @@ steps:
     expect:
       exit: 2
       stderr_includes: ["usage: polispec asks report [--since 60d] [--json]"]
+  - name: a control ask from an unreadable shell line joins the journal
+    run: [ruby, -rjson, -rtime, -e, 'File.open(ARGV[0], "a") { |file| file.puts(JSON.generate("schema" => "polispec.judgment/v1", "id" => "jdg_e00000000000", "ts" => Time.now.utc.iso8601(3), "action" => { "tool" => "Bash", "harness" => "claude", "session_id" => "fx", "call_digest" => "0" * 64 }, "targets" => [{ "project" => "shop", "verdict" => "allow", "rule_id" => nil, "rows" => [] }], "control" => { "verdict" => "warn", "ask_ids" => ["POLISPEC-SHELL-UNPARSED"] }, "outcome" => { "verdict" => "warn", "rule_id" => "POLISPEC-SHELL-UNPARSED", "enforced" => true, "rendered" => "ask" })) }', "{{scratch}}/fixture-state/judgments.jsonl"]
+    expect: { exit: 0 }
+  - name: digest lists the control ask under its own id
+    run: ["{{polispec}}", digest]
+    env: { POLISPEC_STATE_HOME: "{{scratch}}/fixture-state" }
+    expect:
+      exit: 0
+      stdout_includes: ["shop: deny 0, warn 1", "warn POLISPEC-SHELL-UNPARSED x1"]
+  - name: digest as json carries the control ask with its class and rule
+    run: ["{{polispec}}", digest, --json]
+    env: { POLISPEC_STATE_HOME: "{{scratch}}/fixture-state" }
+    expect:
+      exit: 0
+      stdout_includes: ["\"rule_id\":\"POLISPEC-SHELL-UNPARSED\"", "\"action_class\":\"control\""]
+  - name: doctor on a state home with no report files ask_review_due
+    run: ["{{polispec}}", doctor, --json]
+    expect:
+      exit: [0, 1]
+      stdout_includes: ["\"kind\":\"ask_review_due\"", "\"severity\":\"info\""]
+  - name: doctor on the over-budget state home warns and no longer asks for a review
+    run: ["{{polispec}}", doctor, --json]
+    env: { POLISPEC_STATE_HOME: "{{scratch}}/fixture-state" }
+    expect:
+      exit: [0, 1]
+      stdout_includes: ["\"kind\":\"ask_budget_exceeded\"", "\"severity\":\"warn\""]
+      stdout_excludes: ["\"kind\":\"ask_review_due\""]

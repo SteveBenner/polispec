@@ -46,6 +46,7 @@ module Polispec
             "enforced" => outcome["enforced"], "verdict" => target["verdict"]
           }
         end
+        control_entries(record).each { |project, entry| report[project][entry["verdict"]] << entry }
       end
       Engine::Logs.read(ledger.pauses_log).each do |record|
         report[record["project"].to_s]["pauses"] << record if recent?(record["started_at"], cutoff)
@@ -55,6 +56,26 @@ module Polispec
         report[record["project"].to_s]["allow_once"] << record.slice("event", "id") if recent?(stamp, cutoff)
       end
       report.to_h
+    end
+
+    def control_entries(record)
+      control = record["control"]
+      return [] unless control.is_a?(Hash) && %w[deny warn].include?(control["verdict"])
+
+      outcome = record["outcome"] || {}
+      targets = Array(record["targets"])
+      verdict = control["verdict"]
+      ids = verdict == "warn" ? Array(control["ask_ids"]) : [outcome["rule_id"]]
+      ids = ids.compact.map(&:to_s).reject(&:empty?).uniq
+      ids -= targets.select { |target| target["verdict"] == verdict }.map { |target| target["rule_id"].to_s } if verdict == "deny"
+      project = (targets.find { |target| target["verdict"] == verdict } || targets.first || {})["project"].to_s
+      action = record["action"] || {}
+      ids.map do |id|
+        [project, {
+          "ts" => record["ts"], "id" => record["id"], "env" => nil, "action_class" => "control", "rule_id" => id, "harness" => action["harness"],
+          "tool" => action["tool"], "call_digest" => action["call_digest"], "enforced" => outcome["enforced"], "verdict" => verdict
+        }]
+      end
     end
 
     def recent?(stamp, cutoff)

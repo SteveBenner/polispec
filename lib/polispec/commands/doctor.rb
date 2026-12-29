@@ -13,11 +13,14 @@ require_relative "../lint"
 require_relative "../catalog"
 require_relative "../web"
 require_relative "../plugin_store"
+require_relative "../ask_log"
 
 module Polispec
   class DoctorCommand
     USAGE = "usage: polispec doctor [--json] [--all]".freeze
     FILE_LIMIT = 1_048_576
+    ASK_WINDOW = 7 * 86_400
+    ASK_REVIEW = 60 * 86_400
     GIT_LIMIT = 65_536
     GIT_TIMEOUT = 5
     NONBLOCKING = %w[info warn].freeze
@@ -63,6 +66,7 @@ module Polispec
       traced_check("check catalog", findings) { check_catalog(findings) }
       traced_check("check web", findings) { check_web(findings) }
       traced_check("check code enforcers", findings) { check_code_enforcers(findings) }
+      traced_check("check asks", findings) { check_asks(findings) }
       blocking = findings.reject { |item| NONBLOCKING.include?(item["severity"]) }
       json ? puts(JSON.generate("ok" => blocking.empty?, "runtime" => runtime_info, "findings" => findings)) : print_text(findings, all)
       blocking.empty? ? 0 : 1
@@ -626,6 +630,22 @@ module Polispec
       end
     rescue StandardError => error
       findings << finding(nil, "lint_unavailable", "#{error.class}: #{error.message}").merge("severity" => "info")
+    end
+
+    def check_asks(findings)
+      return unless AskLog.enabled?
+
+      calls, asks = AskLog.tally(ASK_WINDOW)
+      per = calls.positive? ? (asks * 1000.0 / calls).round(2) : nil
+      budget = AskLog.budget
+      findings << finding(nil, "ask_budget_exceeded", "#{asks} ask#{'s' unless asks == 1} in #{calls} judged calls over the last 7 days is #{per} per 1,000, over the budget of #{budget}; polispec asks report lists the rules to convert or retire").merge("severity" => "warn") if per && per > budget
+      reported = AskLog.last_report
+      return if reported && Time.now - reported <= ASK_REVIEW
+
+      since = reported ? "since #{reported.utc.iso8601}" : "ever"
+      findings << info(nil, "ask_review_due", "no polispec asks report has run #{since}; run polispec asks report to review the asks against the budget")
+    rescue *AskLog::FAILURES => error
+      findings << info(nil, "ask_review_unavailable", "#{error.class}: #{error.message}")
     end
 
     def check_code_enforcers(findings)
