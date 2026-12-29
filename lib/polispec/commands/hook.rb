@@ -379,7 +379,8 @@ module Polispec
         "env" => legacy && legacy.env, "target" => nil, "target_for" => target_for,
         "engine_context" => { cwd: cwd, ledger: ledger, predicate_memo: {}, findings: [] },
         "trusted_declaration" => trusted_declaration(ledger, cwd, baseline, input),
-        "excepted" => control_lifter(input, cwd)
+        "excepted" => control_lifter(input, cwd),
+        "session_id" => input.session_id, "attempt_digest" => attempt_digest(input, cwd), "explain" => @explain == true
       }
       @explain_state["control_context"] = control_context if @explain
       control = Controls.evaluate(input, control_context)
@@ -394,6 +395,10 @@ module Polispec
         output = adapter.render_context(control["injections"].map { |item| item.dig("effect_params", "text") }.compact.join("\n"), input.event)
       end
       output
+    end
+
+    def attempt_digest(input, cwd)
+      -> { Judgments.call_digest(input.tool_name, input.tool_input, cwd) }
     end
 
     def bounded_input

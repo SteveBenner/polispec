@@ -81,6 +81,19 @@ The undeclared-MCP and unknown-call defaults in the table apply only while the o
 
 An unknown call is one the classifier gives no class: a non-shell tool with no classified action (class `tool.internal`), a read tool called without a path (class `tool.read`) or an `eval`, `source` or `.` line (class `shell.exec`, shape `opaque_shell`). Since 0.32.0 such a call is declared the way an MCP operation is: by a rule in trusted policy, an active catalog spec included, whose `match.tool` names the exact tool (case-insensitive) or whose `match.shape` includes `opaque_shell`, and that matches the action in full. polispec ships those declarations in the catalog spec `tools/declared` (`catalog/tools/declared.yml`) (see [the schema reference](schema.md#shipped-layer)); an undeclared call gets the default in the table.
 
+### Answering an unclassifiable call
+
+Since 0.63.0 a host can answer an unreadable shell line, an unknown tool or an undeclared MCP operation with a refusal that names the way forward, in place of an ask. Two settings, both `ask` or `inherit` by default so no verdict changes until the operator sets them:
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `polispec.unknown_call.mode` | `ask`, `deny_first`, `deny` | `ask` keeps today's ask. `deny` refuses with the same rule id and reason, no ask ids, and a next step made of one hint per unreadable reason. `deny_first` refuses the first sighting of a session and call, then asks when the identical call comes again within an hour. |
+| `polispec.unknown_call.dev_mode` | `inherit`, `ask`, `deny_first`, `deny` | The answer for a call that lies only in ledger projects with status `onboarding`, by the same test as `in_development`. `inherit` uses `polispec.unknown_call.mode`. |
+
+Only a call whose every code is `POLISPEC-SHELL-UNPARSED`, `POLISPEC-TOOL-UNKNOWN` or `POLISPEC-MCP-UNDECLARED` is answered this way. A call that also changes a setting or a remote repository stays an ask, and the lock edition keeps denying (the editions feature `unknown_call.modes` is excluded from lock). The hints are data in `config/unparsed_hints.yml`, one sentence per reason the shell parser can emit and a generic sentence for any other.
+
+The `deny_first` store is one file per sanitized session id under `attempts` in the state home, mode 0600, written by temporary file and rename under a lock. An entry expires after 3600 seconds, a session keeps at most 256, and each call sweeps at most 32 session files older than 7 days. An empty session id, or a store that cannot be read or written, falls back to an ask and adds a finding; the guard never locks a session out through the store. An explain run reports the first-attempt answer and records nothing.
+
 A native ask remains an ask. A harness without native ask blocks a standard ask pending an exact protected one-use authorization. The authorization binds the request to its tool arguments, working directory, classified actions, complete tagged environment/control ask set, trusted policy digests, effective control digest, generation, user, harness, and actual session. An unavailable authorization service grants nothing. See [the operator guide](operator.md).
 
 The guard protects authority files, pinned runtime and SDK, protected records, installed owned entries, and the authorization socket directory. Patch renames classify both old and new endpoints. Deleting or renaming an ancestor of a protected path is also a protected edit. Positive diagnostic-read tools remain available when judgement fails; a shell command is not assumed read-only from its name. Malformed input receives a minimal native denial.

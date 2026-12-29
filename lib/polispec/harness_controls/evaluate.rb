@@ -3,6 +3,8 @@ require_relative "root_guard"
 require_relative "../exceptions"
 require_relative "../editions"
 require_relative "../catalog"
+require_relative "../attempts"
+require_relative "../predicates"
 
 module Polispec
   module HarnessControls
@@ -248,6 +250,13 @@ module Polispec
 
 
     module Guard
+      UNKNOWN_CODES = %w[POLISPEC-SHELL-UNPARSED POLISPEC-TOOL-UNKNOWN POLISPEC-MCP-UNDECLARED].freeze
+      MODE_KEY = "polispec.unknown_call.mode"
+      DEV_MODE_KEY = "polispec.unknown_call.dev_mode"
+      MODES = %w[ask deny_first deny].freeze
+      DEV_MODES = (%w[inherit] + MODES).freeze
+      REPEAT_NOTE = "If the identical call is sent once more in this session, it is put to the user.".freeze
+
       module_function
 
       def evaluate(input, context)
@@ -288,10 +297,12 @@ module Polispec
           reasons << settings.map { |action| "the call changes polispec setting #{action.env_hint['settings_key']} to #{action.env_hint['settings_value']}" }.join("; ")
           steps << "Ask the user before changing a polispec setting."
         end
+        unparsed_step = nil
         unless unparsed.empty?
           codes << "POLISPEC-SHELL-UNPARSED"
           why = unparsed.flat_map { |action| Array(action.raw["unparsed"]) }.uniq.join(", ")
           reasons << "the shell line could not be fully read (#{why})"
+          unparsed_step = steps.length
           steps << "Rewrite the line in plain form, or ask the user to approve it."
         end
         unless remote.empty?
@@ -312,9 +323,56 @@ module Polispec
         return result if codes.empty?
 
         level = Editions.included?("unknown_call.ask", values["edition"]) ? "warn" : "deny"
+        if level == "warn"
+          mode = unknown_mode(codes, values, unparsed + undeclared + unknown)
+          if mode == "deny" || (mode == "deny_first" && first_attempt?(values))
+            hinted = steps.dup
+            hinted[unparsed_step] = unparsed.flat_map { |action| Array(action.raw["unparsed"]) }.uniq.map { |reason| Attempts.hint(reason) }.uniq.join(" ") if unparsed_step
+            text = hinted.uniq.join(" ")
+            text = "#{text} #{REPEAT_NOTE}" if mode == "deny_first"
+            result["verdict"] = Verdict.new(level: "deny", rule_id: codes.first, reason: reasons.join("; "), next_step: text)
+            return result
+          end
+        end
         result["verdict"] = Verdict.new(level: level, rule_id: codes.first, reason: reasons.join("; "), next_step: steps.uniq.join(" "))
         result["ask_ids"] = Array(result["ask_ids"]) + codes if level == "warn"
         result
+      end
+
+      def unknown_mode(codes, values, offenders)
+        return "ask" unless codes.all? { |code| UNKNOWN_CODES.include?(code) } && Editions.included?("unknown_call.modes", values["edition"])
+
+        base = choice(MODE_KEY, MODES, "ask")
+        dev = choice(DEV_MODE_KEY, DEV_MODES, "inherit")
+        return base if dev == "inherit"
+
+        in_development?(values, offenders) ? dev : base
+      end
+
+      def choice(key, allowed, default)
+        value = Engine::Settings.text(key, default).downcase
+        allowed.include?(value) ? value : default
+      end
+
+      def in_development?(values, offenders)
+        context = values["engine_context"]
+        ledger = context.is_a?(Hash) ? context[:ledger] : nil
+        return false unless ledger && !offenders.empty?
+
+        offenders.all? { |action| Predicates.check_in_development(action, { ledger: ledger }).match }
+      end
+
+      def first_attempt?(values)
+        return true if values["explain"] == true
+
+        digest = values["attempt_digest"]
+        digest = digest.call if digest.respond_to?(:call)
+        Attempts.sighting(values["session_id"], digest) == :first
+      rescue Attempts::Unavailable => error
+        context = values["engine_context"]
+        findings = context.is_a?(Hash) ? context[:findings] : nil
+        findings << "unknown-call attempt store unavailable (#{error.message}); the call is put to the user" if findings.is_a?(Array)
+        false
       end
 
       def stringify(value)
@@ -322,6 +380,7 @@ module Polispec
         value.each_with_object({}) { |(key, item), result| result[key.to_s] = item }
       end
       private_class_method :stringify
+      private_class_method :unknown_mode, :choice, :in_development?, :first_attempt?
     end
   end
 end

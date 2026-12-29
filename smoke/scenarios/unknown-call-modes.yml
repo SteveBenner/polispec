@@ -1,0 +1,79 @@
+schema: polispec.smoke-scenario/v1
+unit: harness_controls
+summary: a call the guard cannot read is asked by default, polispec.unknown_call.mode deny and deny_first refuse it with a hint and ask the identical call a second time in the same session, dev_mode applies to onboarding projects only, a settings change still asks, and an empty session id falls back to an ask
+fixture:
+  global: example
+  enforce: enforce
+  projects:
+    - id: shop
+      variant: service
+      status: live
+      checkouts: true
+    - id: lab
+      variant: service
+      status: onboarding
+steps:
+  - name: defaults ask for an unreadable line
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.shop}}","session_id":"s1"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"ask\"", "POLISPEC-SHELL-UNPARSED"] }
+  - name: deny_first denies the first sighting with the hint and the closing sentence
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_MODE: deny_first }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.shop}}","session_id":"s1"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "POLISPEC-SHELL-UNPARSED", "Close every quote", "put to the user"] }
+    parity: ignore
+  - name: deny_first asks the identical call in the same session
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_MODE: deny_first }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.shop}}","session_id":"s1"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"ask\"", "POLISPEC-SHELL-UNPARSED"] }
+    parity: ignore
+  - name: deny_first denies the identical call in another session
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_MODE: deny_first }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.shop}}","session_id":"s2"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "POLISPEC-SHELL-UNPARSED", "Close every quote"] }
+    parity: ignore
+  - name: deny_first denies a different line in the first session
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_MODE: deny_first }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''another unterminated"},"cwd":"{{project.shop}}","session_id":"s1"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "POLISPEC-SHELL-UNPARSED", "Close every quote"] }
+    parity: ignore
+  - name: deny denies the call every time
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_MODE: deny }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.shop}}","session_id":"s3"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "POLISPEC-SHELL-UNPARSED", "Close every quote"] }
+    parity: ignore
+  - name: deny denies the call a second time
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_MODE: deny }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.shop}}","session_id":"s3"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "POLISPEC-SHELL-UNPARSED", "Close every quote"] }
+    parity: ignore
+  - name: dev_mode deny denies a call in an onboarding project
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_DEV_MODE: deny }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.lab}}","session_id":"s4"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "POLISPEC-SHELL-UNPARSED", "Close every quote"] }
+    parity: ignore
+  - name: dev_mode deny asks the same call in a live project
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_DEV_MODE: deny }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.shop}}","session_id":"s4"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"ask\"", "POLISPEC-SHELL-UNPARSED"] }
+    parity: ignore
+  - name: a settings change still asks under deny
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_MODE: deny }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"polispec settings set polispec.enforce advise"},"cwd":"{{project.shop}}","session_id":"s5"}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"ask\"", "POLISPEC-SETTINGS-CHANGE"] }
+    parity: ignore
+  - name: deny_first with an empty session id asks
+    run: ["{{polispec}}", hook, pretool, --harness, claude]
+    env: { RPLUGIN_POLISPEC_POLISPEC_UNKNOWN_CALL_MODE: deny_first }
+    stdin: '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ''unterminated"},"cwd":"{{project.shop}}","session_id":""}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"ask\"", "POLISPEC-SHELL-UNPARSED"] }
+    parity: ignore
