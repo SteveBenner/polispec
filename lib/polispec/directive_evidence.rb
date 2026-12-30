@@ -10,10 +10,14 @@ module Polispec
     STATES = %w[declared supported installed configured verified missing incompatible].freeze
     MAX_AGE = 3600
 
+    def self.path(folder)
+      File.join(Dir.home, ".local/state/polispec/directives", Digest::SHA256.hexdigest(folder) + ".json")
+    end
+
     def initialize(folder)
       return unless folder
       @folder = File.realpath(folder)
-      path = File.join(Dir.home, ".local/state/polispec/directives", Digest::SHA256.hexdigest(@folder) + ".json")
+      path = self.class.path(@folder)
       return unless File.exist?(path)
       report = JSON.parse(read(path, private_file: true))
       unless report.is_a?(Hash) && report["schema"] == "polispec.directive-evidence/v1" &&

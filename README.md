@@ -506,6 +506,8 @@ The judgment is recorded before the harness hears the verdict, so the record hol
 
 ### Directives in, hooks hold
 
+Run `polispec directives` for one row per opcode with Claude and Codex side by side. Use `polispec directives doctor` to see unresolved hooks and `polispec directives install POLISPEC --harness codex --delivery prose --dry-run` to preview a change. See the [operator guide](docs/operator.md#directive-commands) for catalog selection and behavioral checks.
+
 Directives reach the agent through its instructions, its rules and skills, and text the hooks inject. Hooks are wired into the harness once, at install, and then judge every call. Both read the same trusted sources.
 
 ```mermaid

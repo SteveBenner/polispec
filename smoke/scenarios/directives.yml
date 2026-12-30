@@ -46,6 +46,27 @@ fixture:
         ".claude/settings.json": '{"permissions":{"allow":["Read"]}}'
         ".codex/config.toml": 'model = "example"'
 steps:
+  - name: pair the two harnesses by opcode
+    home: true
+    run: ["{{polispec}}", directives, list, --catalog, "{{files}}/delivery"]
+    expect: { exit: 0, stdout_includes: ["2 directives", "1 prose", "1 hook-only", "CLAUDE", "CODEX"], stdout_excludes: ["Record decisions."] }
+  - name: explain the unresolved adapter without reporting guidance as a failure
+    home: true
+    env: { POLISPEC_DIRECTIVES: "{{files}}/delivery" }
+    run: ["{{polispec}}", directives, doctor, --harness, codex, --verbose]
+    expect: { exit: 1, stdout_includes: ["LOG", "Record decisions.", "Managed by bridge adapter"], stdout_excludes: ["GUIDE"] }
+  - name: refuse catalog commands without an installed provider
+    home: true
+    run: ["{{polispec}}", directives, probe, --catalog, "{{files}}/delivery", --json]
+    expect: { exit: 2, stdout_includes: ["probe provider"] }
+  - name: preview recommended delivery without changing the project
+    home: true
+    run: ["{{polispec}}", directives, install, GUIDE, --catalog, "{{files}}/delivery", --harness, codex, --project, page, --dry-run, --json]
+    expect: { exit: 0, json: { applied: false, scope: project, delivery: auto }, stdout_includes: ["AGENTS.md", "--catalog"] }
+  - name: keep broad uninstall outside directive selection
+    home: true
+    run: ["{{polispec}}", directives, uninstall, --all, --json]
+    expect: { exit: 2, stdout_includes: ["OPCODES"] }
   - name: distinguish an external hook from guidance
     home: true
     env: { POLISPEC_DIRECTIVES: "{{files}}/delivery" }

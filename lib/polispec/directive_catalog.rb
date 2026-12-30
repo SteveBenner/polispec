@@ -16,12 +16,25 @@ module Polispec
       "STEWARDSHIP" => ["polispec-stewardship.md", "Load policy context when starting a session.", "SessionStart * session"]
     }.freeze
 
-    attr_reader :rows, :source
+    attr_reader :rows, :source, :folder
 
-    def initialize
-      folder = ENV["POLISPEC_DIRECTIVES"]
+    def self.configured_folder
+      ENV["POLISPEC_DIRECTIVES"]
+    end
+
+    def self.resolve(selection)
+      default = File.join(Dir.home, ".ai/directives")
+      folder = selection || configured_folder || (default if File.directory?(default))
+      return new(nil) if selection == "builtin" || !folder
+      raise Error, "invalid catalog path" if folder.empty? || folder.match?(/[`[:cntrl:]]/)
+      new(selection ? File.expand_path(folder) : folder, local: true)
+    end
+
+    def initialize(folder = self.class.configured_folder, local: false)
+      @local = local
       @source = folder ? "operator" : "built-in"
       @rows = folder ? custom(folder) : builtins
+      @folder = folder
       @evidence = DirectiveEvidence.new(folder)
       @settings = {}
     rescue SystemCallError => e
@@ -45,7 +58,8 @@ module Polispec
         status, reason = evidence || [state, detail]
         { "opcode" => id, "rule" => row[:rule], "hook" => hook && hook.first(2).join(" "),
           "delivery" => row[:delivery], "mode" => row[:mode], "route" => route, "probe" => row[:probe],
-          "status" => status, "detail" => reason, "standalone" => detail, "managed" => managed }
+          "status" => status, "detail" => reason, "standalone" => detail, "managed" => managed,
+          "permission_warning" => state == "installed" }
       end
     end
 
@@ -171,8 +185,10 @@ module Polispec
         routes = harnesses.to_h { |h| [h, fields["route_#{h}"]] }
         conditions = %w[when unless model env].filter_map { |k| "#{k} #{fields[k]}" if fields[k] && fields[k] != "[all]" }
         summary = ["[#{id}] #{rule}", *conditions].join(" · ")
-        pointer = "Read `$POLISPEC_DIRECTIVES/#{name}` when applicable. Honor its harness, model, and environment restrictions."
-        delivery = fields.fetch("delivery", routes.values.compact.empty? ? "prose" : "both")
+        location = @local ? folder : "$POLISPEC_DIRECTIVES"
+        location = location.sub(/\A#{Regexp.escape(Dir.home)}\//, "~/") if @local
+        pointer = "Read `#{location}/#{name}` when applicable. Honor its harness, model, and environment restrictions."
+        delivery = fields.fetch("delivery", routes.values.compact.all? { |r| r.start_with?("file ") } ? "prose" : "both")
         mode = fields["mode"]
         raise Error, "invalid delivery for #{id}" unless %w[prose both hook].include?(delivery)
         if mode && !%w[guard capture inject review transform].include?(mode)

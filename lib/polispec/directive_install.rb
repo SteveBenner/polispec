@@ -13,9 +13,10 @@ module Polispec
     DELIVERY = %w[auto prose hooks both].freeze
     USAGE = "polispec install --directives OPCODE[,OPCODE...]|all --harness claude|codex --delivery auto|prose|hooks|both [--scope project|user] [--project ID|DIR] [--dry-run] [--json]"
 
-    def initialize(web: false, remove: false)
+    def initialize(web: false, remove: false, catalog: nil)
       @ledger = Ledger.load
-      @catalog = DirectiveCatalog.new
+      @catalog = catalog || DirectiveCatalog.new
+      @explicit_catalog = catalog
       @web = web
       @remove = remove
     end
@@ -166,6 +167,10 @@ module Polispec
     def command(options)
       args = ["polispec", @remove ? "uninstall" : "install", "--directives", @ids.join(","), "--harness", @harness, "--delivery", @delivery, "--scope", @scope]
       args += ["--project", options["project"] || @root] if @scope == "project"
+      if @explicit_catalog
+        args.insert(1, "directives")
+        args += ["--catalog", @catalog.folder || "builtin"]
+      end
       Shellwords.join(args)
     end
 

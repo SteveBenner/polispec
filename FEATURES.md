@@ -1,5 +1,7 @@
 # Features
 
+The 0.67.0 candidate adds `polispec directives`. Inspect both harnesses together, diagnose unresolved routes, refresh evidence with an installed provider, and preview or apply a selection. Provider installation and live hook activation remain operator actions.
+
 The 0.66.0 candidate adds recommended directive delivery and per-harness evidence in the CLI and web app. A hook-only entry retains guidance until a matching probe succeeds. Installation does not approve hook trust or run scripts supplied in the catalog.
 
 Selective installation in the 0.65.0 candidate lets operators choose agent prose, hooks, or both for individual opcodes or an entire catalog. The CLI and web installer share a preview. Project scope is the default for selective installs. An explicit user scope targets the harness home. Shared hooks stay registered until the last selected owner is removed.

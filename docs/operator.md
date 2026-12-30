@@ -1,5 +1,22 @@
 # Operator guide
 
+## Directive commands
+
+```sh
+polispec directives
+polispec directives list --problems --verbose
+polispec directives doctor --harness codex
+polispec directives probe --json
+polispec directives install POLISPEC --harness codex --delivery prose --dry-run
+polispec directives uninstall POLISPEC --harness codex --delivery prose --dry-run
+```
+
+Use a comma-separated selection or `all` for changes. Delivery defaults to `auto`. Remove `--dry-run` to apply. Only the directives verb discovers the operator catalog automatically. It uses an explicit `--catalog DIR` or `--catalog builtin` first, then `POLISPEC_DIRECTIVES`, then `~/.ai/directives` if present, then the bundled catalog. Review any path in project instructions before sharing them.
+
+Totals describe the selected opcodes before filtering. A dash means out of scope. An exclamation mark flags script permissions. Check ownership and owner execute permission, and remove group and other write access on trusted files. Doctor lists unresolved hooks. Doctor and probe exit 1 if the selection needs attention. Command errors exit 2.
+
+Probe runs the operator's executable at `~/.local/libexec/polispec/directives` with the canonical operator catalog directory as its only argument. Install it as an owner-only regular file. It must reject unknown catalogs, run safe controls and challenges, and atomically replace the evidence file within 90 seconds. Return 0 for complete coverage, 1 for a partial report, and 2 for failure. Filters affect display only. A bundled catalog has no external probe provider. The CLI never executes a handler named in Markdown to collect evidence.
+
 ## Directive delivery and evidence
 
 Select **Recommended** in the installer or pass `--delivery auto`. Add `delivery: prose`, `delivery: both`, or `delivery: hook` to the Markdown header. For either hook choice, specify a route and one `mode` from `guard`, `capture`, `inject`, `review`, or `transform`. A `probe` names the operator's behavioral check. Legacy route-bearing entries default to both, and other entries default to prose. Manual delivery choices still work.

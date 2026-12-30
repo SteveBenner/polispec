@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.67.0] - 2026-12-29
+
+### Added
+
+- Use `polispec directives` to compare both harnesses without repeating each rule. Doctor highlights unresolved hooks and unsafe script permissions. Probe delegates to a fixed operator provider and checks the resulting evidence. Selective install and uninstall share the existing planner.
+
 ## [0.66.0] - 2026-12-29
 
 ### Added

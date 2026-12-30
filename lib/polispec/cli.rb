@@ -128,6 +128,9 @@ module Polispec
       end
 
       def extract_trace(argv)
+        if argv.first == "directives"
+          argv = argv.map { |arg| %w[-v --verbose].include?(arg) ? "--details" : arg }
+        end
         wanted = ENV.key?("POLISPEC_VERBOSE") || argv.any? { |token| token.start_with?("-v", "--verbose") }
         kept, mode, error = wanted ? Trace.extract(argv, ENV) : [argv, nil, nil]
         return [kept, Trace.automatic(kept), nil] if mode.nil? && error.nil? && !ENV.key?("POLISPEC_VERBOSE")
