@@ -1,0 +1,52 @@
+schema: polispec.smoke-scenario/v1
+unit: judgments
+summary: judgments archive compresses rotated files older than the cutoff after comparing each copy with its original, leaves newer files and the active one alone, keeps every record readable and the chain and its checkpoint intact, reports a damaged compressed file, and a rotation compresses at most two old files by itself
+fixture:
+  enforce: enforce
+  global: files
+  global_files:
+    "global.yml": "schema: polispec.global/v1\nsummary: Smoke baseline with one rule that nothing hits.\nrules:\n  - { id: SMOKE-NEVER, match: { class: [secrets.read], env: prod }, verdict: deny, reason: \"smoke baseline: no production secrets\" }\n"
+  projects:
+    - id: shop
+      variant: service
+      status: live
+steps:
+  - name: five files hold one chain of 500 records, three of the files old
+    run: [sh, -c, 'cd "$2" 2>/dev/null || mkdir -p "$2" && cd "$2"; for name in 20250101T000000000Z 20250102T000000000Z 20250103T000000000Z "$(date -u +%Y%m%dT%H%M%S000Z)" active; do ruby -I "$1/lib" -r polispec -e "100.times { |i| Polispec::Judgments.append({ \"ts\" => Time.now.utc.iso8601(3), \"n\" => i, \"file\" => ARGV[0] }) }" "$name" && if test "$name" != active; then mv judgments.jsonl "judgments.$name.jsonl"; fi || exit 1; done; cat judgments.*.jsonl judgments.jsonl | sha256sum > "$3/before"; sed -n 7p judgments.20250101T000000000Z.jsonl | grep -o "jdg_[0-9a-f]*" | head -n 1 > "$3/old-id"', sh, "{{tree}}", "{{scratch}}/state", "{{files}}"]
+    expect: { exit: 0 }
+  - name: the chain is whole and checkpointed
+    run: [ruby, -I, "{{tree}}/lib", -r, polispec, -e, 'r = Polispec::Judgments.verify(schema: false); puts "ok=#{r["ok"]} records=#{r["records"]}"']
+    expect: { exit: 0, stdout_includes: ["ok=true records=500"] }
+  - name: a dry run names three files and changes nothing
+    run: [sh, -c, '"$1" judgments archive --dry-run && test -z "$(ls "$2" | grep "\.gz$")"', sh, "{{polispec}}", "{{scratch}}/state"]
+    expect: { exit: 0, stdout_includes: ["would compress 3 files older than 30d"] }
+  - name: a cutoff under one day is refused
+    run: ["{{polispec}}", judgments, archive, --older-than, 2h]
+    expect: { exit: 2 }
+  - name: archive compresses the three old files
+    run: ["{{polispec}}", judgments, archive]
+    expect: { exit: 0, stdout_includes: ["compressed 3 files older than 30d", "every copy matched its original"] }
+  - name: the originals are gone, the copies are private, the recent and active files are untouched, and no byte changed
+    run: [sh, -c, 'cd "$1" && test "$(ls judgments.*.jsonl.gz | wc -l)" -eq 3 && test "$(ls judgments.*.jsonl | wc -l)" -eq 1 && test -s judgments.jsonl && test "$(stat -c %a judgments.20250101T000000000Z.jsonl.gz)" = 600 && test -z "$(ls | grep "\.tmp$")" && (gzip -dc judgments.*.jsonl.gz; cat judgments.*.jsonl judgments.jsonl) | sha256sum | cmp - "$2/before"', sh, "{{scratch}}/state", "{{files}}"]
+    expect: { exit: 0 }
+  - name: the checkpoint still matches, so the next check resumes instead of starting over
+    run: [ruby, -I, "{{tree}}/lib", -r, polispec, -e, 'J = Polispec::Judgments; s = J.capture; w = J.resume(s["files"], false); r = J.verify(schema: false); puts "resumed=#{w ? w["count"] : "no"} ok=#{r["ok"]} records=#{r["records"]}"']
+    expect: { exit: 0, stdout_includes: ["resumed=500 ok=true records=500"] }
+  - name: a full check reads every compressed record
+    run: [ruby, -I, "{{tree}}/lib", -r, polispec, -e, 'r = Polispec::Judgments.verify(schema: false, full: true); puts "ok=#{r["ok"]} records=#{r["records"]} files=#{r["files"].length}"']
+    expect: { exit: 0, stdout_includes: ["ok=true records=500 files=5"] }
+  - name: show finds a record inside a compressed file
+    run: [sh, -c, '"$1" judgments show "$(cat "$2/old-id")" --json | grep -c "20250101T000000000Z"', sh, "{{polispec}}", "{{files}}"]
+    expect: { exit: 0 }
+  - name: a 60 day window reads the tail of compressed files
+    run: [ruby, -I, "{{tree}}/lib", -r, polispec, -e, 'puts "tail=#{Polispec::Sessions.tail_judgments(Time.now - 60 * 86_400).length}"']
+    expect: { exit: 0, stdout_includes: ["tail=500"] }
+  - name: a second run finds nothing to do
+    run: ["{{polispec}}", judgments, archive]
+    expect: { exit: 0, stdout_includes: ["compressed 0 files"] }
+  - name: an edited compressed file is reported
+    run: [sh, -c, 'cd "$2" && cp judgments.20250102T000000000Z.jsonl.gz "$3/keep.gz" && gzip -dc "$3/keep.gz" | sed "5s/\"n\":4/\"n\":9/" | gzip > judgments.20250102T000000000Z.jsonl.gz && "$1" judgments verify | grep -q digest_mismatch && cp "$3/keep.gz" judgments.20250102T000000000Z.jsonl.gz', sh, "{{polispec}}", "{{scratch}}/state", "{{files}}"]
+    expect: { exit: 0 }
+  - name: a rotation compresses two old files and leaves the third for the next one
+    run: [sh, -c, 'cd "$2" && gunzip judgments.*.jsonl.gz && ruby -I "$1/lib" -r polispec -e "12_000.times { |i| Polispec::Judgments.append({ \"ts\" => Time.now.utc.iso8601(3), \"n\" => i, \"pad\" => \"x\" * 1500 }) }" && test "$(ls judgments.*.jsonl.gz | wc -l)" -eq 2 && test -e judgments.20250103T000000000Z.jsonl && ruby -I "$1/lib" -r polispec -e "r = Polispec::Judgments.verify(schema: false, full: true); puts %q(ok=) + r[%q(ok)].to_s + %q( records=) + r[%q(records)].to_s"', sh, "{{tree}}", "{{scratch}}/state"]
+    expect: { exit: 0, stdout_includes: ["ok=true records=12500"] }

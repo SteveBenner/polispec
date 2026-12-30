@@ -690,6 +690,10 @@ Under `deny_first` a verdict depends on what the session sent in the last hour, 
 
 On a sealed host, and wherever the plugin SDK is missing, polispec writes its events to `events.jsonl` in the state home. At 16 MB the file moves aside and is compressed to `events.<time>.jsonl.gz`. `polispec.events.max_mb` (default 1024) limits the space of all these files together, and the oldest are deleted first. The judgment journal is separate: it holds the chained record of every verdict, and this setting never touches it.
 
+## Compressing old verdict files
+
+`polispec judgments archive` compresses the files of the judgment journal that are older than 30 days; `--dry-run` lists them first. Each copy is compared with its original before it takes its place. No record is deleted, and `list`, `show`, and `verify` read the compressed files. Each time the journal starts a new file, polispec also compresses up to two files older than 30 days, so the command is needed only once, for the backlog. Before you go back to a release older than 0.68.0, run `gunzip` on the `judgments.*.jsonl.gz` files, because older releases do not see them.
+
 ## Removing another user's tightening overlay
 
 Without `--owner`, uninstall selects protected operator records only, except that on a host with no active sealed plane a non-root user can remove their own user-scope or project-scope overlay (receipt `owner_uid` equal to the caller's uid) from a TTY by typing `uninstall INSTALLATION_ID`; see `docs/harness-controls.md`. To remove a mutable overlay, the operator explicitly selects its passwd owner and original scope:

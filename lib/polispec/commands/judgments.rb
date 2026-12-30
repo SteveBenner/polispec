@@ -11,9 +11,10 @@ module Polispec
              polispec judgments show <id> [--json]
              polispec judgments verify [--json]
              polispec judgments acknowledge <id> [--reason TEXT] [--json]
+             polispec judgments archive [--older-than 30d] [--dry-run] [--json]
     TEXT
     UNITS = { "m" => 60, "h" => 3600, "d" => 86_400 }.freeze
-    VALUE_FLAGS = { "list" => %w[--since --session --project], "show" => [], "verify" => [], "acknowledge" => %w[--reason] }.freeze
+    VALUE_FLAGS = { "list" => %w[--since --session --project], "show" => [], "verify" => [], "acknowledge" => %w[--reason], "archive" => %w[--older-than] }.freeze
 
     def self.run(args)
       new.run(args)
@@ -42,6 +43,10 @@ module Polispec
           return nil unless inline.nil?
 
           opts[:json] = true
+        elsif name == "--dry-run" && verb == "archive"
+          return nil unless inline.nil?
+
+          opts[:dry_run] = true
         elsif allowed.include?(name)
           value = inline || queue.shift
           return nil if value.nil? || opts[:values].key?(name)
@@ -154,6 +159,36 @@ module Polispec
       1
     end
 
+    def run_archive(opts)
+      return usage unless opts[:rest].empty?
+
+      older = opts[:values].fetch("--older-than", "30d")
+      seconds = window_seconds(older)
+      return usage unless seconds && seconds >= UNITS["d"]
+
+      rows = opts[:dry_run] ? planned(seconds) : Judgments.archive!(older_than: seconds)
+      Events.emit("polispec.judgments", action: "archive", older_than: older, files: rows.length, actor: "cli") unless opts[:dry_run] || rows.empty?
+      if opts[:json]
+        puts JSON.generate("older_than" => older, "dry_run" => opts[:dry_run] ? true : false, "files" => rows)
+      elsif opts[:dry_run]
+        puts "polispec judgments archive: would compress #{rows.length} file#{rows.length == 1 ? '' : 's'} older than #{older}, #{megabytes(rows, 'bytes')} MB"
+      else
+        puts "polispec judgments archive: compressed #{rows.length} file#{rows.length == 1 ? '' : 's'} older than #{older}, #{megabytes(rows, 'bytes')} MB to #{megabytes(rows, 'packed_bytes')} MB; every copy matched its original"
+      end
+      0
+    rescue Polispec::Error, SystemCallError, Zlib::Error => error
+      warn "polispec judgments: archive_failed: #{error.message}"
+      1
+    end
+
+    def planned(seconds)
+      Judgments.archivable(seconds).map { |file| { "name" => File.basename(file), "bytes" => File.size(file) } }
+    end
+
+    def megabytes(rows, key)
+      (rows.sum { |row| row[key] } / 1_048_576.0).round(1)
+    end
+
     def window_seconds(text)
       match = text.to_s.match(/\A(\d+)([mhd])\z/)
       match ? match[1].to_i * UNITS[match[2]] : nil
@@ -166,4 +201,4 @@ module Polispec
   end
 end
 
-Polispec::CLI.register("judgments", Polispec::JudgmentsCommand, summary: "list, show and verify the chained judgment records, count fast-path skips, and acknowledge an examined chain break")
+Polispec::CLI.register("judgments", Polispec::JudgmentsCommand, summary: "list, show and verify the chained judgment records, count fast-path skips, acknowledge an examined chain break, and compress old files")

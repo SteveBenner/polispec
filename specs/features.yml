@@ -811,8 +811,10 @@ features:
   - lib/polispec/commands/judgments.rb
   - lib/polispec/judgments.rb
   - lib/polispec/judgments/verification.rb
+  - lib/polispec/judgments/archive.rb
   - schemas/judgment.v1.yml
   - smoke/scenarios/judgments.yml
+  - smoke/scenarios/judgments-archive.yml
   spec:
     file: specs/app.yml
     at: commands/judgments
@@ -1526,8 +1528,10 @@ features:
   paths:
   - lib/polispec/judgments.rb
   - lib/polispec/judgments/verification.rb
+  - lib/polispec/judgments/archive.rb
   - schemas/judgment.v1.yml
   - smoke/scenarios/judgments.yml
+  - smoke/scenarios/judgments-archive.yml
   spec:
     file: specs/app.yml
     at: judgments

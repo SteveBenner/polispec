@@ -5,6 +5,7 @@ require "digest"
 require_relative "canonical"
 require_relative "runtime"
 require_relative "judgments/verification"
+require_relative "judgments/archive"
 
 module Polispec
   module Judgments
@@ -255,10 +256,14 @@ module Polispec
 
     def append(body)
       State.ensure_dirs
-      File.open(lock_path, File::RDWR | File::CREAT, 0o600) do |lock|
+      rotated = false
+      recorded = File.open(lock_path, File::RDWR | File::CREAT, 0o600) do |lock|
         lock.flock(File::LOCK_EX)
         head = read_head
-        rotate! if File.file?(path) && File.size(path) > ROTATE_BYTES
+        if File.file?(path) && File.size(path) > ROTATE_BYTES
+          rotate!
+          rotated = true
+        end
         entry = seal(body.merge("prev" => head && head["digest"]))
         line = "#{torn_tail?(path) ? "\n" : ''}#{JSON.generate(entry)}\n"
         File.open(path, File::WRONLY | File::APPEND | File::CREAT, 0o600) do |file|
@@ -270,6 +275,8 @@ module Polispec
         clear_stall
         entry
       end
+      archive_after_rotation if rotated
+      recorded
     end
 
     def torn_tail?(file)
@@ -422,8 +429,7 @@ module Polispec
     end
 
     def files
-      rotated = Dir.glob(File.join(State.home, "judgments.*.jsonl")).sort
-      rotated + (File.file?(path) ? [path] : [])
+      rotated_files + (File.file?(path) ? [path] : [])
     end
 
     def skip_files
@@ -433,7 +439,9 @@ module Polispec
 
     def each_record(include_malformed: false)
       files.each do |file|
-        File.foreach(file).with_index(1) do |line, number|
+        number = 0
+        each_line_of(file) do |line|
+          number += 1
           parsed, note = classify(line)
           yield parsed, file, number, note if parsed || include_malformed
         end

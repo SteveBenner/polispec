@@ -55,13 +55,7 @@ module Polispec
     end
 
     def tail_rows(file)
-      size = File.size(file)
-      return [] if size.zero?
-
-      chunk = File.open(file, "rb") do |handle|
-        handle.seek([size - WINDOW_BYTES, 0].max)
-        handle.read
-      end
+      chunk, size = Judgments.tail_chunk(file, WINDOW_BYTES)
       lines = chunk.force_encoding("UTF-8").scrub.split("\n")
       lines.shift if size > WINDOW_BYTES
       lines.filter_map { |text| State.parse_line(text) }

@@ -78,14 +78,10 @@ module Polispec
     def tail_judgments(cutoff)
       found = []
       Judgments.files.reverse_each do |file|
-        size = File.size(file)
         window = READ_BYTES
         older = false
         loop do
-          chunk = File.open(file, "rb") do |handle|
-            handle.seek([size - window, 0].max)
-            handle.read
-          end
+          chunk, size = Judgments.tail_chunk(file, window)
           lines = chunk.split("\n")
           lines.shift if window < size
           rows = lines.filter_map { |line| State.parse_line(line) }

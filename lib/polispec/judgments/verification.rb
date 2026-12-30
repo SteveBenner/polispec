@@ -29,10 +29,10 @@ module Polispec
     def capture_files
       handles = []
       entries = files.filter_map do |file|
-        handle = File.open(file, "rb")
+        handle = open_handle(file)
         handles << handle
         stat = handle.stat
-        { "name" => File.basename(file), "handle" => handle, "ino" => stat.ino, "size" => stat.size, "ctime" => "#{stat.ctime.tv_sec}.#{stat.ctime.tv_nsec}" }
+        { "name" => File.basename(file), "handle" => handle, "ino" => stat.ino, "size" => handle.size, "ctime" => "#{stat.ctime.tv_sec}.#{stat.ctime.tv_nsec}" }
       rescue Errno::ENOENT
         nil
       end
@@ -147,11 +147,15 @@ module Polispec
         "state" => walk.slice("previous", "parent", "count", "joined", "last", "findings", "interrupted"),
         "ids" => walk["ids"]
       }
+      write_checkpoint(data)
+    rescue SystemCallError, EOFError => error
+      Trace.info("judgment checkpoint not written", error: "#{error.class}: #{error.message}") if Trace.on?
+    end
+
+    def write_checkpoint(data)
       temp = "#{verified_path}.#{Process.pid}.#{Thread.current.object_id}.tmp"
       File.write(temp, JSON.generate(data), perm: 0o600)
       File.rename(temp, verified_path)
-    rescue SystemCallError, EOFError => error
-      Trace.info("judgment checkpoint not written", error: "#{error.class}: #{error.message}") if Trace.on?
     end
   end
 end

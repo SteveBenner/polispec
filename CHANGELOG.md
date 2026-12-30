@@ -5,15 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.67.1] - 2026-12-30
+## [0.68.0] - 2026-12-30
 
-### Fixed
-
-- The fallback event log no longer grows without a limit. On a sealed host every event goes to `events.jsonl`, and nothing ever rotated it. Once it passed 128 MB, a polispec command run from a shell limited with `ulimit -f 131072` was killed while it wrote its event. The log now moves aside at 16 MB and is compressed. No verdict changes.
+No verdict changes.
 
 ### Added
 
+- `polispec judgments archive [--older-than 30d] [--dry-run]` compresses old files of the verdict record. Each copy is compared with its original before it replaces it, and no record is deleted. From now on, each time the record starts a new file, polispec also compresses up to two files older than 30 days. `judgments list`, `show`, and `verify`, the reports, and the web app read compressed files like the others.
 - `polispec.events.max_mb` limits the disk space the event log and its compressed older files may use together. The default is 1024. The oldest files are deleted first.
+
+### Fixed
+
+- The fallback event log no longer grows without a limit. On a sealed host every event goes to `events.jsonl`, and nothing ever rotated it. Once it passed 128 MB, a polispec command run from a shell limited with `ulimit -f 131072` was killed while it wrote its event. The log now moves aside at 16 MB and is compressed.
+
+### Upgrade
+
+- A runtime older than 0.68.0 does not see compressed verdict files and reports the chain as broken. Run `gunzip` on the `judgments.*.jsonl.gz` files in the state home before going back to one.
 
 ## [0.67.0] - 2026-12-29
 

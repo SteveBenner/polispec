@@ -1,6 +1,6 @@
 # Features
 
-The 0.67.1 candidate rotates the fallback event log at 16 MB, compresses the older files, and keeps the total within `polispec.events.max_mb` (default 1024). Built on main. The smoke scenario reproduces the file-size kill on 0.67.0 (exit 153) and passes on 0.67.1. Twelve concurrent writers lost none of 72,000 events in each of three runs. Installation on the sealed release host is not verified yet.
+The 0.68.0 candidate keeps polispec's own files small. The fallback event log rotates at 16 MB, is compressed, and stays within `polispec.events.max_mb` (default 1024). `polispec judgments archive` compresses verdict files older than 30 days, and each rotation does the same for up to two files. Built on main. The event scenario reproduces the file-size kill on 0.67.0 (exit 153) and passes here, and twelve concurrent writers lost none of 72,000 events in each of three runs. The archive scenario checks that no byte changes, that the chain and its checkpoint hold, and that a damaged compressed file is reported. Installation on the sealed release host is not verified yet.
 
 The 0.67.0 candidate adds `polispec directives`. Inspect both harnesses together, diagnose unresolved routes, refresh evidence with an installed provider, and preview or apply a selection. Provider installation and live hook activation remain operator actions.
 
