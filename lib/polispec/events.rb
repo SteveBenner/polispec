@@ -23,7 +23,7 @@ module Polispec
       payload = shape(type.to_s, fields)
       return nil if through_port(type.to_s, payload)
 
-      State.append_jsonl("events", { "ts" => Time.now.utc.iso8601, "kind" => type.to_s, "plugin" => ID, "payload" => payload })
+      EventLog.append({ "ts" => Time.now.utc.iso8601, "kind" => type.to_s, "plugin" => ID, "payload" => payload })
       nil
     rescue StandardError
       nil

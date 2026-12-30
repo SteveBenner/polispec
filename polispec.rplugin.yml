@@ -1,7 +1,7 @@
 schema: rplugin/v1
 id: polispec
 name: Polispec
-version: 0.67.0
+version: 0.67.1
 rplugin: ">= 1.17.0"
 native: true
 description: "Spec-based policy guardrails for agentic development and operations: committed environment policies and deterministic harness controls, with explicit backend capabilities and enforcement limits."
@@ -67,6 +67,7 @@ settings:
   - { key: polispec.notice, type: enum, options: ["off", "on"], default: "on", scopes: [machine], description: "on or off; default on. Kill switch for the in-band epoch notice the pretool hook adds once per session per epoch." }
   - { key: polispec.asks.outcomes, type: enum, options: ["off", "on"], default: "on", scopes: [machine], description: "on or off; default on. on: the guard writes one row to asks.jsonl in the state home for each ask it renders or queues, and a row that settles it when the harness reports the tool call finished; off: nothing is written. polispec asks report reads it." }
   - { key: polispec.asks.budget_per_1000, type: string, default: "1", scopes: [machine], description: "A decimal number; default 1. The number of asks per 1,000 judged calls that polispec asks report and polispec doctor treat as the budget; doctor warns when the last 7 days pass it." }
+  - { key: polispec.events.max_mb, type: string, default: "1024", scopes: [machine], description: "Whole megabytes from 32 to 1048576, default 1024. The most disk space the fallback event log may use, counting events.jsonl and its compressed older files. The oldest files are deleted first. Any other value counts as the default." }
   - { key: polispec.asks.deny_first_rules, type: string, default: "", scopes: [machine], description: "Rule ids separated by commas or spaces; default empty. A call whose only warns come from these environment rules, with no control ask, is denied on its first sighting in a session with the rule's reason, and put to the user when the identical call is sent again within the hour. An empty session id or an unreadable attempt store keeps the ask. Not honored under lock." }
 contents:
   skills:

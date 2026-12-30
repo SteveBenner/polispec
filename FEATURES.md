@@ -1,5 +1,7 @@
 # Features
 
+The 0.67.1 candidate rotates the fallback event log at 16 MB, compresses the older files, and keeps the total within `polispec.events.max_mb` (default 1024). Built on main. The smoke scenario reproduces the file-size kill on 0.67.0 (exit 153) and passes on 0.67.1. Twelve concurrent writers lost none of 72,000 events in each of three runs. Installation on the sealed release host is not verified yet.
+
 The 0.67.0 candidate adds `polispec directives`. Inspect both harnesses together, diagnose unresolved routes, refresh evidence with an installed provider, and preview or apply a selection. Provider installation and live hook activation remain operator actions.
 
 The 0.66.0 candidate adds recommended directive delivery and per-harness evidence in the CLI and web app. A hook-only entry retains guidance until a matching probe succeeds. Installation does not approve hook trust or run scripts supplied in the catalog.

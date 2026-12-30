@@ -59,6 +59,7 @@ module Polispec
   autoload :Notice, File.join(LIB, "notice")
   autoload :Chain, File.join(LIB, "chain")
   autoload :Trace, File.join(LIB, "trace")
+  autoload :EventLog, File.join(LIB, "event_log")
   autoload :Proof, File.join(LIB, "proof")
   autoload :Visibility, File.join(LIB, "visibility")
   autoload :Exposure, File.join(LIB, "exposure")

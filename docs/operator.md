@@ -686,6 +686,10 @@ Three settings remove asks that carry no decision, one records what the remainin
 
 Under `deny_first` a verdict depends on what the session sent in the last hour, and nothing else about it changes: the same rule id, the same reason, and the same ask on the second identical call. A session with no id, or an attempt store that cannot be read, keeps the ask. The lock edition honors none of these settings.
 
+## Event log size
+
+On a sealed host, and wherever the plugin SDK is missing, polispec writes its events to `events.jsonl` in the state home. At 16 MB the file moves aside and is compressed to `events.<time>.jsonl.gz`. `polispec.events.max_mb` (default 1024) limits the space of all these files together, and the oldest are deleted first. The judgment journal is separate: it holds the chained record of every verdict, and this setting never touches it.
+
 ## Removing another user's tightening overlay
 
 Without `--owner`, uninstall selects protected operator records only, except that on a host with no active sealed plane a non-root user can remove their own user-scope or project-scope overlay (receipt `owner_uid` equal to the caller's uid) from a TTY by typing `uninstall INSTALLATION_ID`; see `docs/harness-controls.md`. To remove a mutable overlay, the operator explicitly selects its passwd owner and original scope:

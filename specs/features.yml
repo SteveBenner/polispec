@@ -687,6 +687,27 @@ features:
     - commands/asks, incident
     - "--no-record"
     rung: 2
+- id: wiring.events
+  summary: Smoke proof for the rotating fallback event log in the wiring/events unit of specs/app.yml.
+  paths:
+  - lib/polispec/event_log.rb
+  - smoke/scenarios/event-log-rotation.yml
+  spec:
+    file: specs/app.yml
+    at: wiring/events
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - wiring/events
+    - "--no-record"
+    rung: 2
 - id: commands.queue
   summary: Smoke proof for the commands/queue coverage unit of specs/app.yml.
   paths:
