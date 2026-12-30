@@ -1,5 +1,7 @@
 # Features
 
+The 0.66.0 candidate adds recommended directive delivery and per-harness evidence in the CLI and web app. A hook-only entry retains guidance until a matching probe succeeds. Installation does not approve hook trust or run scripts supplied in the catalog.
+
 Selective installation in the 0.65.0 candidate lets operators choose agent prose, hooks, or both for individual opcodes or an entire catalog. The CLI and web installer share a preview. Project scope is the default for selective installs. An explicit user scope targets the harness home. Shared hooks stay registered until the last selected owner is removed.
 
 Directory pause and resume are built in the 0.64.0 candidate. A stale confirmation is rejected under the writer lock, and location policy lookup errors stop evaluation. All 13 isolated Linux scenarios for directory pauses, timed pauses, status, hook enforcement, and explain passed. They cover independent parent and child repositories, repeated commands, symlinks, mixed edits, and restoration. Installation and authenticated changes on a sealed host remain unverified.

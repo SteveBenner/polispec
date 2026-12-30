@@ -10,8 +10,8 @@ module Polispec
   class DirectiveInstall
     class Conflict < Error; end
     OPTIONS = %w[harness scope project delivery directives].freeze
-    DELIVERY = %w[prose hooks both].freeze
-    USAGE = "polispec install --directives OPCODE[,OPCODE...]|all --harness claude|codex --delivery prose|hooks|both [--scope project|user] [--project ID|DIR] [--dry-run] [--json]"
+    DELIVERY = %w[auto prose hooks both].freeze
+    USAGE = "polispec install --directives OPCODE[,OPCODE...]|all --harness claude|codex --delivery auto|prose|hooks|both [--scope project|user] [--project ID|DIR] [--dry-run] [--json]"
 
     def initialize(web: false, remove: false)
       @ledger = Ledger.load
@@ -65,7 +65,7 @@ module Polispec
       raise Error, "invalid installation parameters" unless options.is_a?(Hash) && (options.keys - OPTIONS).empty?
       raise Error, "choose a harness" unless NativeInstall::HARNESSES.include?(options["harness"])
       raise Error, "choose project or user scope" unless NativeInstall::SCOPES.include?(options.fetch("scope", "project"))
-      raise Error, "choose prose, hooks, or both" unless DELIVERY.include?(options["delivery"])
+      raise Error, "choose auto, prose, hooks, or both" unless DELIVERY.include?(options["delivery"])
       raise Error, "select directives" unless options.key?("directives")
       raise Error, "omit project for user scope" if options["scope"] == "user" && options.key?("project")
       raise Error, "sealed authority is broken" if HarnessControls::Plane.resolve["status"] == "broken"
@@ -100,24 +100,47 @@ module Polispec
     end
 
     def plan(files)
-      entries = @ids.to_h { |id| [id, @catalog.rows.fetch(id).fetch(:body)] }
+      entries = {}
+      bindings = {}
+      outcomes = {}
       warnings = []
-      prose = @delivery != "hooks"
-      if prose
+      catalog = @catalog.list(@harness).to_h { |item| [item["opcode"], item] }
+      @ids.each do |id|
+        item = catalog.fetch(id)
+        intent = @delivery == "auto" ? item["delivery"] : @delivery
+        fallback = intent == "hook" && item["status"] != "verified"
+        if %w[prose both].include?(intent) || fallback || (@remove && @delivery == "auto")
+          entries[id] = @catalog.rows.fetch(id).fetch(:body)
+        end
+        warnings << "#{id}: keeping guidance until a matching probe passes" if fallback && !@remove
+        unless intent == "prose"
+          route = @catalog.binding_for(id, @harness)
+          if !@remove && %w[verified configured].include?(item["status"]) && !(item["managed"] && @scope == "user")
+            warnings << "#{id}: using existing #{item['status']} harness route"
+          elsif route
+            bindings[id] = route
+          else
+            warnings << "#{id}: #{item['standalone']}"
+          end
+        end
+        outcomes[id] = if fallback
+                         "fallback"
+                       elsif entries.key?(id)
+                         bindings.key?(id) ? "both" : "prose"
+                       elsif bindings.key?(id)
+                         "hook"
+                       else
+                         "skipped"
+                       end
+      end
+      unless entries.empty?
         name = @harness == "claude" ? "CLAUDE.md" : "AGENTS.md"
         files.prose(File.join(@root, name), entries)
       end
-      bindings = {}
       if @delivery != "prose"
-        @ids.each do |id|
-          route = @catalog.binding_for(id, @harness)
-          if route
-            bindings[id] = route
-          else
-            warnings << "#{id}: no compatible standalone hook for #{@harness}"
-          end
+        if @delivery == "hooks" && bindings.empty? && !@ids.any? { |id| %w[verified configured].include?(catalog[id]["status"]) }
+          raise Error, "no compatible hooks for this selection"
         end
-        raise Error, "no compatible hooks for this selection" if !prose && bindings.empty?
         unless bindings.empty?
           path = NativeInstall.target_file(@harness, @scope, @root)
           path = File.join(@root, File.basename(path)) if @scope == "user"
@@ -134,7 +157,7 @@ module Polispec
         end
       end
       { "scope" => @scope, "harness" => @harness, "delivery" => @delivery, "opcodes" => @ids,
-        "target" => @root, "changes" => files.changes, "warnings" => warnings,
+        "target" => @root, "changes" => files.changes, "warnings" => warnings, "outcomes" => outcomes,
         "hooks" => bindings.keys.group_by { |id| bindings.fetch(id) }.map do |(event, matcher, cmd), ids|
           { "opcode" => ids.join(","), "event" => event, "matcher" => matcher, "command" => cmd }
         end }
@@ -158,7 +181,13 @@ module Polispec
           out.puts JSON.generate(report)
         else
           report["harnesses"].each do |h, items|
-            items.each { |row| out.puts "#{h} #{row['opcode']} #{row['hook'] || 'prose only'}  #{row['rule']}" }
+            items.each do |row|
+              out.puts [h, row["opcode"], row["delivery"], row["mode"] || "-", row["status"], row["route"] || "-", row["rule"]].join("  ")
+              next if row["delivery"] == "prose"
+              evidence = row["status"] == "verified" ? "Probe passed" : "Unverified"
+              detail = row["detail"] unless row["detail"] == row["route"]
+              out.puts "  #{[evidence, detail, row['standalone']].compact.uniq.join(' · ')}"
+            end
           end
         end
         return 0

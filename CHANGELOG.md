@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.66.0] - 2026-12-29
+
+### Added
+
+- Select Recommended in the installer or pass `--delivery auto` to follow each opcode's declared delivery. The CLI and web view distinguish standalone availability, external routes, and verified behavior so a missing adapter no longer looks like a prose rule.
+- The installer accepts bounded, operator-owned evidence reports. A changed source, handler, or harness configuration invalidates verification before a fresh plan can use it.
+
 ## [0.65.0] - 2026-12-29
 
 ### Added

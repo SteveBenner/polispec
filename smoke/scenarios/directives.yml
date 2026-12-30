@@ -4,6 +4,23 @@ summary: Select agent instructions and hooks independently, preserve other setti
 fixture:
   enforce: enforce
   files:
+    "delivery/guide.md": |
+      ---
+      id: GUIDE
+      rule: Read the operator guide.
+      delivery: prose
+      ---
+      Consult the guide.
+    "delivery/log.md": |
+      ---
+      id: LOG
+      rule: Record decisions.
+      delivery: hook
+      mode: capture
+      route_codex: Stop * bridge:log
+      probe: log-event
+      ---
+      Let the integration record decisions.
     "catalog/review.md": |
       ---
       id: REVIEW
@@ -29,6 +46,16 @@ fixture:
         ".claude/settings.json": '{"permissions":{"allow":["Read"]}}'
         ".codex/config.toml": 'model = "example"'
 steps:
+  - name: distinguish an external hook from guidance
+    home: true
+    env: { POLISPEC_DIRECTIVES: "{{files}}/delivery" }
+    run: ["{{polispec}}", install, --list-directives]
+    expect: { exit: 0, stdout_includes: ["LOG  hook  capture  declared", "GUIDE  prose", "Managed by bridge adapter"] }
+  - name: recommended delivery keeps unverified guidance
+    home: true
+    env: { POLISPEC_DIRECTIVES: "{{files}}/delivery" }
+    run: ["{{polispec}}", install, --directives, all, --harness, codex, --delivery, auto, --project, page, --dry-run, --json]
+    expect: { exit: 0, stdout_includes: ['"LOG":"fallback"', '"GUIDE":"prose"', "AGENTS.md"], stdout_excludes: ["config.toml"] }
   - name: preview both without writing
     run: ["{{polispec}}", install, --directives, all, --harness, codex, --project, page, --delivery, both, --dry-run, --json]
     expect: { exit: 0, json: { applied: false, scope: project }, stdout_includes: ["AGENTS.md", "config.toml"] }

@@ -244,6 +244,7 @@ features:
   - lib/polispec/commands/install.rb
   - lib/polispec/commands/uninstall.rb
   - lib/polispec/directive_catalog.rb
+  - lib/polispec/directive_evidence.rb
   - lib/polispec/directive_files.rb
   - lib/polispec/directive_install.rb
   - smoke/scenarios/directives.yml

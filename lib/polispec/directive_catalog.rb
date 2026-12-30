@@ -3,6 +3,8 @@
 
 require "shellwords"
 require_relative "native_install"
+require_relative "directive_evidence"
+require_relative "directive_files"
 
 module Polispec
   class DirectiveCatalog
@@ -20,6 +22,8 @@ module Polispec
       folder = ENV["POLISPEC_DIRECTIVES"]
       @source = folder ? "operator" : "built-in"
       @rows = folder ? custom(folder) : builtins
+      @evidence = DirectiveEvidence.new(folder)
+      @settings = {}
     rescue SystemCallError => e
       raise Error, "cannot read directive catalog (#{e.class})"
     end
@@ -29,7 +33,19 @@ module Polispec
         next unless row[:harnesses].include?(harness)
 
         hook = binding_for(id, harness)
-        { "opcode" => id, "rule" => row[:rule], "hook" => hook && hook.first(2).join(" ") }
+        route = row[:routes][harness]
+        home = harness_home(harness)
+        path = File.join(home, harness == "claude" ? "settings.json" : "config.toml")
+        state, detail = capability(row, route, hook, home)
+        evidence = @evidence.lookup(harness, id, row, path) unless row[:delivery] == "prose"
+        managed = !!(hook && configured?(path, harness, id, hook))
+        if !evidence && managed
+          evidence = ["configured", "Managed user hook present. Harness trust is separate."]
+        end
+        status, reason = evidence || [state, detail]
+        { "opcode" => id, "rule" => row[:rule], "hook" => hook && hook.first(2).join(" "),
+          "delivery" => row[:delivery], "mode" => row[:mode], "route" => route, "probe" => row[:probe],
+          "status" => status, "detail" => reason, "standalone" => detail, "managed" => managed }
       end
     end
 
@@ -49,7 +65,7 @@ module Polispec
         end
       if mode && { "pretool" => "PreToolUse", "session" => "SessionStart", "code-stop" => "Stop" }[mode] == event
         guard = File.join(NativeInstall.wired_root, "bin", "polispec-guard")
-        raise Error, "missing guard executable" unless File.executable?(guard)
+        return unless File.executable?(guard)
         flag = harness == "claude" ? "claude-code" : harness
         return [event, matcher, Shellwords.join([guard, mode, "--harness", flag])]
       end
@@ -67,10 +83,49 @@ module Polispec
 
     private
 
+    def configured?(path, harness, id, hook)
+      return false unless File.file?(path)
+      settings = @settings[path] ||= begin
+        text = read(File.realpath(path))
+        harness == "codex" ? text : JSON.parse(text)
+      end
+      event, matcher, command = hook
+      if harness == "codex"
+        _, pattern = DirectiveFiles.codex_block(event, matcher, command)
+        return settings.scan(pattern).flatten.any? { |ids| ids.split(",").include?(id) }
+      end
+      return false unless settings.is_a?(Hash) && settings["hooks"].is_a?(Hash) && !settings["disableAllHooks"]
+      Array(settings["hooks"][event]).any? do |group|
+        next false unless group.is_a?(Hash) && group["matcher"] == matcher
+        NativeInstall.group_hooks(group).any? do |item|
+          next false unless item.is_a?(Hash) && item["type"] == "command" && !item["disabled"]
+          match = item["command"].to_s.match(/\Aenv POLISPEC_DIRECTIVE=([A-Z0-9_,]+) #{Regexp.escape(command)}\z/)
+          match && match[1].split(",").include?(id)
+        end
+      end
+    rescue JSON::ParserError, Error, SystemCallError, IOError
+      false
+    end
+
+    def capability(row, route, hook, home)
+      return ["declared", "Agent guidance"] if row[:delivery] == "prose"
+      return ["incompatible", "No route for this harness"] unless route
+      return ["supported", "Standalone hook available"] if hook
+      handler = route.split[2].to_s
+      return ["declared", "Managed by #{handler.split(':').first} adapter"] if handler.include?(":")
+      if handler.match?(/\A[\w-]+\.sh\z/)
+        path = File.join(home, "hooks", handler)
+        return ["missing", "Hook script missing"] unless File.file?(path)
+        return ["installed", "Script present, permissions prevent standalone installation"] unless trusted?(path) && File.executable?(path)
+      end
+      ["incompatible", "Unsupported standalone binding"]
+    end
+
     def builtins
       BUILTINS.to_h do |id, (name, rule, route)|
         body = read(File.join(ROOT, "rules", name))
-        [id, { rule: rule, body: body, harnesses: NativeInstall::HARNESSES,
+        [id, { rule: rule, body: body, harnesses: NativeInstall::HARNESSES, delivery: "both",
+               mode: route.start_with?("SessionStart") ? "inject" : "guard",
                routes: NativeInstall::HARNESSES.to_h { |h| [h, route] } }]
       end
     end
@@ -96,7 +151,8 @@ module Polispec
         next unless name.end_with?(".md")
         raise Error, "too many directives" if rows.size >= LIMIT
         path = File.join(folder, name)
-        header, _, body = read(path).partition("\n---\n")
+        markdown = read(path)
+        header, _, body = markdown.partition("\n---\n")
         raise Error, "expected Markdown directive front matter" unless header.start_with?("---\n") && !body.strip.empty?
         fields = {}
         header.lines.drop(1).each do |line|
@@ -116,7 +172,18 @@ module Polispec
         conditions = %w[when unless model env].filter_map { |k| "#{k} #{fields[k]}" if fields[k] && fields[k] != "[all]" }
         summary = ["[#{id}] #{rule}", *conditions].join(" · ")
         pointer = "Read `$POLISPEC_DIRECTIVES/#{name}` when applicable. Honor its harness, model, and environment restrictions."
-        rows[id] = { rule: rule, harnesses: harnesses, routes: routes, body: [summary, pointer].join("\n") }
+        delivery = fields.fetch("delivery", routes.values.compact.empty? ? "prose" : "both")
+        mode = fields["mode"]
+        raise Error, "invalid delivery for #{id}" unless %w[prose both hook].include?(delivery)
+        if mode && !%w[guard capture inject review transform].include?(mode)
+          raise Error, "invalid hook mode for #{id}"
+        end
+        if fields.key?("delivery") && (delivery == "prose" ? mode || routes.values.compact.any? { |r| !r.start_with?("file ") } : !mode || routes.values.compact.empty?)
+          raise Error, "inconsistent delivery for #{id}"
+        end
+        raise Error, "invalid probe for #{id}" if fields["probe"] && !fields["probe"].match?(/\A[\w-]{1,64}\z/)
+        rows[id] = { rule: rule, harnesses: harnesses, routes: routes, body: [summary, pointer].join("\n"),
+                     delivery: delivery, mode: mode, probe: fields["probe"], digest: Digest::SHA256.hexdigest(markdown) }
       end
       raise Error, "empty directive catalog" if rows.empty?
       rows.sort.to_h

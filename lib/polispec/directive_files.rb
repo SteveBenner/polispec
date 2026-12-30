@@ -127,12 +127,16 @@ module Polispec
       (@removing ? current - requested : current | requested).sort.join(",")
     end
 
+    def self.codex_block(event, matcher, command)
+      lines = ["[[hooks.#{event}]]", "matcher = #{JSON.generate(matcher)}", "[[hooks.#{event}.hooks]]",
+               'type = "command"', "command = #{JSON.generate(command)}", "timeout = 10"]
+      body = lines.join("\n")
+      [body, /^# >>> directive ([A-Z0-9_,]+) >>>\n#{Regexp.escape(body)}\n# <<< directive \1 <<<(?:\n|\z)/, lines[4]]
+    end
+
     def codex(text, bindings)
       bindings.keys.group_by { |id| bindings.fetch(id) }.each do |(event, matcher, command), ids|
-        lines = ["[[hooks.#{event}]]", "matcher = #{JSON.generate(matcher)}", "[[hooks.#{event}.hooks]]",
-                 'type = "command"', "command = #{JSON.generate(command)}", "timeout = 10"]
-        body = lines.join("\n")
-        pattern = /^# >>> directive ([A-Z0-9_,]+) >>>\n#{Regexp.escape(body)}\n# <<< directive \1 <<<(?:\n|\z)/
+        body, pattern, command_line = self.class.codex_block(event, matcher, command)
         matches = text.scan(pattern)
         raise Error, "duplicate hook block" if matches.size > 1
         current = matches.flatten.first.to_s.split(",")
@@ -140,7 +144,7 @@ module Polispec
         if outside.scan(/^# (?:>>>|<<<) directive ([A-Z0-9_,]+)/).flatten.any? { |names| names.split(",").intersect?(ids) }
           raise Error, "managed hook changed, review config.toml"
         end
-        if !@removing && (outside.include?(lines[4]) || native_duplicate?(outside, command))
+        if !@removing && (outside.include?(command_line) || native_duplicate?(outside, command))
           raise Error, "hook is already configured outside this installer"
         end
         names = owners(current, ids)

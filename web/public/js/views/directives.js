@@ -57,18 +57,20 @@ export async function render(container, params, signal) {
   project.setAttribute("placeholder", "Choose a project");
   const harness = choice("Harness", Object.keys(catalog.harnesses).map(id => [id, id === "claude" ? "Claude Code" : "Codex"]), null, "ps-select");
   harness.setAttribute("placeholder", "Choose a harness");
-  const delivery = choice("Delivery", [["prose", "Agent prose"], ["hooks", "Hooks"], ["both", "Both"]], "prose");
+  const delivery = choice("Delivery", [["auto", "Recommended"], ["prose", "Agent prose"], ["hooks", "Hooks"], ["both", "Both"]], "auto");
+  delivery.classList.add("di-delivery");
+  const hint = node("p", "Use each directive’s delivery. Keep guidance for unverified hooks.", { class: "di-hint" });
   const selection = choice("Selection", [["all", "All directives"], ["pick", "Choose opcodes"]], "all");
   const userNotice = notice("Affects all projects for this user.", "warn");
   const count = node("p", "", { class: "di-hint", "aria-live": "polite" });
   const list = node("div", "", { class: "di-list" });
-  const filter = node("input", "", { type: "search", placeholder: "Filter by opcode or rule", "aria-label": "Filter directives" });
+  const filter = node("input", "", { type: "search", placeholder: "Filter by opcode, rule, mode, or status", "aria-label": "Filter directives" });
   const review = node("ps-button", "Preview changes", { write: "", "busy-label": "Preparing preview" });
   const confirm = node("ps-button", "Confirm installation", { write: "", "busy-label": "Installing", variant: "primary" });
   const formStatus = node("div");
   const scopeRow = node("div", "", { class: "di-field" });
   scopeRow.append(node("span", "Scope"), scope);
-  left.append(node("h2", "Target"), scopeRow, project, userNotice, harness, node("h2", "Delivery"), delivery,
+  left.append(node("h2", "Target"), scopeRow, project, userNotice, harness, node("h2", "Delivery"), delivery, hint,
     node("h2", "Directives"), selection, filter, count, list, formStatus, review);
   let revision = 0;
   let plan;
@@ -94,7 +96,8 @@ export async function render(container, params, signal) {
     review.setAttribute("variant", plan ? "secondary" : "primary");
     review.toggleAttribute("disabled", Boolean(problem) || busy);
     confirm.toggleAttribute("disabled", Boolean(problem) || busy || !plan);
-    count.textContent = harness.value ? rows.length + " of " + items().length + " selected · " + rows.filter(r => r.hook).length + " with hooks" : "";
+    hint.hidden = delivery.value !== "auto";
+    count.textContent = harness.value ? rows.length + " of " + items().length + " selected · " + rows.filter(r => r.hook).length + " standalone hooks available" : "";
     project.hidden = scope.value !== "project";
     userNotice.hidden = !project.hidden;
   }
@@ -113,7 +116,16 @@ export async function render(container, params, signal) {
         else selected.delete(row.opcode);
       });
       const detail = node("div", row.rule);
-      detail.append(node("p", row.hook || "Prose only", { class: "di-hint" }));
+      const intent = { both: "Both", hook: "Hook", prose: "Prose" }[row.delivery];
+      const info = node("details", "", { class: "di-evidence" });
+      const verification = row.delivery === "prose" || row.status === "verified" ? "" : "Unverified";
+      const summary = [intent, row.mode, row.status, verification].filter(Boolean).join(" · ");
+      info.append(node("summary", summary, { "aria-label": row.opcode + " · " + summary }));
+      if (row.route) info.append(node("code", "Route · " + row.route));
+      if (row.detail !== row.route && row.detail !== row.standalone) info.append(node("p", row.detail, { class: "di-hint" }));
+      if (row.probe) info.append(node("p", "Probe · " + row.probe, { class: "di-hint" }));
+      if (row.delivery !== "prose") info.append(node("p", row.hook ? "Standalone hook available" : "No standalone install · " + row.standalone, { class: "di-hint" }));
+      detail.append(info);
       line.append(control, detail);
       list.append(line);
     }
@@ -127,8 +139,12 @@ export async function render(container, params, signal) {
   }
 
   function show(result) {
-    output.replaceChildren(node("strong", result.harness + " · " + result.scope + " · " + result.delivery),
-      node("code", result.target), node("p", result.opcodes.join(", ")));
+    output.replaceChildren(node("strong", result.harness + " · " + result.scope + " · " + (result.delivery === "auto" ? "Recommended" : result.delivery)),
+      node("code", result.target));
+    for (const outcome of new Set(Object.values(result.outcomes))) {
+      const codes = result.opcodes.filter(code => result.outcomes[code] === outcome);
+      output.append(node("p", outcome + " · " + codes.join(", "), { class: "di-hint" }));
+    }
     const prefix = result.target + "/";
     if (result.changes.length) output.append(node("h3", "Files"));
     for (const change of result.changes) {
@@ -138,7 +154,7 @@ export async function render(container, params, signal) {
     if (result.hooks.length) output.append(node("h3", "Hooks"));
     for (const hook of result.hooks) output.append(node("code", hook.opcode + " · " + hook.event + " " + hook.matcher + "\n" + hook.command));
     for (const warning of result.warnings) output.append(notice(warning, "warn"));
-    if (!result.changes.length) output.append(notice("Already up to date. No changes needed.", "ok"));
+    if (!result.changes.length) output.append(result.warnings.length ? node("p", "No files will change.") : notice("Already up to date. No changes needed.", "ok"));
     else if (result.applied) output.append(notice("Installed. Start a new session to load the changes.", "ok"));
     else output.append(confirm);
     output.append(node("h3", "Equivalent command"), node("ps-command", "", { command: result.command }));
@@ -178,8 +194,8 @@ export async function render(container, params, signal) {
   filter.addEventListener("input", () => {
     const query = filter.value.trim().toLowerCase();
     Array.from(list.children).forEach((line, i) => {
-      const { opcode, rule } = items()[i];
-      line.hidden = !(opcode + " " + rule).toLowerCase().includes(query);
+      const { opcode, rule, mode, status, delivery } = items()[i];
+      line.hidden = ![opcode, rule, mode, status, delivery].join(" ").toLowerCase().includes(query);
     });
   });
   left.addEventListener("ps-change", event => {

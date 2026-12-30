@@ -1,5 +1,23 @@
 # Operator guide
 
+## Directive delivery and evidence
+
+Select **Recommended** in the installer or pass `--delivery auto`. Add `delivery: prose`, `delivery: both`, or `delivery: hook` to the Markdown header. For either hook choice, specify a route and one `mode` from `guard`, `capture`, `inject`, `review`, or `transform`. A `probe` names the operator's behavioral check. Legacy route-bearing entries default to both, and other entries default to prose. Manual delivery choices still work.
+
+| Status | Meaning |
+| --- | --- |
+| declared | Intent is known. Current wiring has not been established. |
+| supported | A standalone hook can be installed. |
+| installed | A handler exists. Check its permissions and registration. |
+| configured | The user harness has a matching registration. Harness trust is separate. |
+| verified | The operator reports that the named control and challenge passed for this harness. |
+| missing | An expected script or registration was absent. |
+| incompatible | The harness lacks a compatible route or adapter. |
+
+Expand the opcode for route and probe details. Status describes the user harness. The project preview lists the actual files to be changed. Explicit hook delivery never installs a command from an arbitrary external adapter. Recommended delivery reuses configured routes and keeps guidance for unverified hook-only entries. Recheck warnings before confirming. Removing an installation affects only managed blocks.
+
+The optional report is private JSON at `~/.local/state/polispec/directives/<digest>.json`. The filename digest is lowercase SHA-256 of the absolute resolved catalog directory. Use a regular file owned by the operator with mode 0600. The producer records a Unix timestamp in `at`, schema `polispec.directive-evidence/v1`, and a nonempty `dependencies` map from relative handler paths beneath the catalog parent to SHA-256 hashes. For each entry in `harnesses`, supply the settings file hash in `config` and a `rows` map indexed by opcode. Each row supplies its Markdown hash in `source`, status, detail, probe name, and a boolean `passed`. A verified result needs an explicit probe and a successful isolated control and challenge. Refresh the report after changes and at least hourly. Expired or mismatched reports cannot establish verification. Polispec never executes report content.
+
 ## Selective installation
 
 Use **Change → Install directives** in `polispec web`, or start from a project's detail page. Pick a project, a harness, and a delivery mode. Select all directives or choose opcodes. Preview the files, commands, and warnings before confirming. A changed target requires another preview. The web app accepts registered project IDs only.

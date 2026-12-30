@@ -750,6 +750,8 @@ The full procedure is in the [operator guide](docs/operator.md#the-runtime-and-s
 
 ## Install
 
+For a mixed catalog, preview `polispec install --directives all --harness codex --delivery auto --dry-run`. The [operator guide](docs/operator.md#directive-delivery-and-evidence) explains the distinction between availability, configuration, and verification.
+
 To add specific instructions or hooks to a project, run `polispec install --list-directives` or open **Change → Install directives** in `polispec web`. Preview both kinds of change with `polispec install --directives POLISPEC --harness codex --delivery both --dry-run`. See [selective installation](docs/operator.md#selective-installation) for user scope, custom catalogs, and removal.
 
 polispec needs Ruby 2.6 or later and git, and no gems beyond the standard library. It works with Claude Code and Codex out of the box. Pick one way in:

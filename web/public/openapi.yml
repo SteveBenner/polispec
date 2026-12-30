@@ -1282,7 +1282,7 @@ components:
         harness: { type: string, enum: [claude, codex] }
         scope: { type: string, enum: [project, user], default: project }
         project: { type: string, description: Required ledger ID for project scope and forbidden for user scope. }
-        delivery: { type: string, enum: [prose, hooks, both] }
+        delivery: { type: string, enum: [auto, prose, hooks, both] }
         directives:
           oneOf:
             - { type: string, enum: [all] }
