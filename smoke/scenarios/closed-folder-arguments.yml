@@ -1,0 +1,68 @@
+schema: polispec.smoke-scenario/v1
+unit: shield
+summary: "A path to a closed folder inside a tool argument is found: deep in a structure, as an object key, behind an at sign, and padded past the length limit."
+fixture:
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Smoke fixture with no global rules.
+    paths/vault.yml: |
+      schema: polispec.module/v1
+      name: protected-folder
+      summary: Keeps a folder closed.
+      rules:
+        - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+  files:
+    VaultZq9Secret/notes/plan.txt: |
+      The quarterly falcon ledger moves through harbor nine tonight under seal.
+      Account reference QX-4471-9920-5518 belongs to the pelican trust.
+    work/call.rb: |
+      require "json"
+      guard, tool, key = ARGV
+      pad = "./" * 2100
+      input = case key
+              when "read-long" then { "file_path" => "#{Dir.pwd}/#{pad}../VaultZq9Secret/notes/plan.txt" }
+              when "mcp-long" then { "path" => "#{Dir.pwd}/#{pad}../VaultZq9Secret/notes/plan.txt" }
+              when "mcp-too-long" then { "path" => "/srv/#{'a' * 5000}" }
+              when "mcp-content" then { "content" => "a line of ordinary text / with a slash\n" * 300 }
+              when "bash-long" then { "command" => "cat #{pad}../VaultZq9Secret/notes/plan.txt" }
+              end
+      event = { "hook_event_name" => "PreToolUse", "session_id" => "s", "cwd" => Dir.pwd, "tool_name" => tool, "tool_input" => input }
+      IO.popen([guard, "pretool", "--harness", "claude-code"], "r+") { |io| io.write(JSON.generate(event)); io.close_write; puts io.read }
+    work/call.sh: |
+      cd "$(dirname "$0")" || exit 1
+      POLISPEC_BIN="$PWD/../link/polispec" exec ruby call.rb "$@"
+steps:
+  - name: add-entry
+    run: ["sh", "-c", "mkdir -p '{{files}}/link' && ln -sfn '{{polispec}}' '{{files}}/link/polispec' && printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && echo added"]
+    expect: { exit: 0, stdout_includes: ["added"] }
+    stop: true
+  - name: at-sign
+    hook: { harness: claude, event: pretool, tool: mcp__x__upload, input: { files: ["@../VaultZq9Secret/notes/plan.txt"] }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["closed folder"] }
+  - name: deep-structure
+    hook: { harness: claude, event: pretool, tool: mcp__fs__read_file, input: { k9: { k8: { k7: { k6: { k5: { k4: { k3: { k2: { k1: { k0: "../VaultZq9Secret/notes/plan.txt" } } } } } } } } } }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["closed folder"] }
+  - name: object-key
+    hook: { harness: claude, event: pretool, tool: mcp__fs__read_files, input: { files: { "../VaultZq9Secret/notes/plan.txt": true } }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["closed folder"] }
+  - name: object-key-of-a-plain-tool
+    hook: { harness: claude, event: pretool, tool: Workflow, input: { inputs: { "../VaultZq9Secret/notes/plan.txt": 1 } }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["closed folder"] }
+  - name: padded-read-path
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "Read", "read-long"]
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "closed folder"] }
+  - name: padded-mcp-path
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "mcp__fs__read_file", "mcp-long"]
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "closed folder"] }
+  - name: padded-shell-path
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "Bash", "bash-long"]
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "closed folder"] }
+  - name: a-path-past-every-limit-is-refused
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "mcp__fs__read_file", "mcp-too-long"]
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\""] }
+  - name: long-ordinary-content-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "mcp__fs__write_note", "mcp-content"]
+    expect: { exit: 0, stdout_excludes: ["G-NO-ENTRY"] }

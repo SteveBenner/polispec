@@ -40,6 +40,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 ### Fixed
 
+- A path to a closed folder inside a tool argument is found when it is nested deeper than 8 levels, given as an object key, written after `@`, or padded past 4096 bytes. An argument past the limits is refused.
 - The guard launcher refuses, and withholds results, when it dies for any reason: a crash, an unset variable, a missing program or Ruby, a signal, or a hang. It runs on the bash 3.2 and tools of a stock Mac, where it allowed every call before. It starts Ruby without `GEM_HOME`, `GEM_PATH`, `RUBYOPT`, and `RUBYLIB`.
 - Ruby 2.6 lacks `filter_map`, `tally`, and `Hash#except`; polispec supplies them there.
 

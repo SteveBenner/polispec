@@ -17,7 +17,7 @@ module Polispec
     class Touch
       include Reach
 
-      DEPTH_LIMIT = 8
+      DEPTH_LIMIT = 64
       STRING_LIMIT = 4096
       GLOB_LIMIT = 2000
       GLOB_SECONDS = 0.5
@@ -211,19 +211,36 @@ module Polispec
       end
 
       def strings_path(value, workdir)
-        return if value.bytesize > STRING_LIMIT || value.empty? || value.include?("\0")
+        return if value.empty? || value.include?("\0")
 
         text = value.sub(%r{\Afile://(?:localhost)?(?=/)}i, "")
         text = Classify::Tool.percent_decoded(text) unless text == value
-        text = Command.plain(text, workdir)
-        path(text, workdir)
+        text = Command.plain(text.sub(/\A@/, ""), workdir)
+        text = shortened(text, workdir) if text.bytesize > STRING_LIMIT
+        path(text, workdir) if text
+      end
+
+      def shortened(text, workdir)
+        return nil if text.include?("\n") || !text.include?("/") || text.include?("://")
+
+        short = File.expand_path(Shield.absolute(text, workdir))
+        return short if short.bytesize <= STRING_LIMIT
+
+        @folders.each { |folder| hit(folder, :unfinished) }
+        nil
       end
 
       def each_string(value, depth = 0, key = nil, &block)
         case value
         when String then yield Decode.clean(value), key
-        when Hash then value.each { |name, item| each_string(item, depth + 1, name.to_s, &block) } if depth < DEPTH_LIMIT
-        when Array then value.each { |item| each_string(item, depth + 1, key, &block) } if depth < DEPTH_LIMIT
+        when Hash, Array
+          return @folders.each { |folder| hit(folder, :unfinished) } if depth >= DEPTH_LIMIT
+          return value.each { |item| each_string(item, depth + 1, key, &block) } if value.is_a?(Array)
+
+          value.each do |name, item|
+            yield Decode.clean(name.to_s), nil
+            each_string(item, depth + 1, name.to_s, &block)
+          end
         end
       end
 
