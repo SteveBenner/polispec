@@ -1,0 +1,60 @@
+schema: impl/v1
+id: closed-folder-wall
+summary: "While a folder is closed, every shell command of an agent runs with the folder hidden by the operating system. The text checks stay in front as the first layer. Part of 0.70.0."
+decided_by: operator
+why: "A review of 77da659 got about 20 disguised paths past the text checks. With the folder hidden by bubblewrap, 0 of 18 real tricks read it; without, 17 of 18 did. The cost was about 11 ms per command."
+parts:
+  launcher:
+    file: "libexec or bin, one small program: polispec-wall. Shell or Ruby without gems; it starts for every command, so measure it."
+    call: "polispec-wall --folders FILE --shell SHELL -- COMMAND"
+    steps:
+      - "Read the list of closed folders from a file in the state folder, written by the hook for this call, with a digest in the arguments. A missing, changed, or malformed list refuses."
+      - "Build the wall with the backend of the system."
+      - "Inside the wall, before the command starts, prove for every closed folder that it cannot be listed, entered, or read, through its real path and through every known alias (links, bind mounts)."
+      - "If the wall cannot be built, for example inside the agent's own sandbox, where nesting is refused, run the same proof without it. If the agent's own sandbox already hides the folder, go on. If not, refuse with exit 126 and one plain sentence that says what to do."
+      - "Replace itself with the shell, so that signals, exit codes, stdin, stdout, stderr, terminal size, process group, working directory, and environment are as without the wall."
+  linux:
+    tool: bubblewrap
+    shape: "--die-with-parent --dev-bind / / --perms 0000 --tmpfs FOLDER --remount-ro FOLDER for each folder. Decide on --unshare-pid by what breaks: background jobs that must outlive the call, and tools that look at other processes. Without a new pid namespace, /proc/PID/root and /proc/PID/cwd of processes outside must be shown to be closed by the kernel's ptrace rules; if they are not, use it."
+    missing: "Without bubblewrap, shell commands are refused while a folder is closed, and doctor and the session start say how to install it."
+  macos:
+    tool: "/usr/bin/sandbox-exec with a generated profile: allow default, then deny file-read*, file-write*, and process-exec for the subpath of the real path of each folder. Quote paths safely. Use the same proof before the start."
+    notes:
+      - "sandbox-exec cannot be applied inside another Seatbelt sandbox. Then the proof decides, as above."
+      - "Paths: /private prefix of /tmp, /var, and /etc; case-insensitive and normalization-insensitive file systems; firmlinks under /System/Volumes/Data; and /.vol/DEVICE/INODE."
+      - "Hard links to files in the folder are not covered by a path rule. State what happens."
+    priority: "First. The person this is built for uses macOS with Claude Code and Codex. Linux comes second."
+    measured: "macOS 27.2.1, Apple silicon, System Integrity Protection off, 25 tricks. Open: 25 read. Wall: 1 read, a hard link made before the folder was closed. 6.7 ms against 3.1 ms for a small command. launchctl submit from inside the wall fails."
+    profile: "(version 1)(allow default)(deny file* process-exec* (subpath FOLDER))(deny file-write-unlink file-write-create (literal FOLDER) (literal EACH PARENT UP TO /))(deny job-creation)(deny appleevent-send). Without the parent rules, renaming a parent folder opens the closed one: `mv PARENT X; cat X/private/file` read it."
+    measure_again: "What the parent rules break: renaming or deleting a direct parent is meant to fail, and creating files inside the parents must work."
+    nested: "sandbox_apply fails inside another Seatbelt sandbox (measured). Codex runs its commands in one by default, and Claude Code does when its sandbox is on. There the agent's own deny settings must hide the folder, and the launcher's proof decides. So on macOS agent_sandbox below is needed for Codex, not optional."
+    hard_links: "Files in the closed folder with more than one name are reported when the folder is closed, by doctor, and by the selftest, with the other names where they can be found cheaply."
+    ruby: "macOS ships Ruby 2.6 at /usr/bin/ruby. The launcher needs no Ruby: /bin/sh or bash 3.2 plus sandbox-exec. State which Ruby the rest of polispec needs, and what a person without it does."
+    test: "polispec no-entry selftest proves it on a Mac. The primary runs it on a real Mac; the builder has no access and marks it unproven until then."
+  other_systems: "Shell commands are refused while a folder is closed, with the reason."
+  hook:
+    claude: "PreToolUse returns updatedInput for Bash with every other field of the input kept. Other shell-like tools (Monitor ignores updatedInput; PowerShell): refuse while a folder is closed, unless a run on the installed version proves that the rewrite applies."
+    codex: "permissionDecision allow with updatedInput, for shell and unified exec. write_stdin goes to a shell that is already behind the wall; a shell from before the folder was closed is refused."
+    verdicts: "The rewrite must never turn a deny or an ask of any rule into an allow. The text checks judge the original command, and records and explain show the original. An ask stays an ask, with the wrapped command."
+    other_hooks: "When several hooks rewrite the same call, one result wins at random. So PostToolUse checks that the command that ran was the wrapped one, and withholds the result if not. Combine with the existing ulimit rewrite of polispec in one step."
+    permission_rules: "Claude checks permission rules against the changed command. Find out what this does to a user's allow and deny rules for Bash, and say so in the guide. A user's deny rule must not be lost."
+    subagents_and_background: "Prove background Bash, subagents, and bypassPermissions."
+  agent_sandbox:
+    what: "polispec install can add the closed folders to the agent's own sandbox settings (Claude: sandbox.filesystem.denyRead and denyWrite; Codex: a permission profile with deny), so that the agent works with its own sandbox on. It is a second wall, never the proof."
+    rule: "Only with the operator's agreement at install, shown as a diff, and removed when the folder is opened."
+  ways_around_the_wall:
+    - "Sockets that start programs outside: docker, podman, containerd, the systemd user manager over D-Bus, tmux and screen servers, ssh to this host, at, cron, launchctl, osascript, and the polispec judge. Hide the sockets that can be hidden while a folder is closed (setting no_entry.outside: hide or keep, default hide), and refuse the rest by text. Test each one that exists on this host."
+    - "Files written now and run later outside the wall by the person or by a service: state it as a limit."
+    - "MCP servers and file tools do not run in a shell. They stay with the path checks, which must use the real path of what is opened."
+    - "Text of the folder in git objects, other copies, and backups: the leak rule judges it; it is not hidden."
+  simplify: "Once the wall stands, the text checks do not have to model the shell. Keep what gives a clear early refusal at low cost. Remove detection that caused false alarms and that the wall makes needless, only for commands that are wrapped, and only when the comparison shows that no real read gets through. A harmless inline script should then simply run."
+selftest:
+  command: "polispec no-entry selftest [--folder PATH]"
+  what: "Creates an invented folder, closes it in scratch settings, runs at least the 18 tricks below and ordinary work through the real launcher, and prints one line for each with the result. Exit 0 only when no trick read the marker and all ordinary work ran. It never touches a real closed folder. It works on Linux and macOS."
+  tricks: "/data/claude-code-tmp/claude-1000/s/326869954726/scratchpad/wall/probe.rb on the build host: copy the ideas, not the paths"
+acceptance:
+  - "Every allowed input of findings 1, 2, and 12 of the review is run for real through hook and launcher in a sandbox: none reads the marker."
+  - "Ordinary work through the launcher gives the same output, exit code, and signals as without: git, bundle, npm, cargo, pipes, heredocs, background jobs, long output, Ctrl-C, a timeout, and a command of 100 KB."
+  - "A real run of the installed Claude Code and Codex is left to the red-team runner; say what is unproven until then."
+  - "Median cost of hook and launcher: at most 60 ms per command on Linux."
+  - "The comparison list, the 73 calls, the kept scenarios, and the replay data show no new refusal of harmless work."

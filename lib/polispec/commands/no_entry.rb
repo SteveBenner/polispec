@@ -11,7 +11,7 @@ require_relative "../operator/tty"
 module Polispec
   module Commands
     class NoEntryCommand
-      USAGE = "usage: polispec no-entry index [ID] | status [ID] [--json] | open PATH | clear SESSION"
+      USAGE = "usage: polispec no-entry index [ID] | status [ID] [--json] | open PATH | clear SESSION | selftest [--folder PATH]"
 
       def run(args)
         verb, *rest = args
@@ -20,11 +20,17 @@ module Polispec
         when "status" then status(rest)
         when "clear" then clear(rest)
         when "open" then open_folder(rest)
+        when "selftest" then selftest(rest)
         else usage
         end
       end
 
       private
+
+      def selftest(args)
+        require_relative "../wall/selftest"
+        Polispec::Wall::Selftest.run(args)
+      end
 
       def usage
         warn USAGE

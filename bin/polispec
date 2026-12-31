@@ -1,6 +1,11 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: MIT
 
+if ARGV[0, 2] == %w[no-entry selftest]
+  require_relative "../lib/polispec/wall/selftest"
+  exit Polispec::Wall::Selftest.run(ARGV.drop(2))
+end
+
 require_relative "../lib/polispec"
 
 exit Polispec::CLI.run(ARGV)

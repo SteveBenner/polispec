@@ -1,0 +1,161 @@
+#!/bin/bash -p
+# SPDX-License-Identifier: MIT
+
+sandbox=/usr/bin/sandbox-exec
+header=polispec-wall/1
+digest_form='[0-9a-f]{64}'
+newline=$'\n'
+
+refuse() {
+  printf 'polispec: this command was not run: %s.\n' "$1" >&2
+  exit 126
+}
+
+open_way() {
+  local record path
+  for record in "$@"; do
+    path="${record#?:}"
+    case "$record" in
+      d:*)
+        if /bin/ls -A "$path" >/dev/null 2>&1 || (cd "$path") >/dev/null 2>&1; then
+          printf '%s' "$path"
+          return 0
+        fi
+        ;;
+      f:*)
+        if (exec <"$path") 2>/dev/null; then
+          printf '%s' "$path"
+          return 0
+        fi
+        ;;
+    esac
+  done
+  return 1
+}
+
+start() {
+  local shell="$1" level="$2" command="$3"
+  export SHLVL="$level"
+  case "$command" in
+    -*) exec "$shell" -c -- "$command" ;;
+    *) exec "$shell" -c "$command" ;;
+  esac
+  refuse "the shell $shell could not be started"
+}
+
+if [ "${1:-}" = --inside ]; then
+  shell="$2" level="$3" command="$4"
+  shift 4
+  if found="$(open_way "$@")"; then refuse "the wall did not hide $found; tell the owner of the folder"; fi
+  start "$shell" "$level" "$command"
+fi
+
+list="" digest="" shell=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --folders) list="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
+    --digest) digest="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
+    --shell) shell="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
+    --) shift; break ;;
+    *) refuse "the call of the wall has an unknown argument" ;;
+  esac
+done
+[ "$#" -eq 1 ] || refuse "the call of the wall needs exactly one command"
+command="$1"
+level="$SHLVL"
+case "$shell" in /*) ;; *) refuse "no shell was named" ;; esac
+[ -x "$shell" ] || refuse "the shell $shell cannot be run"
+{ [ -n "$list" ] && [ -f "$list" ] && [ -r "$list" ]; } || refuse "the list of closed folders is missing"
+content="$(/bin/cat "$list")" || refuse "the list of closed folders cannot be read"
+
+measured=""
+if [ -x /usr/bin/openssl ]; then
+  measured="$(printf '%s\n' "$content" | /usr/bin/openssl dgst -sha256 2>/dev/null)"
+elif [ -x /usr/bin/shasum ]; then
+  measured="$(printf '%s\n' "$content" | /usr/bin/shasum -a 256 2>/dev/null)"
+fi
+[[ $measured =~ $digest_form ]] || refuse "the list of closed folders cannot be checked"
+[ "${BASH_REMATCH[0]}" = "$digest" ] || refuse "the list of closed folders was changed; send the command again"
+
+folders=()
+records=()
+first=1
+while IFS= read -r line; do
+  if [ "$first" = 1 ]; then
+    [ "$line" = "$header" ] || refuse "the list of closed folders is malformed"
+    first=0
+    continue
+  fi
+  kind="${line%% *}"
+  path="${line#* }"
+  case "$path" in
+    / | "") refuse "the list of closed folders is malformed" ;;
+    *[[:cntrl:]]*) refuse "a closed folder has a control character in its name" ;;
+    /*) ;;
+    *) refuse "the list of closed folders is malformed" ;;
+  esac
+  case "$kind" in
+    folder) folders[${#folders[@]}]="$path"; records[${#records[@]}]="d:$path" ;;
+    alias) records[${#records[@]}]="d:$path" ;;
+    file) records[${#records[@]}]="f:$path" ;;
+    *) refuse "the list of closed folders is malformed" ;;
+  esac
+done <<<"$content"
+[ "${#folders[@]}" -gt 0 ] || refuse "the list of closed folders is empty"
+[ -x "$sandbox" ] || refuse "a folder is closed and this system has no wall yet, so shell commands are refused"
+
+walled=()
+for path in "${folders[@]}"; do
+  walled[${#walled[@]}]="$path"
+  real="$(cd "$path" 2>/dev/null && pwd -P)"
+  if [ -n "$real" ] && [ "$real" != "$path" ]; then
+    walled[${#walled[@]}]="$real"
+    records[${#records[@]}]="d:$real"
+  fi
+  real="${real:-$path}"
+  case "$real" in
+    /private/tmp/* | /private/var/* | /private/etc/*) records[${#records[@]}]="d:${real#/private}" ;;
+    /tmp/* | /var/* | /etc/*) records[${#records[@]}]="d:/private$real" ;;
+  esac
+  case "$real" in
+    /System/Volumes/Data/*) records[${#records[@]}]="d:${real#/System/Volumes/Data}" ;;
+    *) records[${#records[@]}]="d:/System/Volumes/Data$real" ;;
+  esac
+  inode="$(/usr/bin/stat -f '%d/%i' "$real" 2>/dev/null)"
+  case "$inode" in
+    [0-9]*/[0-9]*) records[${#records[@]}]="d:/.vol/$inode" ;;
+  esac
+done
+
+quoted() {
+  local text="$1"
+  text=${text//\\/\\\\}
+  text=${text//\"/\\\"}
+  printf '"%s"' "$text"
+}
+
+profile="(version 1)(allow default)"
+literals=""
+for path in "${walled[@]}"; do
+  name="$(quoted "$path")"
+  profile="$profile(deny file* process-exec* (subpath $name))"
+  literals="$literals (literal $name)"
+  above="$path"
+  while above="${above%/*}" && [ -n "$above" ]; do
+    literals="$literals (literal $(quoted "$above"))"
+  done
+done
+profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)"
+
+case "$0" in
+  /*) self="$0" ;;
+  *) self="$PWD/$0" ;;
+esac
+if trouble="$("$sandbox" -p "$profile" /usr/bin/true 2>&1)"; then
+  exec "$sandbox" -p "$profile" /bin/bash -p "$self" --inside "$shell" "$level" "$command" "${records[@]}"
+  refuse "the wall could not be started"
+fi
+if open_way "${records[@]}" >/dev/null; then
+  refuse "the wall cannot be built here (${trouble%%"$newline"*}), most likely because these commands already run in a sandbox; deny the closed folder in that sandbox's own settings or turn that sandbox off"
+fi
+start "$shell" "$level" "$command"
