@@ -54,14 +54,22 @@ module Polispec
       def hold_places
         require "fileutils"
         [File.join(config_home, "polispec"), File.join(config_home, "rplugin"), File.join(claude_home, "plugins"), File.join(codex_home, "plugins")].each do |dir|
-          FileUtils.mkdir_p(dir, mode: 0o700) unless File.exist?(dir) || File.symlink?(dir)
+          unless_read_only { FileUtils.mkdir_p(dir, mode: 0o700) } unless File.exist?(dir) || File.symlink?(dir)
         end
         placeholders.each do |file, text|
           next if File.exist?(file) || File.symlink?(file)
 
-          FileUtils.mkdir_p(File.dirname(file), mode: 0o700) unless File.directory?(File.dirname(file))
-          File.open(file, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |io| io.write(text) }
+          unless_read_only do
+            FileUtils.mkdir_p(File.dirname(file), mode: 0o700) unless File.directory?(File.dirname(file))
+            File.open(file, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |io| io.write(text) }
+          end
         end
+      end
+
+      def unless_read_only
+        yield
+      rescue Errno::EROFS
+        false
       end
 
       def links(path)
@@ -186,7 +194,7 @@ module Polispec
         holder = File.join(project, ".claude")
         return [] if project == "/" || holder == claude_home
 
-        Dir.mkdir(holder) if prepare && File.directory?(project) && File.writable?(project) && !File.exist?(holder) && !File.symlink?(holder)
+        unless_read_only { Dir.mkdir(holder) } if prepare && File.directory?(project) && File.writable?(project) && !File.exist?(holder) && !File.symlink?(holder)
         File.directory?(holder) ? [holder] : []
       end
     end

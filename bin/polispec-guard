@@ -180,7 +180,6 @@ if [ "$shielded" = 1 ]; then
   PATH="$safe_path$loose_path"
   PATH="${PATH%:}"
   export PATH GEM_PATH=/nonexistent
-  . "$self_dir/../lib/polispec/wall/git_held.sh" || exit 1
 fi
 input_limit=8388609
 if [ "$mode" = posttool ] && [ "$shielded" = 1 ]; then
@@ -302,6 +301,7 @@ guard_child() {
 in_child=1
 trap - EXIT HUP INT TERM QUIT PIPE
 if [ -z "$bin" ]; then deny_unavailable no_binary; fi
+if [ "$shielded" = 1 ]; then . "$self_dir/../lib/polispec/wall/git_held.sh" 2>/dev/null || deny_unavailable no_git_hold; fi
 code_phase=""
 code_env_re=$'(^|\n)(POLISPEC_CODE_[^\n]*|RPLUGIN_POLISPEC_POLISPEC_CODE_[^\n]*|POLISPEC_SPECS_[^\n]*|POLISPEC_HOME)(\n|$)'
 code_cwd_re='"cwd"[[:space:]]*:[[:space:]]*"[^"]+"'
