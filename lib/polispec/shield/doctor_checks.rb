@@ -36,7 +36,7 @@ module Polispec
         walled = !Wall.closed(folders).empty?
         findings << finding(nil, "shield_wall_missing", Wall::INSTALL_HINT) if walled && !Wall.available?
         findings << finding(nil, "shield_wall_daemons", Wall::DAEMON_LIMIT).merge("severity" => "warn") if walled && Wall.available? && !File.executable?(Wall::TOOLS.first)
-        check_shield_codex(folders, findings) if walled && Wall.native_codex?("codex")
+        check_shield_codex(folders, findings) if walled
       rescue StandardError => error
         findings << finding(nil, "shield_unreadable", "#{error.class}: #{error.message}")
       end

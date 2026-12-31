@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "rbconfig"
 require "fileutils"
 require_relative "../wall"
 require_relative "../ledger"
@@ -14,7 +15,11 @@ module Polispec
     module CodexProfile
       READ_LIMIT = 1024 * 1024
       OWN = "polispec"
-      STANCE = "With Codex on a Mac, an agent can enter the folder, but it cannot list or read it."
+      STANCE = if RbConfig::CONFIG["host_os"].include?("darwin")
+                 "With Codex on a Mac, an agent can enter the folder, but it cannot list or read it."
+               else
+                 "With Codex on Linux, an agent cannot enter, list, or read the folder."
+               end
       PHRASE = "deny"
 
       Plan = Struct.new(:text, :changes, :paths, :manual, keyword_init: true)

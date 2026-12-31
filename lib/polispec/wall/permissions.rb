@@ -14,7 +14,6 @@ module Polispec
       LEADING = /\A(?:(?:[A-Za-z_]\w*=\S*|env|nohup|nice|time|command|sudo|timeout\s+\S+)\s+)+/.freeze
       ALL = ["Bash", "Bash(*)", "Bash(:*)"].freeze
       PARENTS = 40
-      CODEX_HELD = /\bdecision\s*=\s*["'](?:forbidden|prompt)["']/.freeze
       SETTINGS_LIMIT = 1_048_576
 
       module_function
@@ -29,26 +28,6 @@ module Polispec
           return [level, rule] if rule
         end
         nil
-      end
-
-      def codex_rules?(cwd, home: ENV["CODEX_HOME"])
-        user = home.to_s.empty? ? File.join(Dir.home, ".codex") : home
-        folders = [File.join(user, "rules"), "/etc/codex/rules"]
-        dir = File.expand_path(cwd.to_s.empty? ? "." : cwd.to_s)
-        PARENTS.times do
-          folders << File.join(dir, ".codex", "rules")
-          break if dir == "/"
-
-          dir = File.dirname(dir)
-        end
-        folders.uniq.any? do |folder|
-          next false unless File.directory?(folder)
-
-          Dir.children(folder).any? { |name| name.end_with?(".rules") && File.read(File.join(folder, name), SETTINGS_LIMIT, encoding: "UTF-8").to_s.scrub.match?(CODEX_HELD) }
-        end
-      rescue SystemCallError, ArgumentError => error
-        warn "polispec: a Codex rules folder cannot be read (#{error.class})"
-        true
       end
 
       def files(cwd, config)

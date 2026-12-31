@@ -118,11 +118,8 @@ module Polispec
         ledger = Ledger.load
         Polispec::Shield.mark(*Polispec::Shield.load(ledger))
         puts "opened #{real}"
-        require_relative "../wall"
-        if Polispec::Wall.native_codex?("codex")
-          require_relative "../wall/codex_profile"
-          Polispec::Wall::CodexProfile.offer
-        end
+        require_relative "../wall/codex_profile"
+        Polispec::Wall::CodexProfile.offer if File.directory?(File.dirname(Polispec::Wall::CodexProfile.config_path))
         0
       end
 

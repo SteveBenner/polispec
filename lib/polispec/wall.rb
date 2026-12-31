@@ -5,7 +5,6 @@
 require "digest"
 require "fileutils"
 require "json"
-require "rbconfig"
 require "securerandom"
 require "shellwords"
 require_relative "state"
@@ -32,10 +31,6 @@ module Polispec
     Refused = Class.new(Polispec::Error)
 
     module_function
-
-    def native_codex?(harness)
-      harness == "codex" && RbConfig::CONFIG["host_os"].include?("darwin")
-    end
 
     def available?
       TOOLS.any? { |tool| File.executable?(tool) }

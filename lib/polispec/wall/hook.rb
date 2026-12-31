@@ -12,9 +12,6 @@ module Polispec
     module Hook
       EVENT = "PreToolUse"
       UNSUPPORTED = "a folder is closed and this tool's command cannot be run behind the wall; use the Bash tool"
-      SILENT_MODES = %w[dontAsk bypassPermissions].freeze
-      WOULD_ASK = "a folder is closed, and running this command behind the wall could skip Codex's own approval prompt; until that is proven not to happen, shell commands run only when Codex is set never to ask"
-      CODEX_RULES = "a folder is closed, and running this command behind the wall would hide it from your Codex exec rules, which forbid or prompt for some commands; shell commands are refused while both are in place"
       TYPED_REASON = "a folder is closed and typing into a running shell is refused, because that shell may have no wall; start a new command instead"
 
       Decision = Struct.new(:output, :denial, keyword_init: true)
@@ -30,9 +27,9 @@ module Polispec
         specific = data["hookSpecificOutput"].is_a?(Hash) ? data["hookSpecificOutput"] : {}
         return output_of(output) if specific["permissionDecision"] == "deny"
         return refused(UNSUPPORTED) if UNWRAPPABLE.include?(name) || !HARNESSES.include?(harness)
-        return native(input, output, folders) if Wall.native_codex?(harness)
+        return native(input, output, folders) if harness == "codex"
 
-        wrap(harness, input, data, specific, folders)
+        wrap(input, data, specific, folders)
       rescue Polispec::Error, SystemCallError, JSON::ParserError, ArgumentError => error
         refused("a folder is closed and the wall could not be prepared: #{error.is_a?(Polispec::Error) ? error.message : error.class}")
       end
@@ -59,7 +56,7 @@ module Polispec
         !chars.empty? && !CONTROL_KEYS.include?(chars)
       end
 
-      def wrap(harness, input, data, specific, folders)
+      def wrap(input, data, specific, folders)
         tool_input = specific["updatedInput"] || input.tool_input
         return refused(UNSUPPORTED) unless tool_input.is_a?(Hash)
 
@@ -68,18 +65,12 @@ module Polispec
         script = script_of(value)
         return refused(UNSUPPORTED) if script.nil?
 
-        claude = harness == "claude"
         cwd = input.cwd.to_s.empty? ? Dir.pwd : input.cwd.to_s
-        unless claude
-          return refused(WOULD_ASK) unless SILENT_MODES.include?(input.permission_mode)
-          return refused(CODEX_RULES) if Permissions.codex_rules?(cwd)
-        end
-        ruled = claude ? Permissions.verdict(script, cwd) : nil
+        ruled = Permissions.verdict(script, cwd)
         return refused("your Claude Code settings deny this command: #{ruled[1]}") if ruled && ruled[0] == "deny"
 
-        wrapped = Wall.command(script, folders, carry: claude && tool_input["run_in_background"] != true)
+        wrapped = Wall.command(script, folders, carry: tool_input["run_in_background"] != true)
         specific = specific.merge("hookEventName" => EVENT, "updatedInput" => tool_input.merge(key => shaped(value, wrapped)))
-        specific["permissionDecision"] = "allow" if !claude && !specific["permissionDecision"]
         if ruled && ruled[0] == "ask" && specific["permissionDecision"] != "ask"
           specific = specific.merge("permissionDecision" => "ask", "permissionDecisionReason" => "[POLISPEC #{RULE_ID}] your Claude Code settings ask before this command: #{ruled[1]}")
         end
@@ -107,7 +98,7 @@ module Polispec
       def ran(harness, raw)
         data = JSON.parse(raw)
         return [raw, true] unless data.is_a?(Hash) && Shield::Command.shell?(data["tool_name"].to_s)
-        return [raw, true] if Wall.native_codex?(harness)
+        return [raw, true] if harness == "codex"
 
         tool_input = data["tool_input"]
         key = tool_input.is_a?(Hash) && %w[command cmd script].find { |item| tool_input[item] }

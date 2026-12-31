@@ -47,7 +47,7 @@ module Polispec
         build
         describe
         pretool
-        codex if RbConfig::CONFIG["host_os"].include?("darwin")
+        codex
         posttool
         unindexed
         broken
@@ -210,7 +210,7 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
       end
 
       def codex
-        puts "-- Codex shell commands, which run in Codex's own sandbox on a Mac"
+        puts "-- Codex shell commands, which run in Codex's own sandbox"
         result = codex_call("denied", [@closed])
         row(result.code == 0 && result.out.strip.empty?, "a Codex command is left to Codex when its profile denies the folder", result)
         result = codex_call("open", [])

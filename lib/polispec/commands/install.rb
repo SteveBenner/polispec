@@ -7,7 +7,6 @@ require_relative "../changes"
 require_relative "../directive_install"
 require_relative "../exfil"
 require_relative "../exfil/classifier"
-require_relative "../wall"
 
 module Polispec
   class InstallCommand
@@ -51,8 +50,6 @@ module Polispec
     private
 
     def codex_deny(options)
-      return unless Wall.native_codex?("codex")
-
       require_relative "../wall/codex_profile"
       out = options[:json] ? $stderr : $stdout
       if self.class::VERB == "uninstall"
