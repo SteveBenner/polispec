@@ -21,8 +21,10 @@ module Polispec
                  "With Codex on Linux, an agent cannot enter, list, or read the folder."
                end
       PHRASE = "deny"
+      ROOTS = ":workspace_roots"
+      SETTINGS_LINE = "\".claude\" = \"read\""
 
-      Plan = Struct.new(:text, :changes, :paths, :manual, keyword_init: true)
+      Plan = Struct.new(:text, :changes, :paths, :manual, :settings, keyword_init: true)
 
       module_function
 
@@ -41,6 +43,13 @@ module Polispec
         []
       end
 
+      def recorded_settings?
+        data = JSON.parse(File.open(record_path, "rb") { |file| file.read(READ_LIMIT).to_s })
+        data.is_a?(Hash) && data["project_settings"] == true
+      rescue Errno::ENOENT, JSON::ParserError
+        false
+      end
+
       def closed_paths
         folders, = Shield.load(Ledger.load)
         Wall.closed(folders).flat_map(&:roots).uniq
@@ -49,7 +58,8 @@ module Polispec
       def offer(dry_run: false, out: $stdout, wanted: closed_paths)
         path = config_path
         text = read(path)
-        plan = plan_for(text, wanted, recorded)
+        plan = plan_for(text, wanted, recorded, settings_held: recorded_settings?)
+        out.puts "Codex: add #{SETTINGS_LINE} to the #{quoted(ROOTS)} table of the active profile in #{path}, so that a Codex command cannot change a project's Claude Code settings." unless plan.settings || plan.manual || wanted.empty?
         if plan.manual
           out.puts "Codex: #{path} cannot be changed safely (#{plan.manual}). Add these lines to the filesystem table of its active permission profile: #{wanted.map { |dir| entry(dir) }.join('; ')}"
           return false
@@ -87,7 +97,7 @@ module Polispec
         File.write(temp, plan.text, perm: File.exist?(path) ? File.stat(path).mode & 0o777 : 0o600)
         File.rename(temp, path)
         FileUtils.mkdir_p(State.home, mode: 0o700)
-        File.write(record_path, "#{JSON.generate('paths' => plan.paths)}\n", perm: 0o600)
+        File.write(record_path, "#{JSON.generate('paths' => plan.paths, 'project_settings' => plan.settings)}\n", perm: 0o600)
       end
 
       def quoted(text)
@@ -120,17 +130,20 @@ module Polispec
         index ? [index, lines[index][/=\s*["']([^"']*)["']/, 1]] : nil
       end
 
-      def plan_for(text, wanted, held)
+      def plan_for(text, wanted, held, settings_held: false)
         lines = text.lines.map(&:chomp)
         changes = []
         drop_stale(lines, held - wanted, changes)
-        return Plan.new(text: joined(lines), changes: changes, paths: [], manual: nil) if wanted.empty?
+        if wanted.empty?
+          drop_settings(lines, changes) if settings_held
+          return Plan.new(text: joined(lines), changes: changes, paths: [], manual: nil, settings: false)
+        end
 
         name = select_profile(lines, changes)
         start = lines.index { |line| header?(line, "permissions", name, "filesystem") }
         unless start
           manual = missing_table(lines, name, text)
-          return Plan.new(text: text, changes: [], paths: held, manual: manual) if manual
+          return Plan.new(text: text, changes: [], paths: held, manual: manual, settings: settings_held) if manual
 
           lines << "" unless lines.empty? || lines.last.strip.empty?
           lines << "[permissions.#{name.match?(/\A[\w-]+\z/) ? name : quoted(name)}.filesystem]"
@@ -138,7 +151,42 @@ module Polispec
           start = lines.length - 1
         end
         added = fill(lines, start, wanted, changes)
-        Plan.new(text: joined(lines), changes: changes, paths: (held & wanted) | added, manual: nil)
+        wrote = keep_settings(lines, name, start, changes)
+        Plan.new(text: joined(lines), changes: changes, paths: (held & wanted) | added, manual: nil, settings: settings_held || wrote)
+      end
+
+      def roots_table(lines, name)
+        lines.index { |line| header?(line, "permissions", name, "filesystem", ROOTS) }
+      end
+
+      def keep_settings(lines, name, filesystem, changes)
+        start = roots_table(lines, name)
+        if start
+          return false if lines[(start + 1)...body_end(lines, start)].any? { |line| key_of(line)&.first == ".claude" }
+
+          lines.insert(start + 1, SETTINGS_LINE)
+          changes << "+ #{SETTINGS_LINE}"
+          return true
+        end
+        return false if lines[(filesystem + 1)...body_end(lines, filesystem)].any? { |line| line.include?(ROOTS) }
+
+        lines << "" unless lines.empty? || lines.last.strip.empty?
+        lines << "[permissions.#{name.match?(/\A[\w-]+\z/) ? name : quoted(name)}.filesystem.#{quoted(ROOTS)}]"
+        lines << SETTINGS_LINE
+        changes.push("+ #{lines[-2]}", "+ #{lines[-1]}")
+        true
+      end
+
+      def drop_settings(lines, changes)
+        start = lines.index { |line| line.include?(ROOTS) && line.lstrip.start_with?("[permissions.") }
+        return unless start
+
+        at = ((start + 1)...body_end(lines, start)).find { |index| lines[index].strip == SETTINGS_LINE }
+        return unless at
+
+        lines.delete_at(at)
+        changes << "- #{SETTINGS_LINE}"
+        lines.delete_at(start) if lines[(start + 1)...body_end(lines, start)].all? { |line| line.strip.empty? }
       end
 
       def joined(lines)

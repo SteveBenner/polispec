@@ -40,6 +40,8 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 ### Fixed
 
+- While a folder is closed, the `git` calls of the hooks start no program that a repository's settings name, and no working tree is read, so no filter runs.
+- While a folder is closed, a settings file or folder that is a symbolic link is held on macOS and refused on Linux with its name, missing Claude Code, Codex, and polispec settings files are created empty on Linux, and the sockets of container engines and tmux are refused on macOS. The offered Codex permission profile makes the project's `.claude` folder read-only, and doctor reports a project setting that turns the hooks off.
 - While a folder is closed, a shell command can no longer change polispec's state, ledger, shelf, settings, hook configuration, or programs, read the judge's token or the index key, or signal a program outside itself, and the hooks do not trust a warm judge. Before, a command that built those paths while it ran could make the guard allow everything.
 - A git push no longer counts as inspected when a commit message holds the old delimiter line, when `--branches` sends a branch that is not checked out, or when a tracking ref or remote address was changed after the session read sensitive data.
 - Codex code-mode source and text typed with `write_stdin` are judged as command text, so a path into a closed folder in them is refused.

@@ -38,6 +38,7 @@ module Polispec
         findings << finding(nil, "shield_wall_missing", Wall::INSTALL_HINT) if walled && !Wall.available?
         findings << finding(nil, "shield_wall_daemons", Wall::DAEMON_LIMIT).merge("severity" => "warn") if walled && Wall.available? && !File.executable?(Wall::TOOLS.first)
         check_shield_codex(folders, findings) if walled
+        check_shield_places(ledger, findings) if walled
       rescue StandardError => error
         findings << finding(nil, "shield_unreadable", "#{error.class}: #{error.message}")
       end
@@ -50,8 +51,39 @@ module Polispec
         findings << finding(nil, "shield_codex_entry", Wall::CodexProfile::STANCE).merge("severity" => "warn")
         plan = Wall::CodexProfile.plan_for(Wall::CodexProfile.read(path), Wall.closed(folders).flat_map(&:roots).uniq, Wall::CodexProfile.recorded)
         return if plan.changes.empty? && !plan.manual
+        if !plan.manual && plan.changes.none? { |change| change.include?("\"deny\"") }
+          findings << finding(nil, "shield_codex_settings", "the Codex permission profile in #{path} leaves the project's .claude settings writable; run polispec install --harness codex at your own terminal").merge("severity" => "warn")
+          return
+        end
 
         findings << finding(nil, "shield_codex_profile", "the Codex permission profile in #{path} does not deny every closed folder, so Codex shell commands are refused; run polispec install --harness codex at your own terminal").merge("severity" => "warn")
+      end
+
+      def check_shield_places(ledger, findings)
+        require_relative "../wall/guarded"
+        projects = ledger.projects.filter_map { |project| project.repo && File.expand_path(project.repo) }
+        projects << Wall::Guarded.project_of(Dir.pwd)
+        projects.uniq.each do |project|
+          Wall::Guarded::PROJECT_FILES.each { |name| check_shield_off(File.join(project, ".claude", name), findings) }
+        end
+        return if Wall::Guarded.mac? || !Wall.available?
+
+        found = Wall::Guarded.unheld(Wall::Guarded.paths(Dir.pwd, prepare: false))
+        found.each { |link, target| findings << finding(nil, "shield_link_unheld", "#{link} -> #{target} is a symbolic link that the Linux wall cannot hold, so shell commands are refused; remove the link and move what it points to into its place") }
+      end
+
+      def check_shield_off(path, findings)
+        return unless File.file?(path)
+
+        bytes, = bounded_settings(path)
+        data = bytes && JSON.parse(bytes)
+        return unless data.is_a?(Hash)
+
+        plugins = data["enabledPlugins"]
+        off = data["disableAllHooks"] == true || (plugins.is_a?(Hash) && plugins.any? { |name, on| name.start_with?("polispec@") && on == false })
+        findings << finding(nil, "shield_hooks_off", "#{path} turns polispec's hooks off in that project, so closed folders are not protected there").merge("severity" => "error") if off
+      rescue JSON::ParserError, SystemCallError => error
+        findings << finding(nil, "shield_settings_unreadable", "#{path} cannot be read (#{error.class})").merge("severity" => "warn")
       end
 
       def check_shield_folder(folder, findings)

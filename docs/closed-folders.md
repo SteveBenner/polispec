@@ -104,16 +104,23 @@ It cannot read the judge's token or the index keys, and it cannot signal a progr
 
 While a folder is closed the hooks do not ask the warm judge, because nothing proves who answers on its port. Each judged call starts polispec, about 0.1 s more on the measured computer.
 
-Codex: a command is refused when the permission profile of the turn can write any of these files outside the project.
+A settings file or folder that is a symbolic link, as dotfile setups often make, is held on a Mac together with what it points to. The Linux wall cannot hold a link, so while such a link stands among these places every shell command is refused, and the refusal and `polispec doctor` name it. Remove the link and move what it points to into its place. This includes the links that an rplugin install makes: `~/.local/bin/polispec`, `~/.rplugins`, and `~/.rplugins/polispec`. A link inside one of the folders above is held and needs no change.
+
+On Linux, a settings file of Claude Code, Codex, or polispec that does not exist is created empty before the first command behind the wall, with the folder it belongs in, so that a command cannot create its own.
+
+While a folder is closed, the hooks run `git` so that no program named by a repository starts: no hook, file system monitor, ssh command, transport, signature checker, or external diff. polispec also reads no working tree then, because a repository's filters would run: a file of a production checkout is not treated as released code, so reading it is judged as any production read, and the code review at the end of a turn does not see files that only a shell command changed.
+
+On a Mac the wall also refuses the sockets of Docker, OrbStack, Colima, Rancher Desktop, Podman, and tmux, because those programs read files for whoever asks. `docker`, `podman`, and `tmux` therefore do not work in an agent's shell while a folder is closed.
+
+Codex: a command is refused when the permission profile of the turn can write any of these files outside the project. The profile that `polispec install --harness codex` offers makes the project's `.claude` folder read-only. A command is not refused when a profile leaves it writable: if you use both agents in one project, keep that line, or a Codex command can change the settings that Claude Code reads there. `polispec doctor` reports a project setting that turns the hooks off.
 
 Limits:
 
-- Linux cannot keep a file from being made where none is, except in the project's `.claude` folder. Create empty shell start files and settings files you care about before you close a folder.
-- On Linux a settings file that is a symbolic link can have the link replaced; its target stays protected.
+- Linux cannot keep a shell start file from being made where none is. polispec reads none, but your shell does, outside the wall; zsh reads `~/.zshenv` for every command. Create empty ones before you close a folder.
+- A project's `.codex/config.toml` that does not exist can be created by a command.
 - A command can write the small record that carries its working folder to the next command. That folder is entered only if it can be entered behind the wall.
-- A program that already runs can be asked to write for the command: a container engine, the systemd user manager, or a terminal server.
-- The project's own Git settings can name programs that polispec's `git` calls may run.
-- Codex: the project's `.claude` settings are not checked.
+- A program that already runs can be asked to read or write for the command. On Linux that is any daemon or terminal server, such as Docker, the systemd user manager, or tmux. On a Mac the sockets named above are refused; a daemon reached another way, for example over the network or through a socket elsewhere, is not.
+- A repository's settings can still name programs that run when you, or an agent's harness, run `git` in it outside the wall.
 
 ### Files attached to a prompt
 

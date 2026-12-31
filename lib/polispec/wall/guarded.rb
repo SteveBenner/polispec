@@ -24,16 +24,16 @@ module Polispec
         forms([State.home, *settings_places, *code_places, *harness_files, *shell_files])
       end
 
-      def paths(cwd)
+      def paths(cwd, prepare: true)
         state = State.home
         records = File.join(state, "wall", "cwd")
-        Shield.ensure_dir(records)
-        hold_places unless mac?
+        Shield.ensure_dir(records) if prepare
+        hold_places if prepare && !mac?
         project = project_of(cwd)
         keep = [state, *settings_places, *code_places, *harness_files, *shell_files, *path_dirs, *gem_places]
         keep.concat(PROJECT_FILES.map { |name| File.join(project, ".claude", name) })
         keep << File.join(project, ".codex", "config.toml")
-        Paths.new(keep: forms(keep), shut: forms(shut_project(project)), open: forms([records]), secret: forms(secrets(state)), socket: mac? ? forms(sockets) : [])
+        Paths.new(keep: forms(keep), shut: forms(shut_project(project, prepare)), open: forms([records]), secret: forms(secrets(state)), socket: mac? ? forms(sockets) : [])
       end
 
       def mac?
@@ -182,11 +182,11 @@ module Polispec
         Predicates.toplevel(cwd.to_s) || File.expand_path(cwd.to_s)
       end
 
-      def shut_project(project)
+      def shut_project(project, prepare)
         holder = File.join(project, ".claude")
         return [] if project == "/" || holder == claude_home
 
-        Dir.mkdir(holder) if File.directory?(project) && File.writable?(project) && !File.exist?(holder) && !File.symlink?(holder)
+        Dir.mkdir(holder) if prepare && File.directory?(project) && File.writable?(project) && !File.exist?(holder) && !File.symlink?(holder)
         File.directory?(holder) ? [holder] : []
       end
     end
