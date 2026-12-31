@@ -48,7 +48,7 @@ fixture:
       lifecycle: advise
       intent: Hold a notice until the work is saved.
       scope: { application: demo, course: null, assignment: null, harnesses: [alpha, beta] }
-      trigger: [event:notice.send]
+      trigger: ["event:notice.send"]
       precedence: { rank: 0 }
       behavior: { path: behavior.yml, sha256: 5b54ee1cf056070c746938403d45f7d3122067e27e6ffddfcb229f66085e67e8 }
       directive: DEMO
@@ -78,7 +78,7 @@ fixture:
       lifecycle: advise
       intent: Flag a flagged output.
       scope: { application: demo }
-      trigger: [event:output.check]
+      trigger: ["event:output.check"]
       precedence: { rank: 0 }
       behavior: { path: behavior.yml }
       guards:

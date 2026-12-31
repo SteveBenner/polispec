@@ -11,13 +11,13 @@ ports:
   declared:
     - name: author
       summary: "Drafts a polispec rulebook in a streamed conversation: open(context) returns a session, turn(session, text) streams delta events and returns the done event, close(session) ends it."
-      standalone: { file: lib/polispec/author/adapters/harness_cli.rb, class: Polispec::Author::Adapters::HarnessCli }
+      standalone: { file: lib/polispec/author/adapters/harness_cli.rb, class: "Polispec::Author::Adapters::HarnessCli" }
     - name: proof_runner
       summary: "Runs the smoke commands of features on a target and returns signed proof records: submit(request) returns a run id, status(id) returns done or failed, fetch(id) returns the signed records."
-      standalone: { file: lib/polispec/proof/adapters/local.rb, class: Polispec::Proof::Adapters::Local }
+      standalone: { file: lib/polispec/proof/adapters/local.rb, class: "Polispec::Proof::Adapters::Local" }
     - name: sensitivity
       summary: "Names the kinds of sensitive data in a short excerpt of what an agent read: classify(request) takes a polispec.sensitivity/v1 request and returns findings with a category and a confidence. The built-in adapter returns none."
-      standalone: { file: lib/polispec/exfil/adapters/none.rb, class: Polispec::Exfil::Adapters::None }
+      standalone: { file: lib/polispec/exfil/adapters/none.rb, class: "Polispec::Exfil::Adapters::None" }
 extensions:
   enabled: [rstack, claude-code, hermes, pi, deepseek-tui, antigravity, os]
   only: [claude-code, hermes, pi, deepseek-tui, antigravity]

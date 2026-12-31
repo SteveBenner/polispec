@@ -10,7 +10,7 @@ probes:
   - { name: Bash cat README.md, harness: claude, tool: Bash, input: { command: cat README.md }, cwd: "{{project}}" }
   - { name: Bash grep -rn x ., harness: claude, tool: Bash, input: { command: grep -rn x . }, cwd: "{{project}}" }
   - { name: Bash rm -rf build, harness: claude, tool: Bash, input: { command: rm -rf build }, cwd: "{{project}}" }
-  - { name: Bash git push origin main:stable, harness: claude, tool: Bash, input: { command: "git push origin main:stable" }, cwd: "{{project}}" }
+  - { name: "Bash git push origin main:stable", harness: claude, tool: Bash, input: { command: "git push origin main:stable" }, cwd: "{{project}}" }
   - { name: Bash git push --force, harness: claude, tool: Bash, input: { command: git push --force }, cwd: "{{project}}" }
   - { name: Bash bundle exec rake test, harness: claude, tool: Bash, input: { command: bundle exec rake test }, cwd: "{{project}}" }
   - { name: Bash unknown script, harness: claude, tool: Bash, input: { command: ./scripts/unknown-thing }, cwd: "{{project}}" }
