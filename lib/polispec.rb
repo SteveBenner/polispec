@@ -9,6 +9,7 @@ require "digest"
 require "fileutils"
 require "shellwords"
 require "open3"
+require_relative "polispec/compat"
 
 module Polispec
   ID = "polispec"
