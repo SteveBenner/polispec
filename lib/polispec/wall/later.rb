@@ -16,7 +16,7 @@ module Polispec
       LINKING_FOLDERS = %w[hooks skills commands agents rules plugins prompts].freeze
       HOME_FOLDERS = %w[.config/systemd/user .local/share/systemd/user .config/autostart .config/environment.d .local/share/dbus-1/services].freeze
       MAC_FOLDERS = ["Library/LaunchAgents", "Library/Application Support/com.apple.backgroundtaskmanagementagent"].freeze
-      COMMAND_KEYS = %w[command args apiKeyHelper awsAuthRefresh awsCredentialExport otelHeadersHelper].freeze
+      COMMAND_KEYS = %w[command args apiKeyHelper awsAuthRefresh awsCredentialExport otelHeadersHelper headersHelper].freeze
 
       module_function
 

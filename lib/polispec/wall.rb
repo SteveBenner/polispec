@@ -105,6 +105,8 @@ module Polispec
       unheld = Guarded.mac? ? [] : Guarded.unheld(paths)
       raise Refused, Guarded.link_refusal(unheld) unless unheld.empty?
 
+      paths.keep = paths.keep.select { |path| File.exist?(path) && Shield.physical(path) == path } unless Guarded.mac?
+
       list, digest = write_list(folders, paths)
       head = "#{quote(LAUNCHER)} --folders #{quote(list)} --digest #{digest} --shell #{quote(shell)}"
       return "#{head} -- #{quote(script)}" unless carry && script.match?(MOVES)

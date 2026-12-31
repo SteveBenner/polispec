@@ -41,7 +41,8 @@ module Polispec
         keep.concat(Later.named(project, claude_home, codex_home))
         keep.concat(PROJECT_FILES.map { |name| File.join(project, ".claude", name) })
         keep << File.join(project, ".codex", "config.toml")
-        Paths.new(keep: forms(keep), shut: forms(shut_project(project, prepare)), open: forms([records, *Later.open_places(claude_home, codex_home)]), secret: forms(secrets(state)), socket: mac? ? forms(sockets) : [])
+        opened = forms([records, *Later.open_places(claude_home, codex_home)])
+        Paths.new(keep: outermost(forms(keep), opened), shut: forms(shut_project(project, prepare)), open: opened, secret: forms(secrets(state)), socket: mac? ? forms(sockets) : [])
       end
 
       def mac?
@@ -118,6 +119,18 @@ module Polispec
         named = found.first(4).map { |link, target| "#{link} -> #{target}" }.join("; ")
         more = found.length > 4 ? "; and #{found.length - 4} more, listed by `polispec doctor`" : ""
         "these guarded places are symbolic links, which the Linux wall cannot hold: #{named}#{more}. Their owner removes each link and moves what it points to into its place"
+      end
+
+      def outermost(list, opened)
+        folders = list.select { |path| File.directory?(path) && !File.symlink?(path) }.to_h { |path| [path, true] }
+        list.reject do |path|
+          next false if opened.any? { |dir| path.start_with?("#{dir}/") }
+
+          above = path
+          covered = false
+          covered ||= folders.key?(above) while (above = File.dirname(above)) != "/" && !covered && !opened.include?(above)
+          covered
+        end
       end
 
       def forms(list)

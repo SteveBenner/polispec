@@ -382,7 +382,9 @@ if [ -n "$enterable" ]; then
   esac
   [ "$wanted" != "$(pwd -P)" ] || exit 1
   check='builtin cd -P -- "$1" 2>/dev/null && [ "$(pwd -P)" = "$1" ] && printf %s "$1"'
-  if "${wall[@]}" /usr/bin/true >/dev/null 2>&1; then
+  probe=("${wall[@]}")
+  [ -z "$tool" ] || probe=("$tool" --unshare-pid --dev-bind / / --proc /proc)
+  if "${probe[@]}" /usr/bin/true >/dev/null 2>&1; then
     exec "${wall[@]}" /bin/bash -p -c "$check" polispec-wall "$wanted"
   fi
   out_of_reach "${records[@]}" || exit 1
@@ -391,7 +393,9 @@ if [ -n "$enterable" ]; then
   done
   exec /bin/bash -p -c "$check" polispec-wall "$wanted"
 fi
-if trouble="$("${wall[@]}" /usr/bin/true 2>&1)"; then
+probe=("${wall[@]}")
+[ -z "$tool" ] || probe=("$tool" --unshare-pid --dev-bind / / --proc /proc)
+if trouble="$("${probe[@]}" /usr/bin/true 2>&1)"; then
   [ -z "$tool" ] || exec "${wall[@]}" /bin/bash -p "$self" --inside moved "$shell" "$level" "$command" "${records[@]}" 7>&1 8>&2 9<&0 </dev/null >/dev/null 2>&1
   exec "${wall[@]}" /bin/bash -p "$self" --inside kept "$shell" "$level" "$command" "${records[@]}"
   refuse "the wall could not be started"
