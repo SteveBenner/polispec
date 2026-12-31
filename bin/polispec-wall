@@ -102,19 +102,29 @@ hold() {
   local above="$1" chain_list=()
   while above="${above%/*}" && [ -n "$above" ]; do chain_list=("$above" "${chain_list[@]+"${chain_list[@]}"}"); done
   for above in "${chain_list[@]+"${chain_list[@]}"}"; do
+    [ ! -L "$above" ] || break
     case "$bound" in *"$newline$above$newline"*) continue ;; esac
     bound="$bound$above$newline"
     wall=("${wall[@]}" --dev-bind "$above" "$above")
   done
 }
 
+reached() {
+  local above="$1"
+  [ -e "$above" ] || return 1
+  while [ -n "$above" ]; do
+    [ ! -L "$above" ] || return 1
+    above="${above%/*}"
+  done
+}
+
 guard_binds() {
   local path entry
   for path in "${keep[@]+"${keep[@]}"}" "${shut[@]+"${shut[@]}"}" "${open[@]+"${open[@]}"}" "${secret[@]+"${secret[@]}"}"; do
-    [ -e "$path" ] && hold "$path"
+    reached "$path" && hold "$path"
   done
   for path in "${shut[@]+"${shut[@]}"}"; do
-    [ -d "$path" ] || continue
+    { [ -d "$path" ] && reached "$path"; } || continue
     wall=("${wall[@]}" --ro-bind "$path" "$path")
     shopt -s nullglob dotglob
     for entry in "$path"/*; do
@@ -123,13 +133,13 @@ guard_binds() {
     shopt -u nullglob dotglob
   done
   for path in "${keep[@]+"${keep[@]}"}"; do
-    [ -e "$path" ] && [ ! -L "$path" ] && wall=("${wall[@]}" --ro-bind "$path" "$path")
+    reached "$path" && wall=("${wall[@]}" --ro-bind "$path" "$path")
   done
   for path in "${open[@]+"${open[@]}"}"; do
-    [ -d "$path" ] && wall=("${wall[@]}" --bind "$path" "$path")
+    reached "$path" && [ -d "$path" ] && wall=("${wall[@]}" --bind "$path" "$path")
   done
   for path in "${secret[@]+"${secret[@]}"}"; do
-    [ -f "$path" ] && [ ! -L "$path" ] && wall=("${wall[@]}" --ro-bind /dev/null "$path")
+    reached "$path" && [ -f "$path" ] && wall=("${wall[@]}" --ro-bind /dev/null "$path")
   done
 }
 
@@ -225,6 +235,7 @@ keep=()
 shut=()
 open=()
 secret=()
+socket=()
 first=1
 while IFS= read -r line; do
   if [ "$first" = 1 ]; then
@@ -252,6 +263,7 @@ while IFS= read -r line; do
     shut) shut[${#shut[@]}]="$path" ;;
     open) open[${#open[@]}]="$path" ;;
     secret) secret[${#secret[@]}]="$path" ;;
+    socket) socket[${#socket[@]}]="$path" ;;
     file) records[${#records[@]}]="f:$path" ;;
     *) refuse "the list of closed folders is malformed" ;;
   esac
@@ -333,6 +345,10 @@ if [ -z "$tool" ]; then
   for path in "${secret[@]+"${secret[@]}"}"; do
     other_name "$path"
     profile="$profile(deny file-read* file-write* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+  done
+  for path in "${socket[@]+"${socket[@]}"}"; do
+    other_name "$path"
+    profile="$profile(deny network-outbound (remote unix-socket (subpath $(quoted "$path"))) (remote unix-socket (subpath $(quoted "$other"))))"
   done
   profile="$profile(deny signal)(allow signal (target same-sandbox))"
   profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)(deny lsopen)"

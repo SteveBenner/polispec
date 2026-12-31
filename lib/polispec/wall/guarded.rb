@@ -12,8 +12,11 @@ module Polispec
       SHELL_FILES = %w[.zshenv .zshrc .zprofile .zlogin .bashrc .bash_profile .bash_login .profile].freeze
       PROJECT_FILES = %w[settings.json settings.local.json].freeze
       PROGRAMS = %w[ruby git bash].freeze
+      LINK_HOPS = 40
+      HOME_SOCKETS = %w[.docker/run/docker.sock .orbstack/run/docker.sock .colima/default/docker.sock .colima/docker.sock .rd/docker.sock
+                        .local/share/containers/podman/machine/podman.sock].freeze
 
-      Paths = Struct.new(:keep, :shut, :open, :secret, keyword_init: true)
+      Paths = Struct.new(:keep, :shut, :open, :secret, :socket, keyword_init: true)
 
       module_function
 
@@ -25,17 +28,81 @@ module Polispec
         state = State.home
         records = File.join(state, "wall", "cwd")
         Shield.ensure_dir(records)
+        hold_places unless mac?
         project = project_of(cwd)
         keep = [state, *settings_places, *code_places, *harness_files, *shell_files, *path_dirs, *gem_places]
         keep.concat(PROJECT_FILES.map { |name| File.join(project, ".claude", name) })
         keep << File.join(project, ".codex", "config.toml")
-        Paths.new(keep: forms(keep), shut: forms(shut_project(project)), open: forms([records]), secret: forms(secrets(state)))
+        Paths.new(keep: forms(keep), shut: forms(shut_project(project)), open: forms([records]), secret: forms(secrets(state)), socket: mac? ? forms(sockets) : [])
+      end
+
+      def mac?
+        RbConfig::CONFIG["host_os"].start_with?("darwin")
+      end
+
+      def sockets
+        named = ENV["DOCKER_HOST"].to_s
+        [("/var/run/docker.sock"), (named.delete_prefix("unix://") if named.start_with?("unix:///")), "/private/tmp/tmux-#{Process.uid}",
+         *HOME_SOCKETS.map { |name| File.join(Dir.home, name) }]
+      end
+
+      def placeholders
+        claude = PROJECT_FILES.to_h { |name| [File.join(claude_home, name), "{}\n"] }
+        claude.merge(File.join(codex_home, "config.toml") => "", File.join(codex_home, "hooks.json") => "{\"hooks\":{}}\n")
+      end
+
+      def hold_places
+        require "fileutils"
+        [File.join(config_home, "polispec"), File.join(config_home, "rplugin"), File.join(claude_home, "plugins"), File.join(codex_home, "plugins")].each do |dir|
+          FileUtils.mkdir_p(dir, mode: 0o700) unless File.exist?(dir) || File.symlink?(dir)
+        end
+        placeholders.each do |file, text|
+          next if File.exist?(file) || File.symlink?(file)
+
+          FileUtils.mkdir_p(File.dirname(file), mode: 0o700) unless File.directory?(File.dirname(file))
+          File.open(file, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |io| io.write(text) }
+        end
+      end
+
+      def links(path)
+        parts = File.expand_path(path).split("/").reject(&:empty?)
+        current = "/"
+        found = []
+        while (part = parts.shift)
+          candidate = File.join(current, part)
+          unless File.symlink?(candidate)
+            current = candidate
+            next
+          end
+          target = File.expand_path(File.readlink(candidate), current)
+          found << [candidate, target]
+          raise Polispec::Error, "#{path} is a chain of too many symbolic links" if found.length > LINK_HOPS
+
+          parts = target.split("/").reject(&:empty?) + parts
+          current = "/"
+        end
+        found
+      end
+
+      def unheld(paths)
+        frozen = paths.keep.select { |dir| File.directory?(dir) && !File.symlink?(dir) }.map { |dir| Shield.physical(dir) }.uniq
+        shut = paths.shut.map { |dir| Shield.physical(dir) }
+        (paths.keep + paths.secret).flat_map { |path| links(path) }.uniq.reject do |link, _|
+          parent = File.dirname(link)
+          shut.include?(parent) || frozen.any? { |dir| parent == dir || parent.start_with?("#{dir}/") } || (!File.writable?(parent) && File.stat(parent).uid != Process.uid)
+        end
+      end
+
+      def link_refusal(found)
+        named = found.first(4).map { |link, target| "#{link} -> #{target}" }.join("; ")
+        more = found.length > 4 ? "; and #{found.length - 4} more, listed by `polispec doctor`" : ""
+        "these guarded places are symbolic links, which the Linux wall cannot hold: #{named}#{more}. Their owner removes each link and moves what it points to into its place"
       end
 
       def forms(list)
         list.compact.flat_map do |path|
           full = File.expand_path(path)
-          [full, Shield.physical(full)]
+          [full, Shield.physical(full), *links(full).map(&:first)]
         end.uniq.reject { |path| path == "/" || path == Dir.home || path.match?(/[[:cntrl:]]/) }
       end
 

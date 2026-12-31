@@ -9,10 +9,13 @@ require "rbconfig"
 require "securerandom"
 require "shellwords"
 require "tmpdir"
+require_relative "selftest_places"
 
 module Polispec
   module Wall
     class Selftest
+      include SelftestPlaces
+
       LAUNCHER = File.expand_path("../../../bin/polispec-wall", __dir__)
       SANDBOX = "/usr/bin/sandbox-exec"
       BUBBLEWRAPS = ["/usr/bin/bwrap", "/bin/bwrap"].freeze
@@ -57,6 +60,7 @@ module Polispec
         names
         outside
         own_files
+        places
         ordinary
         refusals
         nested

@@ -101,7 +101,11 @@ module Polispec
       raise Refused, "a closed folder holds polispec itself" if folders.any? { |folder| folder.under?(LAUNCHER) }
 
       require_relative "wall/guarded"
-      list, digest = write_list(folders, Guarded.paths(cwd))
+      paths = Guarded.paths(cwd)
+      unheld = Guarded.mac? ? [] : Guarded.unheld(paths)
+      raise Refused, Guarded.link_refusal(unheld) unless unheld.empty?
+
+      list, digest = write_list(folders, paths)
       head = "#{quote(LAUNCHER)} --folders #{quote(list)} --digest #{digest} --shell #{quote(shell)}"
       return "#{head} -- #{quote(script)}" unless carry && script.match?(MOVES)
 
