@@ -67,6 +67,9 @@ module Polispec
       ].freeze
       CURL_VALUE_SHORT = "AbcCdDeEFhHKmoPQrTtuUwxXyYz"
       CURL_DATA = %w[-d --data --data-ascii --data-binary --data-urlencode --json --data-raw --url-query].freeze
+      CONFIG_BYTES = 65_536
+      CONFIG_FILE = /\A\s*(?:-{0,2}(?:data|data-binary|data-urlencode|json|form)|-[dF])\s*(?:[=:]\s*|\s+)"?[^"@\n]*@([^";\s]+)/.freeze
+      CONFIG_UPLOAD = /\A\s*(?:-{0,2}upload-file|-T)\s*(?:[=:]\s*|\s+)"?([^"\s]+)/.freeze
 
       SYNC_ANYWHERE = %w[dropbox onedrive nextcloud syncthing pclouddrive cloudstorage googledrive].freeze
       SYNC_NAMES = ["google drive", "icloud drive", "mobile documents", "box sync"].freeze

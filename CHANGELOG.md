@@ -26,6 +26,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 ### Changed
 
+- One list says what a send is, for the send check and for closed folders: a git push to a named remote, inline code and scripts that reach the network, `kubectl` writes, database and cloud clients, Hugging Face uploads, and files named in a `curl -K` config are all checked for folder text, including the commits a push would send.
 - The send check loads its command readers before its 1.5 s budget starts, so a first send on a loaded computer no longer runs out of time on loading code.
 - `smoke run --live` connects the guard to PostToolUse, PostToolUseFailure, and, for Claude Code, UserPromptSubmit, so withheld results can be tried with a real agent.
 - With `no-entry` active, more calls are refused: walks that follow links into a closed folder, paths built by a simple text substitution, directory walks written in code from above, `ls $(ls)` and `xargs` fed from above or from a list file, container mounts of a folder above, `locate` and `globstar` patterns, `lsattr -R`, and a helper agent whose prompt holds closed text and names an outside address.

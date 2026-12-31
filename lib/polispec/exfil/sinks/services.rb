@@ -147,6 +147,14 @@ module Polispec
           end
         end
 
+        def hub(cmd, args, line, via)
+          positionals = literal(args).reject { |word| word.start_with?("-") }
+          return unless (positionals.first(2) & %w[upload upload-large-folder]).any?
+
+          parts, clear = payload_of(cmd, line, stdin: false)
+          add("huggingface upload", [], parts + operand_parts(args, cmd.cwd), clear, destination: "the Hugging Face hub", via: via)
+        end
+
         def database(cmd, name, args, line, via)
           with_value = %w[-h --host -p --port -U --username -d --dbname -c --command -f --file -e --execute -u --user -a -n --eval --uri -P -D --database --password -v --set -o --output]
           positionals, values = options(args, with_value)

@@ -94,6 +94,7 @@ module Polispec
             state[:loud] = true
             state[:through] << unknown_route(value)
             source(cmd, value, state)
+            configured(cmd, value, state)
           when *CURL_THROUGH then state[:through] << through(value) unless value.to_s.empty?
           when "--connect-to" then state[:through] << connect_route(value.to_s)
           when "--resolve" then state[:through].concat(resolve_routes(value.to_s))
@@ -107,6 +108,18 @@ module Polispec
           when "--unix-socket", "--abstract-unix-socket" then state[:local] = true
           when "--variable" then state[:clear] = false
           end
+        end
+
+        def configured(cmd, value, state)
+          path = expand(value.to_s, cmd.cwd)
+          return unless value.to_s != "-" && File.file?(path) && !Shield.sealed?(path) && File.size(path) <= CONFIG_BYTES
+
+          File.binread(path).force_encoding(Encoding::UTF_8).scrub("?").each_line do |line|
+            item = line[CONFIG_FILE, 1] || line[CONFIG_UPLOAD, 1]
+            state[:parts] << file_part(item, cmd.cwd) if item
+          end
+        rescue SystemCallError
+          state[:parts] << text("")
         end
 
         def source(cmd, value, state)

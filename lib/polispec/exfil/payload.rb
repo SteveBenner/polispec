@@ -42,6 +42,66 @@ module Polispec
         [found, truncated]
       end
 
+      def outgoing_args(spec)
+        revisions = []
+        revisions << "--branches" if spec["all"]
+        revisions << "--tags" if spec["tags"]
+        spec["refs"].each do |ref|
+          source = ref.sub(/\A\+/, "").split(":", 2).first.to_s
+          revisions << source unless source.empty? || source.start_with?("-")
+        end
+        revisions << "HEAD" if revisions.empty? && spec["refs"].empty?
+        return nil if revisions.empty?
+
+        remote = spec["remote"].to_s
+        known = remote.empty? || remote.include?("/") || remote.include?(":") ? "--remotes" : "--remotes=#{remote}"
+        ["log", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--cc", "-U0",
+                "--format=#{MESSAGE_OPEN}%n%B%n#{MESSAGE_CLOSE}", *revisions, "--not", known, "--"]
+      end
+
+      def outgoing_text(spec, limit)
+        top = Predicates.toplevel(spec["dir"])
+        args = top && outgoing_args(spec)
+        return ["", !top.nil?] unless args
+
+        output, complete = bounded_git(top, args, limit)
+        lines = output.dup.force_encoding(Encoding::UTF_8).scrub("?").each_line(chomp: true).reject { |line| line.start_with?("@@", "diff --git ", "index ", "--- ", "+++ ", MESSAGE_OPEN, MESSAGE_CLOSE) }
+        [lines.map { |line| line.sub(/\A[ +-]{1,2}(?=\S)/, "") }.join("\n"), complete]
+      end
+
+      def bounded_git(top, args, limit)
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + GIT_SECONDS
+        reader, writer = IO.pipe
+        pid = Process.spawn(GitSafe.env, *GitSafe.argv(top, *args), in: File::NULL, out: writer, err: File::NULL)
+        writer.close
+        data = String.new(encoding: Encoding::BINARY)
+        complete = true
+        loop do
+          left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          if left <= 0 || data.bytesize >= limit || !IO.select([reader], nil, nil, left)
+            complete = false
+            break
+          end
+          chunk = reader.read_nonblock(65_536, exception: false)
+          break if chunk.nil?
+
+          data << chunk unless chunk == :wait_readable
+        end
+        Process.kill("KILL", pid) unless complete
+        _, status = Process.wait2(pid)
+        pid = nil
+        [data, complete && status.success?]
+      rescue SystemCallError
+        ["", false]
+      ensure
+        reader.close if reader && !reader.closed?
+        writer.close if writer && !writer.closed?
+        if pid
+          Process.kill("KILL", pid)
+          Process.wait(pid)
+        end
+      end
+
       def altered?(label)
         !(label.split(">") & Decode::ONCE).empty?
       end
@@ -161,56 +221,12 @@ module Polispec
           top = Predicates.toplevel(dir)
           return state[:inspectable] = false unless top
 
-          revisions = []
-          revisions << "--branches" if spec["all"]
-          revisions << "--tags" if spec["tags"]
-          spec["refs"].each do |ref|
-            source = ref.sub(/\A\+/, "").split(":", 2).first.to_s
-            revisions << source unless source.empty? || source.start_with?("-")
-          end
-          revisions << "HEAD" if revisions.empty? && spec["refs"].empty?
-          return if revisions.empty?
+          args = Payload.outgoing_args(spec)
+          return unless args
 
-          remote = spec["remote"].to_s
-          known = remote.empty? || remote.include?("/") || remote.include?(":") ? "--remotes" : "--remotes=#{remote}"
-          args = ["log", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--cc", "-U0",
-                  "--format=#{MESSAGE_OPEN}%n%B%n#{MESSAGE_CLOSE}", *revisions, "--not", known, "--"]
-          output, complete = bounded_git(top, args, state[:room])
+          output, complete = Payload.bounded_git(top, args, state[:room])
           state[:truncated] = true unless complete
           added(top, output, state)
-        end
-
-        def bounded_git(top, args, limit)
-          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + GIT_SECONDS
-          reader, writer = IO.pipe
-          pid = Process.spawn(GitSafe.env, *GitSafe.argv(top, *args), in: File::NULL, out: writer, err: File::NULL)
-          writer.close
-          data = String.new(encoding: Encoding::BINARY)
-          complete = true
-          loop do
-            left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-            if left <= 0 || data.bytesize >= limit || !IO.select([reader], nil, nil, left)
-              complete = false
-              break
-            end
-            chunk = reader.read_nonblock(65_536, exception: false)
-            break if chunk.nil?
-
-            data << chunk unless chunk == :wait_readable
-          end
-          Process.kill("KILL", pid) unless complete
-          _, status = Process.wait2(pid)
-          pid = nil
-          [data, complete && status.success?]
-        rescue SystemCallError
-          ["", false]
-        ensure
-          reader.close if reader && !reader.closed?
-          writer.close if writer && !writer.closed?
-          if pid
-            Process.kill("KILL", pid)
-            Process.wait(pid)
-          end
         end
 
         def added(top, output, state)

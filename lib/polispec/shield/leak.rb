@@ -293,7 +293,8 @@ module Polispec
       end
 
       def shell(command, workdir)
-        sends = command.commands.any? { |cmd| Leak.sends?(cmd) } || command.text.match?(SOCKET_DEVICE)
+        outward = outward_sends(command.text, workdir)
+        sends = command.commands.any? { |cmd| Leak.sends?(cmd) } || command.text.match?(SOCKET_DEVICE) || outward != []
         @sent = sends ? [command.text, workdir] : nil
         unindexed if sends
         programs = command.commands.any? { |cmd| Command.runs_code?(cmd) }
@@ -302,19 +303,49 @@ module Polispec
         return unless sends || writes
 
         words = command.commands.flat_map { |cmd| [cmd.argv.map(&:to_s).join(" "), *cmd.redirects.select(&:here?).map { |redirect| redirect.body.to_s }] }
-        input([command.text, words.join("\n")], @folders, sends)
-        files(*named(command, workdir)) if sends
+        carried = sends ? carried_by(Array(outward)) : [[], [], true]
+        input([command.text, words.join("\n"), *carried[0]], @folders, sends)
+        return unless sends
+
+        list, whole, nearby = named(command, workdir)
+        files(list | carried[1], whole && carried[2], nearby)
+      end
+
+      def outward_sends(text, workdir)
+        require_relative "../exfil/sinks"
+        @known = Exfil::Sinks.of([["Bash", { "command" => text }]], workdir, trusted: [])
+        @known.reject { |send| send.gate || (!Array(send.hosts).empty? && send.hosts.all? { |host| Exfil::Sinks.loopback?(host) }) }
+      rescue StandardError, ScriptError => error
+        warn "polispec: where a command sends could not be told (#{error.class})"
+        @known = nil
+      end
+
+      def carried_by(sends)
+        require_relative "../exfil/payload"
+        texts = []
+        list = []
+        whole = true
+        sends.flat_map(&:parts).each do |part|
+          case part.type
+          when :text then texts << part.value.to_s
+          when :file then list << part.value
+          when :dir
+            found, complete = walk(part.value)
+            list.concat(found)
+            whole &&= complete
+          when :git
+            text, complete = Exfil::Payload.outgoing_text(part.value, TOTAL_BYTES)
+            texts << text
+            whole &&= complete
+          end
+        end
+        [texts, list.uniq.reject { |path| closed?(File.dirname(path)) }, whole]
       end
 
       def remote?
         return @sent == true unless @sent.is_a?(Array)
 
-        require_relative "../exfil/sinks"
-        sends = Exfil::Sinks.of([["Bash", { "command" => @sent[0] }]], @sent[1], trusted: [])
-        @sent = sends.empty? || sends.any? { |send| Array(send.hosts).empty? || !Array(send.hosts).all? { |host| Exfil::Sinks.loopback?(host) } }
-      rescue StandardError, ScriptError => error
-        warn "polispec: where a command sends could not be told (#{error.class})"
-        @sent = true
+        @known.nil? || @known.empty? || @known.any? { |send| Array(send.hosts).empty? || !send.hosts.all? { |host| Exfil::Sinks.loopback?(host) } }
       end
 
       def unfinished(folders, note)

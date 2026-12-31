@@ -362,6 +362,7 @@ module Polispec
           when "ssh" then ssh(cmd, args, line, via)
           when "docker", "podman" then container(cmd, name, args, line, depth, via)
           when "kubectl" then cluster(cmd, args, line, via)
+          when "huggingface-cli", "hf" then hub(cmd, args, line, via)
           when "scp", "rsync" then remote_copy(cmd, name, args, via)
           when "sftp", "ftp", "lftp", "tftp" then transfer_shell(cmd, name, args, line, via)
           when "rclone" then rclone(cmd, args, line, via)

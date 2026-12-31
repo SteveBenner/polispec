@@ -180,6 +180,14 @@ module Polispec
           tokens = values_of(values, "--token").map { |value| text(value) }
           destination = hosts.empty? ? "the cluster" : nil
           case verb
+          when "create", "apply", "replace", "patch", "run", "set", "annotate", "label"
+            return if values_of(values, "--dry-run").include?("client") || args.any? { |arg| arg.to_s == "--dry-run=client" }
+
+            named = args.map(&:to_s).each_cons(2).select { |flag, _| %w[-f --filename --from-file --from-env-file].include?(flag) }.map(&:last)
+            named += args.map(&:to_s).filter_map { |arg| arg[/\A--(?:filename|from-file|from-env-file)=(?:[^=]+=)?(.+)\z/, 1] }
+            files = named.reject { |item| item == "-" || item.include?("://") }.map { |item| file_part(item[/\A[^=]+=(.+)\z/, 1] || item, cmd.cwd) }
+            parts, clear = payload_of(cmd, line, stdin: named.include?("-"))
+            add("kubectl #{verb}", hosts, parts + files + tokens, clear, destination: destination, via: via)
           when "cp"
             origin, target = positionals[0], positionals[1]
             return unless origin && target.to_s.include?(":") && !origin.to_s.include?(":")
