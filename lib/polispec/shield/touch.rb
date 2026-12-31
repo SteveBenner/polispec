@@ -11,6 +11,7 @@ require_relative "recursion"
 require_relative "index"
 require_relative "reach"
 require_relative "walks"
+require_relative "history"
 
 module Polispec
   module Shield
@@ -107,6 +108,7 @@ module Polispec
           spans << message_span(word)
         end
         command.commands.each do |cmd|
+          history(cmd)
           recursion(cmd).each { |item| item.is_a?(Regexp) ? spans << item : skip[item] = true }
         end
         command.cwds.each { |dir| path(dir, "/") }
@@ -121,6 +123,19 @@ module Polispec
       def message_span(word)
         value = word.to_s.sub(/\A(?:--message=|-m)/, "")
         Regexp.new("(?<![\\w-])(?:--message|-[A-Za-z]*m)(?:=|\\s*)[\"']?#{Regexp.escape(value)}[\"']?")
+      end
+
+      def history(cmd)
+        reads = History.reads(cmd)
+        reads.files.each { |file| path(file, "/") }
+        reads.trees.each do |top, roots|
+          under(top)
+          @folders.each do |folder|
+            next unless folder.above?(top) && roots.any? { |root| folder.above?(root) || folder.inside?(root) }
+
+            hit(folder, :recursive) if History.tracked?(top, folder)
+          end
+        end
       end
 
       def recursion(cmd)

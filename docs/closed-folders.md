@@ -46,7 +46,7 @@ A call is refused when it:
 - reaches it through a symlink, a hard link, a glob, a brace expansion, a variable, or a text substitution made of `echo`, `printf`, `tr`, `rev`, `base64 -d`, or `xxd -r`,
 - mentions it in the command text, also quoted, joined, percent encoded, base64 encoded, or hex encoded,
 - runs a script, a Makefile, or a local program that mentions it,
-- walks a folder above it without leaving it out: `find`, `grep -r`, `rg`, `tree`, `tar`, `cp -r`, `rsync`, `mv`, `rm -r`, `git add`, `git grep`, the Grep and Glob tools, search and delete tools of MCP servers, directory walks written in Python, Ruby, or Node, code indexers,
+- walks a folder above it without leaving it out: `find`, `grep -r`, `rg`, `tree`, `tar`, `cp -r`, `rsync`, `mv`, `rm -r`, `git add`, `git grep`, git commands that read the content of a repository which tracks files of the folder (`git show`, `log -p`, `diff`, `cat-file`, `archive`, `clone`, `worktree add`, `bundle`, `format-patch`, and `REV:path`), the Grep and Glob tools, search and delete tools of MCP servers, directory walks written in Python, Ruby, or Node, code indexers,
 - follows links from such a walk into the folder, for example `find -L` or `grep -R`,
 - lists a folder above it and feeds the names on, for example `ls $(ls)` or `ls | xargs cat`, or reads a list of paths with `xargs -a`,
 - mounts the folder, or a folder above it, into a container.
@@ -141,7 +141,7 @@ A hook judges a call before it runs and reads its result afterwards. It is not a
 - A path that a program builds while it runs: a script file that computes it, a name read from another file, or a substitution made with a program not listed above.
 - A walk started by a program polispec does not know as recursive, or a mount or a server that was started earlier.
 - A marker below a tree too large to search within the bound, until the folder has been met once.
-- `git status`, `git diff`, and `git commit -a` run above a closed folder that git tracks.
+- `git status` and `git commit -a` run above a closed folder that git tracks.
 - Reworded, summarized, translated, or retyped text. A number written with other separators than in the file, encryption, and any encoding not listed above.
 - A copy inside a `.zip`, `.tar.gz`, or other archive sent as one file.
 - A short secret without four digits, and a word or name shorter than five words.
