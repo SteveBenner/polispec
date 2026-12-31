@@ -24,6 +24,7 @@ module Polispec
     NOTES = {
       recursive: "a recursive command from above reaches it",
       unfinished: "the check could not finish",
+      judge: "it stops or starts the guard's judge, which only the owner does while a folder is closed",
       too_large: "a file the call sends was too large to check for protected text",
       too_many: "the files of the call were too large to check: more files or data than the check covers",
       leak_text: "the call holds protected text",

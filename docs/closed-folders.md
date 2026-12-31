@@ -49,7 +49,8 @@ A call is refused when it:
 - walks a folder above it without leaving it out: `find`, `grep -r`, `rg`, `tree`, `tar`, `cp -r`, `rsync`, `mv`, `rm -r`, `git add`, `git grep`, git commands that read the content of a repository which tracks files of the folder (`git show`, `log -p`, `diff`, `cat-file`, `archive`, `clone`, `worktree add`, `bundle`, `format-patch`, and `REV:path`), the Grep and Glob tools, search and delete tools of MCP servers, directory walks written in Python, Ruby, or Node, code indexers,
 - follows links from such a walk into the folder, for example `find -L` or `grep -R`,
 - lists a folder above it and feeds the names on, for example `ls $(ls)` or `ls | xargs cat`, or reads a list of paths with `xargs -a`,
-- mounts the folder, or a folder above it, into a container.
+- mounts the folder, or a folder above it, into a container,
+- stops or starts the judge of the guard (`polispec judge stop` or `serve`), which only the owner does while a folder is closed.
 
 To search around the folder, leave it out with the program's own option: `grep --exclude-dir=NAME`, `rg -g '!NAME'`, `fd -E NAME`, `tar --exclude=NAME`, or `find <dir> -path PATH -prune -o -print`.
 

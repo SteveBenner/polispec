@@ -83,14 +83,41 @@ module Polispec
         path = Shield.absolute(word, cwd)
         return inside?(path, folders) unless word.match?(GLOB)
 
-        seen = 0
-        Dir.glob(path, File::FNM_DOTMATCH) do |match|
-          seen += 1
-          return true if seen > MATCH_LIMIT || inside?(match, folders)
-        end
-        inside?(path, folders)
+        spread?(path, folders) || inside?(path, folders)
       rescue SystemCallError, ArgumentError
         false
+      end
+
+      def spread?(pattern, folders)
+        parts = pattern.split("/", -1)
+        first = parts.index { |part| part.match?(GLOB) }
+        start = parts.take(first).join("/")
+        start = "/" if start.empty?
+        return true if folders.any? { |folder| folder.inside?(start) }
+
+        level = [start]
+        seen = 0
+        parts.drop(first).each do |part|
+          return folders.any? { |folder| folder.above?(start) } if part.include?("**") || part.count("{") != part.count("}")
+
+          level = level.flat_map do |dir|
+            names = part.match?(GLOB) ? children(dir).select { |name| File.fnmatch?(part, name, File::FNM_DOTMATCH | File::FNM_EXTGLOB) } : [part]
+            names.map do |name|
+              found = File.join(dir, name)
+              seen += 1
+              return true if seen > MATCH_LIMIT || folders.any? { |folder| folder.inside?(found) }
+
+              found
+            end
+          end
+        end
+        false
+      end
+
+      def children(dir)
+        File.directory?(dir) ? Dir.children(dir) : []
+      rescue SystemCallError
+        []
       end
 
       def inside?(path, folders)

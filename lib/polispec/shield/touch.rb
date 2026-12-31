@@ -27,7 +27,7 @@ module Polispec
       FILE_BYTES = 256 * 1024
       TOTAL_BYTES = 4 * 1024 * 1024
       ENTRY_LIMIT = 5000
-      RANK = { touch: 3, recursive: 2, unfinished: 1 }.freeze
+      RANK = { touch: 3, judge: 3, recursive: 2, unfinished: 1 }.freeze
       CODE_WORD = /;\s|\)\{|->|=>|\s=\s/.freeze
       CONTENT_KEYS = %w[content new_string old_string new_source new_str old_str file_text text contents newText oldText new_text old_text].freeze
       WRITERS = (Classify::Tool::WRITE_TOOLS + %w[apply_patch applypatch patch delete delete_file remove_file]).freeze
@@ -108,6 +108,7 @@ module Polispec
           spans << message_span(word)
         end
         command.commands.each do |cmd|
+          judge(cmd)
           history(cmd)
           recursion(cmd).each { |item| item.is_a?(Regexp) ? spans << item : skip[item] = true }
         end
@@ -303,6 +304,15 @@ module Polispec
         end
       rescue ArgumentError
         nil
+      end
+
+      def judge(cmd)
+        words = cmd.argv.map(&:to_s)
+        at = words.first(4).index { |word| File.basename(word) == "polispec" }
+        return unless at && (at.zero? || File.basename(words.first).start_with?("ruby"))
+        return unless words[at + 1] == "judge" && %w[serve stop].include?(words[at + 2])
+
+        @folders.each { |folder| hit(folder, :judge) }
       end
 
       def local_code(command, skip)
