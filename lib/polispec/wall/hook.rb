@@ -69,7 +69,7 @@ module Polispec
         ruled = Permissions.verdict(script, cwd)
         return refused("your Claude Code settings deny this command: #{ruled[1]}") if ruled && ruled[0] == "deny"
 
-        wrapped = Wall.command(script, folders, carry: tool_input["run_in_background"] != true)
+        wrapped = Wall.command(script, folders, carry: tool_input["run_in_background"] != true, cwd: cwd)
         specific = specific.merge("hookEventName" => EVENT, "updatedInput" => tool_input.merge(key => shaped(value, wrapped)))
         if ruled && ruled[0] == "ask" && specific["permissionDecision"] != "ask"
           specific = specific.merge("permissionDecision" => "ask", "permissionDecisionReason" => "[POLISPEC #{RULE_ID}] your Claude Code settings ask before this command: #{ruled[1]}")

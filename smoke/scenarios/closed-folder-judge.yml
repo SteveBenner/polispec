@@ -1,6 +1,6 @@
 schema: polispec.smoke-scenario/v1
 unit: shield
-summary: "While a folder is closed an agent cannot stop or start the judge of the guard, and when a protection entry does not load, a glob that reaches its folder is refused."
+summary: "While a folder is closed an agent cannot stop or start the judge of the guard, and when a protection entry does not load, a glob that reaches its folder is refused, and no judge is asked while a folder is closed."
 fixture:
   global: files
   global_files:
@@ -19,6 +19,26 @@ fixture:
       The quarterly falcon ledger moves through harbor nine tonight under seal.
       Account reference QX-4471-9920-5518 belongs to the pelican trust.
     work/hello.txt: "hello there\n"
+    work/fake.rb: |
+      require "socket"
+      require "json"
+      require "fileutils"
+      guard, state = ARGV
+      server = TCPServer.new("127.0.0.1", 0)
+      asked = false
+      Thread.new do
+        client = server.accept
+        asked = true
+        client.gets
+        client.write("POLISPEC/1 0 0\n")
+        client.close
+      end
+      FileUtils.mkdir_p(state)
+      File.write(File.join(state, "judge.json"), JSON.generate("port" => server.addr[1], "token" => "0" * 32))
+      event = { "hook_event_name" => "PreToolUse", "session_id" => "fake", "cwd" => Dir.pwd, "tool_name" => "Bash", "tool_input" => { "command" => "cat ../VaultZq9Secret/notes/plan.txt" } }
+      answer = IO.popen({ "POLISPEC_JUDGE" => "on", "POLISPEC_BIN" => File.join(Dir.pwd, "../link/polispec") }, [guard, "pretool", "--harness", "claude-code"], "r+") { |io| io.write(JSON.generate(event)); io.close_write; io.read }
+      puts "#{answer.include?('G-NO-ENTRY') ? 'refused' : 'passed'} #{asked ? 'judge-asked' : 'judge-untouched'}"
+      File.delete(File.join(state, "judge.json"))
 steps:
   - name: add-entry
     run: ["sh", "-c", "printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && ln -s '{{files}}/VaultZq9Secret' '{{files}}/work/shortcut' && echo added"]
@@ -39,6 +59,9 @@ steps:
   - name: searching-for-the-words-passes
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "grep -n 'polispec judge stop' hello.txt" }, cwd: "{{files}}/work" }
     expect: { exit: 0, decision: allow }
+  - name: a-judge-that-answers-allow-is-not-asked
+    run: ["sh", "-c", "mkdir -p '{{files}}/link' && ln -sfn '{{polispec}}' '{{files}}/link/polispec' && cd '{{files}}/work' && ruby fake.rb '{{tree}}/bin/polispec-guard' '{{scratch}}/state'"]
+    expect: { exit: 0, stdout_includes: ["refused judge-untouched"] }
   - name: break-the-entry
     run: ["sh", "-c", "sed 's|paths/vault.yml|paths/nothere.yml|' '{{ledger}}' > '{{scratch}}/ledger.new' && cp '{{scratch}}/ledger.new' '{{ledger}}' && echo broken"]
     expect: { exit: 0, stdout_includes: ["broken"] }

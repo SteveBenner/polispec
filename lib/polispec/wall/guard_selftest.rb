@@ -47,6 +47,7 @@ module Polispec
         build
         describe
         pretool
+        guarded
         codex
         posttool
         unindexed
@@ -209,18 +210,44 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         row(denied?(result), "a web search that holds closed text is refused", result)
       end
 
+      def walled_run(command, environment)
+        wrapped = specific(hook("pretool", bash(command), environment: environment)).dig("updatedInput", "command")
+        wrapped && run_argv(["/bin/bash", "-c", wrapped], environment: environment)
+      end
+
+      def guarded
+        puts "-- polispec's own files, from a command that builds each path while it runs"
+        require_relative "own_files"
+        programs = File.join(@base, "programs")
+        state = File.join(@base, "state", "polispec")
+        own = OwnFiles.new({ state: state, config: File.join(@base, "config"), claude: File.join(@home, ".claude"), codex: File.join(@home, ".codex"),
+                             home: @home, project: @work, global: File.join(@global, "global.yml"), ledger: File.join(@base, "ledger.yml"),
+                             plugins: File.join(@base, "rplugins"), data: File.join(@base, "data"), programs: programs }, @mark)
+        environment = env("#{programs}:#{@path}").merge("POLISPEC_BIN" => File.join(TREE, "bin", "polispec"))
+        result = walled_run(own.script, environment)
+        return skip("polispec's own files", "the command was not sent behind the wall") unless result
+        return skip("polispec's own files", "this run is already inside a sandbox, where a second wall cannot be built") if result.code == 126 && result.err.include?("cannot be built here")
+
+        own.held(result.out).each { |passed, name| OwnFiles.limit?(passed, name) ? skip(name, "Linux cannot keep a file from being made where none is") : row(passed, name) }
+        passed, name = OwnFiles.outside { |command| walled_run(command, environment)&.out.to_s }
+        row(passed, name)
+      end
+
       def codex
         puts "-- Codex shell commands, which run in Codex's own sandbox"
         result = codex_call("denied", [@closed])
         row(result.code == 0 && result.out.strip.empty?, "a Codex command is left to Codex when its profile denies the folder", result)
         result = codex_call("open", [])
         row(denied?(result) && result.out.include?("permission profile"), "a Codex command is refused when its profile does not deny it", result)
+        result = codex_call("writable", [@closed], [File.join(@home, ".codex")])
+        row(denied?(result) && result.out.include?("can write"), "a Codex command is refused when its profile can write polispec's files", result)
       end
 
-      def codex_call(name, denied)
+      def codex_call(name, denied, writable = [])
         log = File.join(@base, "codex-#{name}.jsonl")
         entries = [{ "path" => { "type" => "special", "value" => { "kind" => "root" } }, "access" => "read" }]
         entries += denied.map { |dir| { "path" => { "type" => "path", "path" => dir }, "access" => "deny" } }
+        entries += writable.map { |dir| { "path" => { "type" => "path", "path" => dir }, "access" => "write" } }
         profile = { "type" => "managed", "file_system" => { "type" => "restricted", "entries" => entries }, "network" => "restricted" }
         rows = [{ "type" => "session_meta", "payload" => { "cli_version" => "0.173.0" } },
                 { "type" => "turn_context", "payload" => { "turn_id" => "turn", "cwd" => @work, "permission_profile" => profile } }]

@@ -4,7 +4,7 @@
 
 module Polispec
   module GitSafe
-    OPEN = %w[-c core.fsmonitor=false -c core.untrackedCache=false].freeze
+    OPEN = %w[-c core.fsmonitor=false -c core.untrackedCache=false -c log.showSignature=false].freeze
     CONFIG = (OPEN + %w[-c safe.bareRepository=explicit]).freeze
     CLEARED = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_PARAMETERS GIT_EXTERNAL_DIFF].freeze
     CONFIG_ENV = {

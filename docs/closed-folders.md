@@ -91,6 +91,30 @@ What is different behind the wall:
 
 Codex works differently, as described below.
 
+### polispec's own files
+
+While a folder is closed, a Claude Code shell command can read but not change, move, or remove the files the protection stands on, also when it builds their paths while it runs:
+
+- polispec's state folder, the ledger, the global shelf, `~/.config/polispec`, and `~/.config/rplugin`,
+- the running polispec, `~/.local/bin/polispec`, `~/.rplugins/polispec`, and polispec's data folder,
+- `~/.claude/settings.json`, `settings.local.json`, and `plugins`, `~/.codex/config.toml`, `hooks.json`, and `plugins`, and the project's `.claude` settings,
+- your shell start files, your git settings, your Ruby gem folders, and each folder of `PATH` that comes before `ruby`, `git`, or `bash` and that you can write.
+
+It cannot read the judge's token or the index keys, and it cannot signal a program it did not start. Edits with an edit tool are judged by your rules as before. This also means that while a folder is closed an agent's shell command cannot run `polispec apply`, install a plugin, or write any of the above; you do that in your own terminal. `ps` and `kill` in a command see only that command's own programs on Linux, and a command cannot signal a server that an earlier command started.
+
+While a folder is closed the hooks do not ask the warm judge, because nothing proves who answers on its port. Each judged call starts polispec, about 0.1 s more on the measured computer.
+
+Codex: a command is refused when the permission profile of the turn can write any of these files outside the project.
+
+Limits:
+
+- Linux cannot keep a file from being made where none is, except in the project's `.claude` folder. Create empty shell start files and settings files you care about before you close a folder.
+- On Linux a settings file that is a symbolic link can have the link replaced; its target stays protected.
+- A command can write the small record that carries its working folder to the next command. That folder is entered only if it can be entered behind the wall.
+- A program that already runs can be asked to write for the command: a container engine, the systemd user manager, or a terminal server.
+- The project's own Git settings can name programs that polispec's `git` calls may run.
+- Codex: the project's `.claude` settings are not checked.
+
 ### Files attached to a prompt
 
 Claude Code puts a file into the conversation when a prompt names it as `@path`, without a tool call. polispec reads the prompt first (`UserPromptSubmit` hook). A prompt that names a path into a closed folder is not sent. An attached file outside the folder that holds protected text is sent, and the session is recorded as having met that text. While the index of a folder is not usable, a prompt that attaches a file is not sent. `polispec doctor` reports a missing hook as `shield_prompt_missing`.

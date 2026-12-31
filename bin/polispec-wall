@@ -98,10 +98,45 @@ bind_places() {
   done
 }
 
+hold() {
+  local above="$1" chain_list=()
+  while above="${above%/*}" && [ -n "$above" ]; do chain_list=("$above" "${chain_list[@]+"${chain_list[@]}"}"); done
+  for above in "${chain_list[@]+"${chain_list[@]}"}"; do
+    case "$bound" in *"$newline$above$newline"*) continue ;; esac
+    bound="$bound$above$newline"
+    wall=("${wall[@]}" --dev-bind "$above" "$above")
+  done
+}
+
+guard_binds() {
+  local path entry
+  for path in "${keep[@]+"${keep[@]}"}" "${shut[@]+"${shut[@]}"}" "${open[@]+"${open[@]}"}" "${secret[@]+"${secret[@]}"}"; do
+    [ -e "$path" ] && hold "$path"
+  done
+  for path in "${shut[@]+"${shut[@]}"}"; do
+    [ -d "$path" ] || continue
+    wall=("${wall[@]}" --ro-bind "$path" "$path")
+    shopt -s nullglob dotglob
+    for entry in "$path"/*; do
+      [ -d "$entry" ] && [ ! -L "$entry" ] && wall=("${wall[@]}" --bind "$entry" "$entry")
+    done
+    shopt -u nullglob dotglob
+  done
+  for path in "${keep[@]+"${keep[@]}"}"; do
+    [ -e "$path" ] && [ ! -L "$path" ] && wall=("${wall[@]}" --ro-bind "$path" "$path")
+  done
+  for path in "${open[@]+"${open[@]}"}"; do
+    [ -d "$path" ] && wall=("${wall[@]}" --bind "$path" "$path")
+  done
+  for path in "${secret[@]+"${secret[@]}"}"; do
+    [ -f "$path" ] && [ ! -L "$path" ] && wall=("${wall[@]}" --ro-bind /dev/null "$path")
+  done
+}
+
 bubble() {
   local path above chain covered="$newline" bound="$newline"
-  wall=("$tool" --die-with-parent --dev-bind / /)
-  local -a wanted=() tops=() chain_list=()
+  wall=("$tool" --unshare-pid --dev-bind / / --proc /proc)
+  local -a wanted=() tops=()
   for path in "$@"; do
     [ -d "$path" ] || continue
     wanted[${#wanted[@]}]="$path"
@@ -120,16 +155,8 @@ bubble() {
     covered="$covered$path$newline"
     tops[${#tops[@]}]="$path"
   done
-  for path in "${tops[@]+"${tops[@]}"}"; do
-    chain_list=()
-    above="$path"
-    while above="${above%/*}" && [ -n "$above" ]; do chain_list=("$above" "${chain_list[@]+"${chain_list[@]}"}"); done
-    for above in "${chain_list[@]+"${chain_list[@]}"}"; do
-      case "$bound" in *"$newline$above$newline"*) continue ;; esac
-      bound="$bound$above$newline"
-      wall=("${wall[@]}" --dev-bind "$above" "$above")
-    done
-  done
+  for path in "${tops[@]+"${tops[@]}"}"; do hold "$path"; done
+  guard_binds
   for path in "${tops[@]+"${tops[@]}"}"; do
     wall=("${wall[@]}" --perms 0000 --tmpfs "$path" --remount-ro "$path")
   done
@@ -146,8 +173,9 @@ start() {
 }
 
 if [ "${1:-}" = --inside ]; then
-  shell="$2" level="$3" command="$4"
-  shift 4
+  streams="$2" shell="$3" level="$4" command="$5"
+  shift 5
+  [ "$streams" != moved ] || exec 0<&9 1>&7 2>&8 7>&- 8>&- 9<&-
   if open_way "$@"; then refuse "the wall did not hide $found; tell the owner of the folder"; fi
   start "$shell" "$level" "$command"
 fi
@@ -193,6 +221,10 @@ fi
 folders=()
 reals=()
 records=()
+keep=()
+shut=()
+open=()
+secret=()
 first=1
 while IFS= read -r line; do
   if [ "$first" = 1 ]; then
@@ -216,6 +248,10 @@ while IFS= read -r line; do
       records[${#records[@]}]="d:$path"
       ;;
     alias) records[${#records[@]}]="d:$path" ;;
+    keep) keep[${#keep[@]}]="$path" ;;
+    shut) shut[${#shut[@]}]="$path" ;;
+    open) open[${#open[@]}]="$path" ;;
+    secret) secret[${#secret[@]}]="$path" ;;
     file) records[${#records[@]}]="f:$path" ;;
     *) refuse "the list of closed folders is malformed" ;;
   esac
@@ -284,6 +320,21 @@ if [ -z "$tool" ]; then
     literal_chain "$path"
     literal_chain "$other"
   done
+  for path in "${keep[@]+"${keep[@]}"}"; do
+    other_name "$path"
+    profile="$profile(deny file-write* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+    literal_chain "$path"
+    literal_chain "$other"
+  done
+  for path in "${open[@]+"${open[@]}"}"; do
+    other_name "$path"
+    profile="$profile(allow file-write* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+  done
+  for path in "${secret[@]+"${secret[@]}"}"; do
+    other_name "$path"
+    profile="$profile(deny file-read* file-write* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+  done
+  profile="$profile(deny signal)(allow signal (target same-sandbox))"
   profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)(deny lsopen)"
   wall=("$sandbox" -p "$profile")
 else
@@ -324,7 +375,8 @@ if [ -n "$enterable" ]; then
   exec /bin/bash -p -c "$check" polispec-wall "$wanted"
 fi
 if trouble="$("${wall[@]}" /usr/bin/true 2>&1)"; then
-  exec "${wall[@]}" /bin/bash -p "$self" --inside "$shell" "$level" "$command" "${records[@]}"
+  [ -z "$tool" ] || exec "${wall[@]}" /bin/bash -p "$self" --inside moved "$shell" "$level" "$command" "${records[@]}" 7>&1 8>&2 9<&0 </dev/null >/dev/null 2>&1
+  exec "${wall[@]}" /bin/bash -p "$self" --inside kept "$shell" "$level" "$command" "${records[@]}"
   refuse "the wall could not be started"
 fi
 if ! out_of_reach "${records[@]}"; then

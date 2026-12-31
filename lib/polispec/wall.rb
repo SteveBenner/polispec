@@ -58,7 +58,7 @@ module Polispec
       File.join(State.home, "wall")
     end
 
-    def listing(folders)
+    def listing(folders, guarded = nil)
       require_relative "shield/index"
       lines = ["polispec-wall/1"]
       folders.each do |folder|
@@ -67,6 +67,7 @@ module Polispec
         probe = Shield::Index.new(folder).probe
         lines << line("file", probe) if probe
       end
+      guarded&.each_pair { |kind, paths| paths.each { |path| lines << line(kind.to_s, path) } }
       "#{lines.join("\n")}\n"
     end
 
@@ -76,8 +77,8 @@ module Polispec
       "#{kind} #{path}"
     end
 
-    def write_list(folders)
-      text = listing(folders)
+    def write_list(folders, guarded = nil)
+      text = listing(folders, guarded)
       digest = Digest::SHA256.hexdigest(text)
       file = File.join(state_dir, "list-#{digest[0, 24]}")
       return [file, digest] if File.file?(file) && Digest::SHA256.file(file).hexdigest == digest
@@ -95,15 +96,16 @@ module Polispec
       File.executable?("/bin/zsh") ? "/bin/zsh" : "/bin/bash"
     end
 
-    def command(script, folders, carry:)
+    def command(script, folders, carry:, cwd: Dir.pwd)
       raise Refused, "the wall's launcher is missing" unless File.executable?(LAUNCHER)
       raise Refused, "a closed folder holds polispec itself" if folders.any? { |folder| folder.under?(LAUNCHER) }
 
-      list, digest = write_list(folders)
+      require_relative "wall/guarded"
+      list, digest = write_list(folders, Guarded.paths(cwd))
       head = "#{quote(LAUNCHER)} --folders #{quote(list)} --digest #{digest} --shell #{quote(shell)}"
       return "#{head} -- #{quote(script)}" unless carry && script.match?(MOVES)
 
-      record = File.join(state_dir, "cwd-#{SecureRandom.hex(12)}")
+      record = File.join(state_dir, "cwd", SecureRandom.hex(12))
       "#{head} --record #{quote(record)} -- #{quote(script)}\n#{carried(head, record)}"
     end
 

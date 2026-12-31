@@ -1,5 +1,14 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # SPDX-License-Identifier: MIT
+if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
+  early="${XDG_STATE_HOME:-$HOME/.local/state}/polispec"
+  if [ -n "${POLISPEC_STATE_HOME:-}" ] && [ ! -e /etc/polispec/active.json ]; then early="$POLISPEC_STATE_HOME"; fi
+  newer="$(command -v bash 2>/dev/null)" || newer=""
+  if [ ! -e "$early/shield.active" ] && [ -n "$newer" ] && [ "$newer" != /bin/bash ] && [ -z "${POLISPEC_GUARD_BASH:-}" ]; then
+    export POLISPEC_GUARD_BASH=1
+    exec "$newer" "$0" "$@"
+  fi
+fi
 set -u
 unset GEM_HOME GEM_PATH RUBYOPT RUBYLIB
 tool_re='"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)"'
@@ -160,6 +169,18 @@ if [ -n "${POLISPEC_STATE_HOME:-}" ] && [ ! -e /etc/polispec/active.json ]; then
 export POLISPEC_GUARD_PATH="$self_dir/polispec-guard"
 shielded=0
 if [ -e "$state/shield.active" ]; then shielded=1; fi
+if [ "$shielded" = 1 ]; then
+  safe_path=""
+  loose_path=""
+  IFS=: read -r -a path_parts <<<"${PATH:-}"
+  for part in "${path_parts[@]+"${path_parts[@]}"}"; do
+    case "$part" in /*) ;; *) continue ;; esac
+    if [ -d "$part" ] && [ ! -w "$part" ]; then safe_path+="$part:"; else loose_path+="$part:"; fi
+  done
+  PATH="$safe_path$loose_path"
+  PATH="${PATH%:}"
+  export PATH GEM_PATH=/nonexistent
+fi
 input_limit=8388609
 if [ "$mode" = posttool ] && [ "$shielded" = 1 ]; then
   case "$harness" in claude | codex) shield_post=1; input_limit=33554433 ;; esac
@@ -250,6 +271,7 @@ usable() {
 }
 bin=""
 if [ -n "${POLISPEC_BIN:-}" ] && usable "$POLISPEC_BIN"; then bin="$POLISPEC_BIN"; fi
+if [ -z "$bin" ] && [ "$shielded" = 1 ] && [ -f "$self_dir/polispec" ] && [ -x "$self_dir/polispec" ]; then bin="$self_dir/polispec"; fi
 if [ -z "$bin" ]; then
   while IFS= read -r candidate; do
     if usable "$candidate"; then bin="$candidate"; break; fi
@@ -460,7 +482,7 @@ judge_attempt() {
   return 1
 }
 warm=0
-if [ "${POLISPEC_JUDGE:-on}" != off ] && [ "${BASH_VERSINFO[0]}" -ge 5 ] && [ "$mode" != prompt ]; then warm=1; fi
+if [ "${POLISPEC_JUDGE:-on}" != off ] && [ "${BASH_VERSINFO[0]}" -ge 5 ] && [ "$mode" != prompt ] && [ "$shielded" = 0 ]; then warm=1; fi
 code_cold=""
 if [ -n "$code_phase" ]; then
   if code_env_set; then

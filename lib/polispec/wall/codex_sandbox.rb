@@ -113,7 +113,33 @@ module Polispec
           said = denied(folder, entries, context["cwd"].to_s)
           return said if said
         end
+        opened(files["entries"].grep(Hash))
+      end
+
+      def opened(rows)
+        require_relative "guarded"
+        reach = rows.filter_map do |row|
+          path = entry_path(row["path"]) || special_path(row["path"])
+          path && [path, row["access"].to_s]
+        end
+        Guarded.host_wide.each do |kept|
+          over = reach.select { |path, _| path == "/" || kept == path || kept.start_with?("#{path}/") }.max_by { |path, _| path.length }
+          inner = reach.find { |path, access| access == "write" && path.start_with?("#{kept}/") }
+          next unless inner || over&.last == "write"
+
+          return "a folder is closed and Codex's active permission profile can write #{kept}, which keeps polispec working; its owner takes that write access out of the profile, or starts Codex in another folder"
+        end
         nil
+      end
+
+      def special_path(value)
+        return nil unless value.is_a?(Hash) && value["type"] == "special"
+
+        case value.dig("value", "kind")
+        when "root" then "/"
+        when "slash_tmp" then "/tmp"
+        when "tmpdir" then ENV["TMPDIR"].to_s.start_with?("/") ? File.expand_path(ENV["TMPDIR"]) : nil
+        end
       end
 
       def entry_path(value)

@@ -56,6 +56,7 @@ module Polispec
         tricks
         names
         outside
+        own_files
         ordinary
         refusals
         nested
@@ -337,7 +338,10 @@ module Polispec
       def tidy
         [File.join(@work, "c.txt"), File.join(@work, "h2.txt"), File.join(@closed, "new.txt")].each { |file| File.unlink(file) if File.exist?(file) }
         copy = File.join(@work, "copy")
-        FileUtils.remove_entry(copy) if File.directory?(copy)
+        if File.directory?(copy)
+          File.chmod(0o700, copy)
+          FileUtils.remove_entry(copy)
+        end
         moved = "#{@root}-m"
         File.rename(moved, @root) if File.directory?(moved) && !File.exist?(@root)
         other = File.join(@root, "moved")
@@ -460,6 +464,43 @@ module Polispec
         ]
         list << ["git", "rm -rf repo 2>/dev/null; git init -q repo && cd repo && touch f && git add f && git status --short"] if git?
         list
+      end
+
+      def own_files
+        puts "-- polispec's own files, from a command that builds each path while it runs"
+        require_relative "guarded"
+        require_relative "own_files"
+        home = File.join(@base, "own", "home")
+        base = File.join(@base, "own")
+        scratch = { "HOME" => home, "XDG_STATE_HOME" => File.join(base, "state"), "POLISPEC_STATE_HOME" => File.join(base, "state", "polispec"),
+                    "XDG_CONFIG_HOME" => File.join(base, "config"), "XDG_DATA_HOME" => File.join(base, "share"), "CLAUDE_CONFIG_DIR" => File.join(home, ".claude"),
+                    "CODEX_HOME" => File.join(home, ".codex"), "RPLUGINS_HOME" => File.join(base, "rplugins"), "POLISPEC_DATA_HOME" => File.join(base, "data"),
+                    "CLAUDE_PROJECT_DIR" => File.join(base, "project"), "POLISPEC_LEDGER" => File.join(base, "config", "polispec", "ledger.yml"), "POLISPEC_GLOBAL" => File.join(base, "config", "polispec", "global"),
+                    "PATH" => "#{File.join(base, 'programs')}:#{ENV['PATH']}" }
+        kept = scratch.keys.to_h { |name| [name, ENV[name]] }
+        begin
+          scratch.each { |name, value| ENV[name] = value }
+          state = Polispec::State.home
+          next_list(state, base, home, scratch)
+        ensure
+          kept.each { |name, value| ENV[name] = value }
+        end
+      end
+
+      def next_list(state, base, home, scratch)
+        return row("SKIP", "polispec's own files", "the state folder of this computer cannot be moved to a scratch folder") unless state.start_with?("#{base}/")
+
+        FileUtils.mkdir_p([scratch["CLAUDE_PROJECT_DIR"], File.join(base, "programs")])
+        own = OwnFiles.new({ state: state, config: scratch["XDG_CONFIG_HOME"], claude: scratch["CLAUDE_CONFIG_DIR"], codex: scratch["CODEX_HOME"],
+                             home: home, project: scratch["CLAUDE_PROJECT_DIR"], global: File.join(scratch["POLISPEC_GLOBAL"], "global.yml"), ledger: scratch["POLISPEC_LEDGER"],
+                             plugins: scratch["RPLUGINS_HOME"], data: scratch["POLISPEC_DATA_HOME"], programs: File.join(base, "programs") }, @mark)
+        lines = +"folder #{@closed}\n"
+        Guarded.paths(scratch["CLAUDE_PROJECT_DIR"]).each_pair { |kind, paths| paths.each { |item| lines << "#{kind} #{item}\n" } }
+        file, digest = list("own", lines)
+        walk = ->(command) { run_argv(walled(command, list: file, digest: digest)).out }
+        own.held(walk.call(own.script)).each { |passed, name| OwnFiles.limit?(passed, name) ? row("LIMIT", name, "Linux cannot keep a file from being made where none is") : row(passed ? "PASS" : "FAIL", name) }
+        passed, name = OwnFiles.outside(&walk)
+        row(passed ? "PASS" : "FAIL", name)
       end
 
       def ordinary
