@@ -2,6 +2,8 @@
 
 An agent cannot get into a closed folder. Text from a closed folder is withheld from tool results and refused in calls that would send it on. A host that closes no folder sees no change in any verdict.
 
+On a new Mac, follow [Close a folder on a new Mac](closed-folder-on-a-mac.md).
+
 ## Set it up on a fresh host
 
 1. Install polispec and its hooks for Claude Code or Codex. Refusing a call needs the PreToolUse hook. Withholding a result needs the PostToolUse hook. Codex asks you to approve a new hook (`/hooks`) before it runs.
@@ -17,7 +19,7 @@ An agent cannot get into a closed folder. Text from a closed folder is withheld 
          - /srv/records
      ```
 
-4. For a listed folder, build the text index at once with `polispec no-entry index`. A marked folder is met, remembered, and indexed the first time a call names it or searches above it.
+4. For a listed folder, build the text index at once with `polispec no-entry index`. A marked folder is met and remembered the first time a call names it or searches above it; until then the wall does not hide it and `polispec no-entry index` does not know it. Name it once, for example by asking an agent to list it, and then run `polispec no-entry index`.
 5. Check with `polispec no-entry status` and `polispec doctor`. `polispec explain Bash 'cd ~/private'` shows a verdict without running anything.
 
 The marker is quick and travels with the folder. The list is stronger: a search for markers below a large tree stops after 4,000 folders or 150 ms and then lets the call through, with the finding `no_entry_scan_truncated`. A listed path is always compared.
@@ -43,6 +45,7 @@ A call is refused when it:
 
 - names the folder or a path in it, as a working folder, an argument, a redirect, an assignment, or a value of a tool's input,
 - runs from a session inside the folder,
+- names it on a Mac through `/System/Volumes/Data`, or by file number below `/.vol/`,
 - reaches it through a symlink, a hard link, a glob, a brace expansion, a variable, or a text substitution made of `echo`, `printf`, `tr`, `rev`, `base64 -d`, or `xxd -r`,
 - mentions it in the command text, also quoted, joined, percent encoded, base64 encoded, or hex encoded,
 - runs a script, a Makefile, or a local program that mentions it,
@@ -109,6 +112,8 @@ It cannot read the judge's token or the index keys, and it cannot signal a progr
 
 While a folder is closed the hooks do not ask the warm judge, because nothing proves who answers on its port. Each judged call starts polispec, about 0.1 s more on the measured computer.
 
+The wall adds to each shell command the time to start `sandbox-exec` or `bwrap` and to set up one rule per held place. On a Mac, a command that took 2 ms took 38 ms behind a wall with the closed folder alone. On a Linux computer with 140 held places, the launcher took 0.24 s, and 0.03 s with the closed folder alone; a configuration with few skills and plugins holds about 50 places. `polispec no-entry selftest` prints both figures for your computer. Building the list of held places adds about 0.02 s to the hook.
+
 A settings file or folder that is a symbolic link, as dotfile setups often make, is held on a Mac together with what it points to. The Linux wall cannot hold a link, so while such a link stands among these places every shell command is refused, and the refusal and `polispec doctor` name it. Remove the link and move what it points to into its place. This includes the links that an rplugin install makes: `~/.local/bin/polispec`, `~/.rplugins`, and `~/.rplugins/polispec`. A link inside one of the folders above is held and needs no change.
 
 On Linux, a settings file of Claude Code, Codex, or polispec that does not exist is created empty before the first command behind the wall, with the folder it belongs in, so that a command cannot create its own.
@@ -133,7 +138,9 @@ A command can still leave a program that runs later, outside the wall, in these 
 
 - A script or program in the project that you, a build, a `git` hook or setting, or your editor runs.
 - A file that a held script or settings entry reads or calls but does not name, and a script that a shell start file sources.
-- A new `.mcp.json` in a project that has none. Claude Code asks before it uses one in an interactive session, but `claude -p`, Agent SDK sessions, and some bypass sessions load it without asking, and its documentation does not say that a changed entry is asked about again.
+- A new `.mcp.json` in a project that has none. Claude Code asks before it uses one in an interactive session, but `claude -p`, Agent SDK sessions, cloud sessions outside a project's threads, and a bypass session with `skipDangerousModePermissionPrompt` set load it without asking, and its documentation does not say that a changed entry is asked about again.
+- On a Mac, a script that a hook or settings entry names, when it lies in one of the folders that stay writable (`~/.claude/projects`, `todos`, `plans`, a background job's `tmp`, `~/.codex/memories`, `~/.codex/log`).
+- The missing target of a link that points nowhere, inside a held folder.
 - A project's `.codex` folder.
 - On Linux, a shell start file that does not exist yet.
 - Settings of your desktop, editor, `ssh`, or `fish`, and application launchers. On a Mac, preferences written with `defaults`.

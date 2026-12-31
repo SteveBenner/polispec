@@ -9,12 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Verdicts change for hosts with a closed folder, and a git push that was inspected in full no longer asks. Every other verdict is unchanged.
 
+Read this before you update a host that closes a folder. On Linux, every agent shell command is refused while a polispec, Claude Code, or Codex settings file or folder is reached through a symbolic link. Dotfile setups make such links, and so does an `rplugin install` of polispec. The refusal and `polispec doctor` name the link. On every system, an agent's shell command can no longer change `~/.claude`, `~/.codex`, or the other files listed in `docs/closed-folders.md`, so it cannot install a skill, a hook, or a plugin while a folder is closed.
+
 ### Added
 
 - One feature for closed folders, joining the catalog spec `no-entry` with folder protection for path entries. An agent cannot get into a closed folder, and text from it is withheld from tool results and refused in sends. See `docs/closed-folders.md`.
 - Subspec `no-entry/contents` with the rule `G-CLOSED-FOLDER-LEAK` (class `data.leak`).
 - A live path entry whose module has the key `no_entry` closes its folder without the catalog spec (`examples/modules/protected-folder.yml`).
 - `polispec no-entry index`, `status`, `open`, and `clear`.
+- A guide for closing a folder on a new Mac, with every limit in one place (`docs/closed-folder-on-a-mac.md`).
 - A marked folder that was met once is remembered and stays closed until the operator removes the marker and runs `polispec no-entry open PATH`.
 - The wall and the hooks never change into a closed folder outside the wall. The hook passes the resolved path to the launcher, the index is built by a separate process (`lib/polispec/shield/index_worker.rb`), and the send and search checks do not list or open a closed folder.
 - A `UserPromptSubmit` hook judges files attached to a Claude Code prompt with `@path`: a path into a closed folder is refused, and a file holding protected text marks the session.
@@ -33,6 +36,8 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 - While a folder is closed, `posttool` passes its output on for Claude Code and Codex, and a result that cannot be checked is withheld. The warm judge checks results up to 64 KiB and keeps the closed folder index in memory; a result passes only on an answer that names that call and that version.
 - Pictures and PDFs in results and sends are compared by digest and readable parts, not scanned as text. The index holds the folder's words too, so a large text is checked faster; it is rebuilt once.
 - A script's directory walk is judged by where it starts: a walk of a folder beside the closed one, a walking function named only in a string, and a listing that is not recursive are no longer refused. A request to this computer whose files cannot be checked in full is no longer refused; one to another host still is. The send check has one time budget of 5 s.
+- While a folder is closed, the file checks know the macOS names of a folder through `/System/Volumes/Data` and below `/.vol/`.
+- The wall adds time to each shell command for every file and folder it holds: about 38 ms with the closed folder alone on the measured Mac, and 0.24 s with 140 held places on the measured Linux computer. `polispec no-entry selftest` prints the figures of your computer.
 - `polispec no-entry selftest` proves a new launcher, `bin/polispec-wall`, that hides closed folders from a shell command with the operating system. macOS uses `sandbox-exec` and Linux uses `bubblewrap`. Without `bubblewrap`, shell commands are refused while a folder is closed, and doctor and the session start say so. The Linux wall hides the folders only: it does not keep a command from asking a running daemon or terminal server to read for it, and doctor says so. On macOS `open` does not work while a folder is closed.
 - `polispec no-entry selftest --guard` runs the real guard on the system path against a closed invented folder, also broken in several places and without Ruby.
 - While a folder is closed, every Claude Code shell command is rewritten to run behind the wall (`POLISPEC-WALL`). `Monitor`, other harnesses, and typing into a running Codex shell are refused, a Claude `Bash` deny or ask rule keeps applying to the command as written, and a result of a command that did not run behind the wall is withheld. Claude Code allow rules do not match the rewritten command, so it may prompt more. Codex commands are not rewritten.
@@ -40,7 +45,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 ### Fixed
 
-- While a folder is closed, a command can no longer change what starts a program outside the wall later: the whole Claude Code and Codex folders (with a few named folders left writable), `~/.claude.json`, scripts named by hooks, status line, key helpers, and MCP entries, service and autostart folders, and on macOS `crontab`, `at`, and `profiles`. Writable `PATH` folders that the hook had moved to the end of its own `PATH` are held again.
+- While a folder is closed, a command can no longer change what starts a program outside the wall later: the whole Claude Code and Codex folders (with a few named folders left writable), `~/.claude.json`, scripts named by hooks, status line, key helpers, and MCP entries, service and autostart folders, and on macOS `crontab`, `at`, `batch`, `profiles`, and `sfltool`. Git settings, shell start files, and Ruby gem folders are held too. Writable `PATH` folders that the hook had moved to the end of its own `PATH` are held again.
 - While a folder is closed, the `git` calls of the hooks start no program that a repository's settings name, and no working tree is read, so no filter runs.
 - While a folder is closed, a settings file or folder that is a symbolic link is held on macOS and refused on Linux with its name, missing Claude Code, Codex, and polispec settings files are created empty on Linux, and the sockets of container engines and tmux are refused on macOS. The offered Codex permission profile makes the project's `.claude` folder read-only, and doctor reports a project setting that turns the hooks off.
 - While a folder is closed, a shell command can no longer change polispec's state, ledger, shelf, settings, hook configuration, or programs, read the judge's token or the index key, or signal a program outside itself, and the hooks do not trust a warm judge. Before, a command that built those paths while it ran could make the guard allow everything.
