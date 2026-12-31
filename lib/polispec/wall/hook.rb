@@ -11,6 +11,9 @@ module Polispec
     module Hook
       EVENT = "PreToolUse"
       UNSUPPORTED = "a folder is closed and this tool's command cannot be run behind the wall; use the Bash tool"
+      SILENT_MODES = %w[dontAsk bypassPermissions].freeze
+      WOULD_ASK = "a folder is closed, and running this command behind the wall could skip Codex's own approval prompt; until that is proven not to happen, shell commands run only when Codex is set never to ask"
+      CODEX_RULES = "a folder is closed, and running this command behind the wall would hide it from your Codex exec rules, which forbid or prompt for some commands; shell commands are refused while both are in place"
       TYPED_REASON = "a folder is closed and typing into a running shell is refused, because that shell may have no wall; start a new command instead"
 
       Decision = Struct.new(:output, :denial, keyword_init: true)
@@ -60,6 +63,10 @@ module Polispec
 
         claude = harness == "claude"
         cwd = input.cwd.to_s.empty? ? Dir.pwd : input.cwd.to_s
+        unless claude
+          return refused(WOULD_ASK) unless SILENT_MODES.include?(input.permission_mode)
+          return refused(CODEX_RULES) if Permissions.codex_rules?(cwd)
+        end
         ruled = claude ? Permissions.verdict(script, cwd) : nil
         return refused("your Claude Code settings deny this command: #{ruled[1]}") if ruled && ruled[0] == "deny"
 

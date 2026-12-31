@@ -14,6 +14,7 @@ require_relative "shield/command"
 module Polispec
   module Wall
     TOOLS = ["/usr/bin/sandbox-exec", "/usr/bin/bwrap", "/bin/bwrap"].freeze
+    DAEMON_LIMIT = "the Linux wall hides closed folders from the command itself but does not stop a running daemon or terminal server, such as a container engine, the systemd user manager, or tmux, from reading them when the command asks it to"
     INSTALL_HINT = "a folder is closed and this computer has no wall, so shell commands are refused; on Linux the owner installs bubblewrap, for example with: sudo apt install bubblewrap"
     LAUNCHER = File.join(Polispec::ROOT, "bin", "polispec-wall")
     RULE_ID = "POLISPEC-WALL"

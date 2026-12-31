@@ -260,7 +260,7 @@ if [ -z "$tool" ]; then
     literal_chain "$path"
     literal_chain "$other"
   done
-  profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)"
+  profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)(deny lsopen)"
   wall=("$sandbox" -p "$profile")
 else
   for path in "${folders[@]}"; do

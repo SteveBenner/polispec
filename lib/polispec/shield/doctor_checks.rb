@@ -33,7 +33,9 @@ module Polispec
         folders.each { |folder| check_shield_folder(folder, findings) }
         check_shield_hooks(findings)
         require_relative "../wall"
-        findings << finding(nil, "shield_wall_missing", Wall::INSTALL_HINT) unless Wall.available? || Wall.closed(folders).empty?
+        walled = !Wall.closed(folders).empty?
+        findings << finding(nil, "shield_wall_missing", Wall::INSTALL_HINT) if walled && !Wall.available?
+        findings << finding(nil, "shield_wall_daemons", Wall::DAEMON_LIMIT).merge("severity" => "warn") if walled && Wall.available? && !File.executable?(Wall::TOOLS.first)
       rescue StandardError => error
         findings << finding(nil, "shield_unreadable", "#{error.class}: #{error.message}")
       end

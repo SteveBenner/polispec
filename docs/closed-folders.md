@@ -67,6 +67,23 @@ polispec keeps keyed hashes of the folder's text, never the text itself: each ru
 
 The separate data-loss guard (`polispec.exfil`) runs in the same hook. The stricter verdict wins and both reasons are recorded.
 
+## The wall: shell commands run with the folder hidden
+
+Reading a command's text cannot catch every disguise of a path, so while a folder is closed every Claude Code and Codex shell command also runs with the folder hidden by the operating system: `sandbox-exec` on macOS, `bubblewrap` on Linux (`sudo apt install bubblewrap`). Where no wall can be built, shell commands are refused. `polispec no-entry selftest` proves the wall on your computer, and `polispec no-entry selftest --guard` proves that the hook refuses and withholds when it is allowed, broken, or left without Ruby.
+
+What is different behind the wall:
+
+- `open` and other ways to start an app do not work while a folder is closed (macOS).
+- The command runs in a plain `shell -c`, without the aliases and functions of your interactive shell. In Claude Code, `cd` still carries over to the next command.
+- A file in the folder that has a second name outside it (a hard link) is not hidden.
+- A script written now and run later by you or a service runs outside the wall.
+- On Linux the wall does not stop a running daemon or terminal server (a container engine, the systemd user manager, tmux) from reading the folder when a command asks it to. Only the text checks stand there.
+- On Linux a command ended by a signal reports exit code 128 plus the signal number.
+- Claude Code checks your allow rules against the rewritten command, so it may ask more often. Your deny and ask rules for Bash still apply to the command as you wrote it.
+- `Monitor`, typing into a running Codex shell, and shell commands of other harnesses are refused.
+
+Codex is limited. Its shell commands run only when Codex is set never to ask for approval, and are refused when your Codex exec rules forbid or prompt for any command, because the rewritten command would pass both by. With Codex's own sandbox on, every command is refused on macOS. Neither setup is proven on a real Codex.
+
 ## Opening a folder again
 
 No pause, directory pause, exception, allow-once, or development mode lifts these two rules.
