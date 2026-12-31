@@ -35,12 +35,17 @@ module Polispec
       def pretool(calls:, cwd:, session_id:, parent: nil)
         analysis = nil
         wait_for_classifier(calls, cwd, session_id, parent)
+        load_readers(cwd)
         Timeout.timeout(BUDGET) do
           analysis = Sinks.analyze(calls, cwd)
           Check.new(analysis, session_id, parent).run
         end
       rescue Timeout::Error, StandardError, ScriptError => error
         unavailable(calls, analysis, error)
+      end
+
+      def load_readers(cwd)
+        Sinks.analyze([["Bash", { "command" => "true" }]], cwd)
       end
 
       def wait_for_classifier(calls, cwd, session_id, parent)

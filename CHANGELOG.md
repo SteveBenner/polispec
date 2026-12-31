@@ -26,6 +26,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 ### Changed
 
+- The send check loads its command readers before its 1.5 s budget starts, so a first send on a loaded computer no longer runs out of time on loading code.
 - With `no-entry` active, more calls are refused: walks that follow links into a closed folder, paths built by a simple text substitution, directory walks written in code from above, `ls $(ls)` and `xargs` fed from above or from a list file, container mounts of a folder above, `locate` and `globstar` patterns, `lsattr -R`, and a helper agent whose prompt holds closed text and names an outside address.
 - While a folder is closed, `posttool` passes its output on for Claude Code and Codex, and a result that cannot be checked is withheld. The warm judge checks results up to 64 KiB and keeps the closed folder index in memory; a result passes only on an answer that names that call and that version.
 - Pictures and PDFs in results and sends are compared by digest and readable parts, not scanned as text. The index holds the folder's words too, so a large text is checked faster; it is rebuilt once.
