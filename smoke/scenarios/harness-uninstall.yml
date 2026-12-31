@@ -34,7 +34,7 @@ fixture:
       exec "$polispec" "$@"
 steps:
   - name: build a scratch PATH directory with a fake socat, bwrap and claude
-    run: [sh, -c, 'd="$1/fakebin"; mkdir -p "$d"; for tool in ruby sh cat sed head dirname env git ls; do ln -sf "$(command -v $tool)" "$d/$tool"; done; printf "#!/bin/sh\nexit 0\n" > "$d/bwrap"; printf "#!/bin/sh\nexit 0\n" > "$d/socat"; printf "#!/bin/sh\necho 2.1.300\n" > "$d/claude"; chmod +x "$d/bwrap" "$d/socat" "$d/claude"; mkdir -p "$2/.claude"; cp "$1/home-seed/.claude/settings.json" "$2/.claude/settings.json"', sh, "{{files}}", "{{home}}"]
+    run: [sh, -c, 'd="$1/fakebin"; mkdir -p "$d"; for tool in ruby sh cat sed head dirname env git ls uname; do ln -sf "$(command -v $tool)" "$d/$tool"; done; printf "#!/bin/sh\nexit 0\n" > "$d/bwrap"; printf "#!/bin/sh\nexit 0\n" > "$d/socat"; printf "#!/bin/sh\necho 2.1.300\n" > "$d/claude"; chmod +x "$d/bwrap" "$d/socat" "$d/claude"; mkdir -p "$2/.claude"; cp "$1/home-seed/.claude/settings.json" "$2/.claude/settings.json"', sh, "{{files}}", "{{home}}"]
     expect:
       exit: 0
       files_exist: ["{{files}}/fakebin/socat", "{{home}}/.claude/settings.json"]
@@ -72,7 +72,7 @@ steps:
       exit: 0
       stdout_includes: ['"PreToolUse"']
   - name: the receipt is rewritten to belong to another uid
-    run: [sh, -c, 'cp "$1" "$1.orig" && sed -i "s/\"owner_uid\":[0-9]*/\"owner_uid\":4242424/g" "$1" && grep -q "\"owner_uid\":4242424" "$1" && echo rewritten', sh, "{{scratch}}/xdg-state/rplugin/polispec/harness_installations.jsonl"]
+    run: [sh, -c, 'cp "$1" "$1.orig" && ruby {{tree}}/smoke/portable/sed-inplace "s/\"owner_uid\":[0-9]*/\"owner_uid\":4242424/g" "$1" && grep -q "\"owner_uid\":4242424" "$1" && echo rewritten', sh, "{{scratch}}/xdg-state/rplugin/polispec/harness_installations.jsonl"]
     expect:
       exit: 0
       stdout_includes: [rewritten]

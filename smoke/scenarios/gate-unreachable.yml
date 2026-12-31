@@ -14,7 +14,7 @@ fixture:
         "VERSION": "0.1.0\n"
 steps:
   - name: the committed environments lose their deploy blocks and stable is published
-    run: [sh, -c, 'cp specs/polispec/environments.yml "$1" && sed -i "/^    deploy:$/,/^        run: /d" specs/polispec/environments.yml && git add specs/polispec/environments.yml && git commit -q -m nodeploy -- specs/polispec/environments.yml && git push -q origin main main:stable && git fetch -q origin && git branch -f stable origin/stable && echo 0.2.0 > VERSION && git add VERSION && git commit -q -m bump -- VERSION && git push -q origin main', sh, "{{scratch}}/environments.orig.yml"]
+    run: [sh, -c, 'cp specs/polispec/environments.yml "$1" && ruby {{tree}}/smoke/portable/sed-inplace "/^    deploy:$/,/^        run: /d" specs/polispec/environments.yml && git add specs/polispec/environments.yml && git commit -q -m nodeploy -- specs/polispec/environments.yml && git push -q origin main main:stable && git fetch -q origin && git branch -f stable origin/stable && echo 0.2.0 > VERSION && git add VERSION && git commit -q -m bump -- VERSION && git push -q origin main', sh, "{{scratch}}/environments.orig.yml"]
     cwd: "{{project.shop}}"
     env: { POLISPEC_OPERATOR: "1" }
     expect:

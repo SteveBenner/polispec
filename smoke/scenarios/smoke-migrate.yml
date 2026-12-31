@@ -81,7 +81,7 @@ steps:
       stderr_includes: ["SMOKE-TESTS.md already holds entries; nothing written"]
       files_exist: ["{{project.demo}}/smoke.yml"]
   - name: a source that was edited by hand is refused and nothing is written
-    run: [sh, -c, 'rm -f SMOKE-TESTS.md && sed -i "s/alpha works/alpha was edited/" smoke.yml']
+    run: [sh, -c, 'rm -f SMOKE-TESTS.md && ruby {{tree}}/smoke/portable/sed-inplace "s/alpha works/alpha was edited/" smoke.yml']
     cwd: "{{project.demo}}"
     expect:
       exit: 0

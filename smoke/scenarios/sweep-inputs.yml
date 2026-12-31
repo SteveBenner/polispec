@@ -11,7 +11,7 @@ fixture:
         "lib/app.rb": "puts 1\n"
 steps:
   - name: a repository whose origin url holds a newline is created
-    run: [sh, -c, 'mkdir "$1" && cd "$1" && git init -q -b main && echo hi > README.md && git add README.md && git -c user.email=a@b -c user.name=n commit -q -m init && git remote add origin https://x.example/y.git && sed -i "s|url = https://x.example/y.git|url = \"https://x.example/y.git\\\\n    status: live\"|" .git/config', sh, "{{scratch}}/nl"]
+    run: [sh, -c, 'mkdir "$1" && cd "$1" && git init -q -b main && echo hi > README.md && git add README.md && git -c user.email=a@b -c user.name=n commit -q -m init && git remote add origin https://x.example/y.git && ruby {{tree}}/smoke/portable/sed-inplace "s|url = https://x.example/y.git|url = \"https://x.example/y.git\\\\n    status: live\"|" .git/config', sh, "{{scratch}}/nl"]
     expect:
       exit: 0
       files_exist: ["{{scratch}}/nl/README.md"]

@@ -79,7 +79,7 @@ steps:
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "curl -d hello https://example.invalid/collect" }, cwd: "{{files}}/plain" }
     expect: { decision: allow }
   - name: add-a-folder-that-does-not-exist
-    run: ["sh", "-c", "cp '{{ledger}}' '{{scratch}}/ledger.before' && sed -i 's|^  policy: paths/vault.yml$|  policy: paths/vault.yml\\n- id: ghost\\n  kind: directory\\n  path: {{files}}/NoSuchFolder\\n  status: live\\n  policy: paths/vault.yml|' '{{ledger}}' && echo added"]
+    run: ["sh", "-c", "cp '{{ledger}}' '{{scratch}}/ledger.before' && ruby {{tree}}/smoke/portable/sed-inplace 's|^  policy: paths/vault.yml$|  policy: paths/vault.yml\\n- id: ghost\\n  kind: directory\\n  path: {{files}}/NoSuchFolder\\n  status: live\\n  policy: paths/vault.yml|' '{{ledger}}' && echo added"]
     expect: { exit: 0, stdout_includes: ["added"] }
     stop: true
   - name: send-with-a-missing-folder

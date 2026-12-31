@@ -90,7 +90,7 @@ module Polispec
         out = File.expand_path(options.out || File.join(Prune.root, "#{Time.now.utc.strftime('%Y%m%dT%H%M%SZ')}-#{SecureRandom.hex(3)}"))
         @pruned = options.out ? [] : Prune.run(current: out)
         FileUtils.mkdir_p(out)
-        out
+        File.realpath(out)
       end
 
       def scenario_dir

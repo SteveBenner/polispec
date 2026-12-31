@@ -30,7 +30,7 @@ steps:
       stdout_includes: ["created", "fresh/ledger.yml"]
       files_exist: ["{{scratch}}/fresh/ledger.yml"]
   - name: the ledger is 0600 in a 0700 directory
-    run: [sh, -c, 'test "$(stat -c %a "$1")" = 600 && test "$(stat -c %a "$(dirname "$1")")" = 700 && echo modes-ok', sh, "{{scratch}}/fresh/ledger.yml"]
+    run: [sh, -c, 'test "$(sh {{tree}}/smoke/portable/file-mode "$1")" = 600 && test "$(sh {{tree}}/smoke/portable/file-mode "$(dirname "$1")")" = 700 && echo modes-ok', sh, "{{scratch}}/fresh/ledger.yml"]
     expect:
       exit: 0
       stdout_includes: ["modes-ok"]

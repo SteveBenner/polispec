@@ -30,7 +30,7 @@ steps:
     parity: ignore
     expect: { decision: deny, rule: SMOKE-SCRATCH-ULIMIT }
   - name: the once-only record is private to the owner
-    run: [sh, -c, 'test "$(stat -c %a "$1"/rewrites/smoke)" = 600', sh, "{{scratch}}/state"]
+    run: [sh, -c, 'test "$(sh {{tree}}/smoke/portable/file-mode "$1"/rewrites/smoke)" = 600', sh, "{{scratch}}/state"]
     parity: ignore
     expect: { exit: 0 }
   - name: a different session may be rewritten for the same line

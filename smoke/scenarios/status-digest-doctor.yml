@@ -103,7 +103,7 @@ steps:
       stdout_includes: ['"runtime":{"kind":']
       stdout_excludes: ['"project":"shop","kind":"repo_missing"', '"project":"shop","kind":"policy_missing"', '"project":"shop","kind":"policy_invalid"', '"project":"shop","kind":"policy_unreadable"', '"project":"shop","kind":"health_required"', '"project":"shop","kind":"gate_unreachable"', '"project":"shop","kind":"layers_invalid"', '"project":"shop","kind":"profile_check"', '"project":"shop","kind":"roster_missing"', '"project":"shop","kind":"agents_drift"', '"project":"shop","kind":"not_live"', '"project":"shop","kind":"package_upgrade_available"', '"project":"shop","kind":"package_file_drift"']
   - name: the trust ref is changed so a deploying environment has no health check
-    run: [sh, -c, 'git checkout -q stable && sed -i "/^      health:$/,/^        run: /d" specs/polispec/environments.yml && git add specs/polispec/environments.yml && git commit -q -m nohealth -- specs/polispec/environments.yml && git checkout -q main']
+    run: [sh, -c, 'git checkout -q stable && ruby {{tree}}/smoke/portable/sed-inplace "/^      health:$/,/^        run: /d" specs/polispec/environments.yml && git add specs/polispec/environments.yml && git commit -q -m nohealth -- specs/polispec/environments.yml && git checkout -q main']
     cwd: "{{project.shop}}"
     expect:
       exit: 0

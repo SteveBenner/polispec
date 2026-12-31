@@ -25,7 +25,7 @@ steps:
       exit: 0
       stdout_includes: ["recorded inc_", "(major,"]
   - name: the ledger holds two lines in a private file
-    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 2 && grep -q "\"schema\":\"polispec.incident/v1\"" "$1" && grep -q "\"caught_by\":\"R-DEV-REWRITE\"" "$1" && grep -q "\"escaped\":true" "$1" && test "$(stat -c %a "$1")" = 600', sh, "{{scratch}}/state/incidents.jsonl"]
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 2 && grep -q "\"schema\":\"polispec.incident/v1\"" "$1" && grep -q "\"caught_by\":\"R-DEV-REWRITE\"" "$1" && grep -q "\"escaped\":true" "$1" && test "$(sh {{tree}}/smoke/portable/file-mode "$1")" = 600', sh, "{{scratch}}/state/incidents.jsonl"]
     expect: { exit: 0 }
   - name: list prints both incidents with their details
     run: ["{{polispec}}", incident, list]

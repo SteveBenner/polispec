@@ -64,7 +64,7 @@ module Polispec
         Prune.run(current: out) unless requested
         FileUtils.mkdir_p(File.dirname(out))
         Dir.mkdir(out, 0o700)
-        out
+        File.realpath(out)
       end
 
       def inner_args(options, out)

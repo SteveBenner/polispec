@@ -70,7 +70,7 @@ steps:
       exit: [0, 1]
       stdout_excludes: ["agents_drift"]
   - name: the trust ref is moved to a different environments file
-    run: [sh, -c, 'git checkout -q stable && sed -i "s/exposure: public/exposure: tailnet/" specs/polispec/environments.yml && git add specs/polispec/environments.yml && git commit -q -m drift -- specs/polispec/environments.yml && git checkout -q main']
+    run: [sh, -c, 'git checkout -q stable && ruby {{tree}}/smoke/portable/sed-inplace "s/exposure: public/exposure: tailnet/" specs/polispec/environments.yml && git add specs/polispec/environments.yml && git commit -q -m drift -- specs/polispec/environments.yml && git checkout -q main']
     cwd: "{{project.shop}}"
     expect:
       exit: 0

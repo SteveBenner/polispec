@@ -105,7 +105,7 @@ steps:
       exit: [0, 1]
       stdout_excludes: ["judgments_chain_broken"]
   - name: a tampered record fails verify and doctor reports the chain
-    run: [sh, -c, 'sed -i "1s/\"rendered\":\"deny\"/\"rendered\":\"none\"/" "$1" && "$2" judgments verify; code=$?; "$2" doctor | grep -q judgments_chain_broken && test "$code" -eq 1', sh, "{{scratch}}/state/judgments.jsonl", "{{polispec}}"]
+    run: [sh, -c, 'ruby {{tree}}/smoke/portable/sed-inplace "1s/\"rendered\":\"deny\"/\"rendered\":\"none\"/" "$1" && "$2" judgments verify; code=$?; "$2" doctor | grep -q judgments_chain_broken && test "$code" -eq 1', sh, "{{scratch}}/state/judgments.jsonl", "{{polispec}}"]
     expect:
       exit: 0
       stdout_includes: ["digest_mismatch"]

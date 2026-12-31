@@ -33,7 +33,7 @@ steps:
       exit: 0
       stdout_includes: ['"schema":"polispec.module/v1","errors":[]']
   - name: the clinic example is installed on main and published to the trust ref
-    run: [sh, -c, 'cp "$1/examples/clinic/policy.yml" "$1/examples/clinic/environments.yml" specs/polispec/ && mkdir -p specs/polispec/modules && cp "$1/examples/clinic/modules/"*.yml specs/polispec/modules/ && cp specs/polispec/policy.yml "$2" && sed -i "s/^  - patient-data/  - patient-data\n  - shared-note/" specs/polispec/policy.yml && cp specs/polispec/policy.yml "$2.shared" && git add specs/polispec && git commit -q -m clinic -- specs/polispec && git branch -f stable main && git log --oneline | head -1', sh, "{{tree}}", "{{scratch}}/policy.orig.yml"]
+    run: [sh, -c, 'cp "$1/examples/clinic/policy.yml" "$1/examples/clinic/environments.yml" specs/polispec/ && mkdir -p specs/polispec/modules && cp "$1/examples/clinic/modules/"*.yml specs/polispec/modules/ && cp specs/polispec/policy.yml "$2" && ruby {{tree}}/smoke/portable/sed-inplace "s/^  - patient-data/  - patient-data\n  - shared-note/" specs/polispec/policy.yml && cp specs/polispec/policy.yml "$2.shared" && git add specs/polispec && git commit -q -m clinic -- specs/polispec && git branch -f stable main && git log --oneline | head -1', sh, "{{tree}}", "{{scratch}}/policy.orig.yml"]
     cwd: "{{project.clinic}}"
     env: { POLISPEC_OPERATOR: "1" }
     expect:
@@ -67,7 +67,7 @@ steps:
       decision: deny
       rule: R-PROD-GIT
   - name: the required parameter calendar is removed from the include
-    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && sed -i "s/calendar: \[bin\/clinic-calendar, open-hours, --json\], //" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m missing -- specs/polispec/policy.yml && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
+    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && ruby {{tree}}/smoke/portable/sed-inplace "s/calendar: \[bin\/clinic-calendar, open-hours, --json\], //" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m missing -- specs/polispec/policy.yml && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
     cwd: "{{project.clinic}}"
     env: { POLISPEC_OPERATOR: "1" }
     expect:
@@ -93,7 +93,7 @@ steps:
       exit: 1
       stderr_includes: ["policy_invalid: module release-train: parameter calendar is required"]
   - name: an unknown parameter is passed to the include
-    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && sed -i "s/lead_minutes: 60 }/lead_minutes: 60, bogus: 1 }/" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m unknown -- specs/polispec/policy.yml && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
+    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && ruby {{tree}}/smoke/portable/sed-inplace "s/lead_minutes: 60 }/lead_minutes: 60, bogus: 1 }/" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m unknown -- specs/polispec/policy.yml && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
     cwd: "{{project.clinic}}"
     env: { POLISPEC_OPERATOR: "1" }
     expect:
@@ -104,7 +104,7 @@ steps:
       exit: 0
       stdout_includes: ["  error: module release-train: unknown parameter bogus"]
   - name: a mistyped parameter is passed to the include
-    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && sed -i "s/soak_hours: 24/soak_hours: many/" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m mistyped -- specs/polispec/policy.yml && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
+    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && ruby {{tree}}/smoke/portable/sed-inplace "s/soak_hours: 24/soak_hours: many/" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m mistyped -- specs/polispec/policy.yml && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
     cwd: "{{project.clinic}}"
     env: { POLISPEC_OPERATOR: "1" }
     expect:
@@ -115,7 +115,7 @@ steps:
       exit: 0
       stdout_includes: ["  error: module release-train: parameter soak_hours must be integer"]
   - name: an include of a module that exists nowhere
-    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && sed -i "s/^  - patient-data/  - no-such-module/" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m nomodule -- specs/polispec/policy.yml && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
+    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && ruby {{tree}}/smoke/portable/sed-inplace "s/^  - patient-data/  - no-such-module/" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m nomodule -- specs/polispec/policy.yml && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
     cwd: "{{project.clinic}}"
     env: { POLISPEC_OPERATOR: "1" }
     expect:
@@ -126,7 +126,7 @@ steps:
       exit: 0
       stdout_includes: ["  error: module no-such-module: not found in "]
   - name: two local modules include each other
-    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && sed -i "s/^  - patient-data/  - cycle-a/" specs/polispec/policy.yml && printf "%s\n" "schema: polispec.module/v1" "name: cycle-a" "summary: first" "includes: [cycle-b]" > specs/polispec/modules/cycle-a.yml && printf "%s\n" "schema: polispec.module/v1" "name: cycle-b" "summary: second" "includes: [cycle-a]" > specs/polispec/modules/cycle-b.yml && git add specs/polispec -A && git commit -q -m cycle -- specs/polispec && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
+    run: [sh, -c, 'cp "$1" specs/polispec/policy.yml && ruby {{tree}}/smoke/portable/sed-inplace "s/^  - patient-data/  - cycle-a/" specs/polispec/policy.yml && printf "%s\n" "schema: polispec.module/v1" "name: cycle-a" "summary: first" "includes: [cycle-b]" > specs/polispec/modules/cycle-a.yml && printf "%s\n" "schema: polispec.module/v1" "name: cycle-b" "summary: second" "includes: [cycle-a]" > specs/polispec/modules/cycle-b.yml && git add specs/polispec -A && git commit -q -m cycle -- specs/polispec && git branch -f stable main', sh, "{{scratch}}/policy.orig.yml.shared"]
     cwd: "{{project.clinic}}"
     env: { POLISPEC_OPERATOR: "1" }
     expect:

@@ -15,13 +15,13 @@ steps:
     run: [sh, -c, 'ruby -I "$1/lib" -r polispec -e "Polispec::Events.emit(\"polispec.web\", { \"n\" => 1 })" && test -s "$2/events.jsonl" && test -z "$(ls "$2" | grep "^events\..*\.jsonl")"', sh, "{{tree}}", "{{scratch}}/state"]
     expect: { exit: 0 }
   - name: the log grows to 140 MB
-    run: [sh, -c, 'pad=$(head -c 900 /dev/zero | tr "\0" x); yes "{\"ts\":\"2026-01-01T00:00:00Z\",\"kind\":\"polispec.web\",\"plugin\":\"polispec\",\"payload\":{\"pad\":\"$pad\"}}" | head -n 146720 >> "$1/events.jsonl" && test "$(stat -c %s "$1/events.jsonl")" -gt 134217728', sh, "{{scratch}}/state"]
+    run: [sh, -c, 'pad=$(head -c 900 /dev/zero | tr "\0" x); yes "{\"ts\":\"2026-01-01T00:00:00Z\",\"kind\":\"polispec.web\",\"plugin\":\"polispec\",\"payload\":{\"pad\":\"$pad\"}}" | head -n 146720 >> "$1/events.jsonl" && test "$(sh {{tree}}/smoke/portable/file-size "$1/events.jsonl")" -gt 134217728', sh, "{{scratch}}/state"]
     expect: { exit: 0 }
   - name: an event from a shell limited to 128 MB files survives and starts a fresh log
     run: [bash, -c, 'ulimit -f 131072; ruby -I "$1/lib" -r polispec -e "Polispec::Events.emit(\"polispec.web\", { \"n\" => 2 })" && test "$(wc -l < "$2/events.jsonl")" -eq 1 && grep -q "\"n\":2" "$2/events.jsonl"', sh, "{{tree}}", "{{scratch}}/state"]
     expect: { exit: 0 }
   - name: the old log is one private compressed file that still holds every line
-    run: [sh, -c, 'set -- "$1"/events.*.jsonl.gz; test "$#" -eq 1 && test "$(stat -c %a "$1")" = 600 && test "$(gzip -dc "$1" | wc -l)" -eq 146721 && test ! -e "${1%.gz}" && test ! -e "$1.tmp"', sh, "{{scratch}}/state"]
+    run: [sh, -c, 'set -- "$1"/events.*.jsonl.gz; test "$#" -eq 1 && test "$(sh {{tree}}/smoke/portable/file-mode "$1")" = 600 && test "$(gzip -dc "$1" | wc -l)" -eq 146721 && test ! -e "${1%.gz}" && test ! -e "$1.tmp"', sh, "{{scratch}}/state"]
     expect: { exit: 0 }
   - name: the space limit deletes the oldest files first and keeps the newest
     run: [sh, -c, 'truncate -s 700000000 "$2/events.20250101T000000000Z.jsonl.gz" && truncate -s 700000000 "$2/events.20250201T000000000Z.jsonl.gz" && head -c 17000000 /dev/zero >> "$2/events.jsonl" && ruby -I "$1/lib" -r polispec -e "Polispec::Events.emit(\"polispec.web\", { \"n\" => 3 })" && test ! -e "$2/events.20250101T000000000Z.jsonl.gz" && test -e "$2/events.20250201T000000000Z.jsonl.gz" && test "$(ls "$2"/events.*.jsonl.gz | wc -l)" -eq 3', sh, "{{tree}}", "{{scratch}}/state"]

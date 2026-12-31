@@ -31,7 +31,7 @@ steps:
       exit: 0
       stdout_includes: ["\"permissionDecision\":\"ask\""]
   - name: the ask log holds one asked row naming the session, the tool use id, the project, the tier and the rule
-    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 1 && grep -q "\"event\":\"asked\"" "$1" && grep -q "\"tool_use_id\":\"toolu_first\"" "$1" && grep -q "\"session_id\":\"ask-s1\"" "$1" && grep -q "\"project\":\"shop\"" "$1" && grep -q "\"tier\":\"live\"" "$1" && grep -q "\"rendered\":\"ask\"" "$1" && grep -q "\"judgment_id\":\"jdg_" "$1" && test "$(stat -c %a "$1")" = 600', sh, "{{scratch}}/state/asks.jsonl"]
+    run: [sh, -c, 'test "$(wc -l < "$1")" -eq 1 && grep -q "\"event\":\"asked\"" "$1" && grep -q "\"tool_use_id\":\"toolu_first\"" "$1" && grep -q "\"session_id\":\"ask-s1\"" "$1" && grep -q "\"project\":\"shop\"" "$1" && grep -q "\"tier\":\"live\"" "$1" && grep -q "\"rendered\":\"ask\"" "$1" && grep -q "\"judgment_id\":\"jdg_" "$1" && test "$(sh {{tree}}/smoke/portable/file-mode "$1")" = 600', sh, "{{scratch}}/state/asks.jsonl"]
     expect: { exit: 0 }
   - name: an event for another tool use id leaves the stand-in unstarted
     run: ["{{tree}}/bin/polispec-guard", posttool, --harness, claude-code]

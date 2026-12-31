@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: MIT
+
+program = ARGV[0].gsub(/\\(.)/m) { Regexp.last_match(1) == "n" ? "\\\n" : Regexp.last_match(0) }
+text = IO.popen(["sed", program, ARGV[1]], "rb", &:read)
+abort "sed failed on #{ARGV[1]}" unless $?.success?
+File.binwrite(ARGV[1], text)

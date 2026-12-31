@@ -92,7 +92,7 @@ steps:
       exit: 0
       json: { schema: polispec.plan/v1, classification: neutral, needs_confirm: false }
   - name: a rule is added on main
-    run: [sh, -c, 'sed -i "s/^  - { id: R-DEV, match: { env: dev }, verdict: allow }/  - { id: R-NEW, match: { env: prod, class: [fs.delete] }, verdict: deny, reason: \"new\" }\n&/" specs/polispec/policy.yml && git diff --stat | tail -1']
+    run: [sh, -c, 'ruby {{tree}}/smoke/portable/sed-inplace "s/^  - { id: R-DEV, match: { env: dev }, verdict: allow }/  - { id: R-NEW, match: { env: prod, class: [fs.delete] }, verdict: deny, reason: \"new\" }\n&/" specs/polispec/policy.yml && git diff --stat | tail -1']
     cwd: "{{project.shop}}"
     expect:
       exit: 0
@@ -103,7 +103,7 @@ steps:
       exit: 0
       stdout_includes: ["classification: tightening; needs_confirm: false", "tighten: shop adds rule repo/R-NEW", "policy shop: rules +1", "-> deny R-NEW", "journal: 1 replayed, 0 changed"]
   - name: a plan that does not validate is refused
-    run: [sh, -c, 'cp specs/polispec/policy.yml "$1" && sed -i "s/class: \[fs.delete\]/class: [fs.nothing]/" specs/polispec/policy.yml && "$0" plan project:shop; code=$?; cp "$1" specs/polispec/policy.yml; exit $code', "{{polispec}}", "{{scratch}}/policy.backup.yml"]
+    run: [sh, -c, 'cp specs/polispec/policy.yml "$1" && ruby {{tree}}/smoke/portable/sed-inplace "s/class: \[fs.delete\]/class: [fs.nothing]/" specs/polispec/policy.yml && "$0" plan project:shop; code=$?; cp "$1" specs/polispec/policy.yml; exit $code', "{{polispec}}", "{{scratch}}/policy.backup.yml"]
     cwd: "{{project.shop}}"
     expect:
       exit: 1
@@ -120,7 +120,7 @@ steps:
       exit: 0
       json: { classification: tightening }
   - name: a rule is removed and another added so the plan is mixed
-    run: [sh, -c, 'sed -i "/id: R-TEST-REWRITE/d; s/^  - { id: R-DEV, match: { env: dev }, verdict: allow }/  - { id: R-NEW2, match: { env: prod, class: [data.copy] }, verdict: deny, reason: \"new two\" }\n&/" specs/polispec/policy.yml && git diff --stat | tail -1']
+    run: [sh, -c, 'ruby {{tree}}/smoke/portable/sed-inplace "/id: R-TEST-REWRITE/d; s/^  - { id: R-DEV, match: { env: dev }, verdict: allow }/  - { id: R-NEW2, match: { env: prod, class: [data.copy] }, verdict: deny, reason: \"new two\" }\n&/" specs/polispec/policy.yml && git diff --stat | tail -1']
     cwd: "{{project.shop}}"
     expect:
       exit: 0
@@ -156,7 +156,7 @@ steps:
       decision: deny
       rule: R-PROD-GIT
   - name: a plan replays the journaled push and shows it loosening
-    run: [sh, -c, 'sed -i "s/verdict: deny, reason: \"the production branch moves/verdict: allow, reason: \"the production branch moves/" specs/polispec/policy.yml && "$0" plan project:shop', "{{polispec}}"]
+    run: [sh, -c, 'ruby {{tree}}/smoke/portable/sed-inplace "s/verdict: deny, reason: \"the production branch moves/verdict: allow, reason: \"the production branch moves/" specs/polispec/policy.yml && "$0" plan project:shop', "{{polispec}}"]
     cwd: "{{project.shop}}"
     expect:
       exit: 0

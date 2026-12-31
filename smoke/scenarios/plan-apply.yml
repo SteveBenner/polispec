@@ -58,7 +58,7 @@ steps:
       exit: 0
       json: { classification: neutral, needs_confirm: false }
   - name: the project policy is loosened on main
-    run: [sh, -c, 'sed -i "s/verdict: deny, reason: \"the production branch moves/verdict: allow, reason: \"the production branch moves/" specs/polispec/policy.yml && git diff --stat']
+    run: [sh, -c, 'ruby {{tree}}/smoke/portable/sed-inplace "s/verdict: deny, reason: \"the production branch moves/verdict: allow, reason: \"the production branch moves/" specs/polispec/policy.yml && git diff --stat']
     cwd: "{{project.shop}}"
     expect:
       exit: 0

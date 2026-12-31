@@ -1,0 +1,2 @@
+#!/bin/sh
+exec ruby -e 'puts format("%o", File.stat(ARGV[0]).mode & 0o7777)' -- "$1"

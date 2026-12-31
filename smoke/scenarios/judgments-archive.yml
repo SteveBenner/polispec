@@ -27,7 +27,7 @@ steps:
     run: ["{{polispec}}", judgments, archive]
     expect: { exit: 0, stdout_includes: ["compressed 3 files older than 30d", "every copy matched its original"] }
   - name: the originals are gone, the copies are private, the recent and active files are untouched, and no byte changed
-    run: [sh, -c, 'cd "$1" && test "$(ls judgments.*.jsonl.gz | wc -l)" -eq 3 && test "$(ls judgments.*.jsonl | wc -l)" -eq 1 && test -s judgments.jsonl && test "$(stat -c %a judgments.20250101T000000000Z.jsonl.gz)" = 600 && test -z "$(ls | grep "\.tmp$")" && (gzip -dc judgments.*.jsonl.gz; cat judgments.*.jsonl judgments.jsonl) | sha256sum | cmp - "$2/before"', sh, "{{scratch}}/state", "{{files}}"]
+    run: [sh, -c, 'cd "$1" && test "$(ls judgments.*.jsonl.gz | wc -l)" -eq 3 && test "$(ls judgments.*.jsonl | wc -l)" -eq 1 && test -s judgments.jsonl && test "$(sh {{tree}}/smoke/portable/file-mode judgments.20250101T000000000Z.jsonl.gz)" = 600 && test -z "$(ls | grep "\.tmp$")" && (gzip -dc judgments.*.jsonl.gz; cat judgments.*.jsonl judgments.jsonl) | sha256sum | cmp - "$2/before"', sh, "{{scratch}}/state", "{{files}}"]
     expect: { exit: 0 }
   - name: the checkpoint still matches, so the next check resumes instead of starting over
     run: [ruby, -I, "{{tree}}/lib", -r, polispec, -e, 'J = Polispec::Judgments; s = J.capture; w = J.resume(s["files"], false); r = J.verify(schema: false); puts "resumed=#{w ? w["count"] : "no"} ok=#{r["ok"]} records=#{r["records"]}"']

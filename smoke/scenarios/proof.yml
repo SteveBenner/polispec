@@ -55,8 +55,8 @@ steps:
         trusted_producers:
           - { id: host-scenario, key: "$key", kind: host }
         EOF
-        sed -i 's/mode: "off"/mode: "report"/' specs/polispec/policy.yml
-        sed -i 's/run: polispec-placeholder-health-check-replace-it-in-specs-polispec-environments-yml/run: "true"/' specs/polispec/environments.yml
+        ruby {{tree}}/smoke/portable/sed-inplace 's/mode: "off"/mode: "report"/' specs/polispec/policy.yml
+        ruby {{tree}}/smoke/portable/sed-inplace 's/run: polispec-placeholder-health-check-replace-it-in-specs-polispec-environments-yml/run: "true"/' specs/polispec/environments.yml
         git add specs lib
         git commit -q -m manifest
         git push -q origin main main:stable
@@ -98,8 +98,8 @@ steps:
         trusted_producers:
           - { id: host-scenario, key: "$key", kind: host }
         EOF
-        sed -i 's/mode: "off"/mode: "enforce"/' specs/polispec/policy.yml
-        sed -i 's/run: polispec-placeholder-health-check-replace-it-in-specs-polispec-environments-yml/run: "true"/' specs/polispec/environments.yml
+        ruby {{tree}}/smoke/portable/sed-inplace 's/mode: "off"/mode: "enforce"/' specs/polispec/policy.yml
+        ruby {{tree}}/smoke/portable/sed-inplace 's/run: polispec-placeholder-health-check-replace-it-in-specs-polispec-environments-yml/run: "true"/' specs/polispec/environments.yml
         git add specs lib
         git commit -q -m manifest
         git push -q origin main main:stable

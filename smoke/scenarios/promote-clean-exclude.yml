@@ -16,7 +16,7 @@ fixture:
         "DECISIONS.md": "# Decisions\n"
 steps:
   - name: stable is published, main is bumped, and the session-record paths change
-    run: [sh, -c, 'sed -i "s/run: polispec-placeholder-health-check-replace-it-in-specs-polispec-environments-yml/run: \"true\"/" specs/polispec/environments.yml && git add specs/polispec/environments.yml && git commit -q -m health -- specs/polispec/environments.yml && git push -q origin main main:stable && git fetch -q origin && git branch -f stable origin/stable && echo 0.2.0 > VERSION && git add VERSION && git commit -q -m bump -- VERSION && git push -q origin main && echo "{}" >> .tellem/sessions/s1.jsonl && echo "{}" > .tellem/sessions/s2.jsonl && echo row >> DECISIONS.md && git status --porcelain']
+    run: [sh, -c, 'ruby {{tree}}/smoke/portable/sed-inplace "s/run: polispec-placeholder-health-check-replace-it-in-specs-polispec-environments-yml/run: \"true\"/" specs/polispec/environments.yml && git add specs/polispec/environments.yml && git commit -q -m health -- specs/polispec/environments.yml && git push -q origin main main:stable && git fetch -q origin && git branch -f stable origin/stable && echo 0.2.0 > VERSION && git add VERSION && git commit -q -m bump -- VERSION && git push -q origin main && echo "{}" >> .tellem/sessions/s1.jsonl && echo "{}" > .tellem/sessions/s2.jsonl && echo row >> DECISIONS.md && git status --porcelain']
     cwd: "{{project.shop}}"
     env: { POLISPEC_OPERATOR: "1" }
     parity: ignore
@@ -30,7 +30,7 @@ steps:
       json: { ok: false, error: { code: gate_failed, payload: { gate_id: G-CLEAN } } }
       stdout_includes: [".tellem/", "DECISIONS.md"]
   - name: the policy on stable lists the session-record paths under exclude
-    run: [sh, -c, 'sed -i "s|{ id: G-CLEAN, builtin: clean_tree }|{ id: G-CLEAN, builtin: clean_tree, exclude: [.tellem, DECISIONS.md] }|" specs/polispec/policy.yml && grep -c "exclude: \[.tellem, DECISIONS.md\]" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m exclude -- specs/polispec/policy.yml && git push -q origin main main:stable && git fetch -q origin && git branch -f stable origin/stable']
+    run: [sh, -c, 'ruby {{tree}}/smoke/portable/sed-inplace "s|{ id: G-CLEAN, builtin: clean_tree }|{ id: G-CLEAN, builtin: clean_tree, exclude: [.tellem, DECISIONS.md] }|" specs/polispec/policy.yml && grep -c "exclude: \[.tellem, DECISIONS.md\]" specs/polispec/policy.yml && git add specs/polispec/policy.yml && git commit -q -m exclude -- specs/polispec/policy.yml && git push -q origin main main:stable && git fetch -q origin && git branch -f stable origin/stable']
     cwd: "{{project.shop}}"
     env: { POLISPEC_OPERATOR: "1" }
     parity: ignore
