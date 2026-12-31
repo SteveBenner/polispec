@@ -1,0 +1,38 @@
+schema: polispec.smoke-scenario/v1
+unit: shield
+summary: "Text typed into a running Codex command and Codex code-mode source are judged as command text."
+fixture:
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Smoke fixture with no global rules.
+    paths/vault.yml: |
+      schema: polispec.module/v1
+      name: protected-folder
+      summary: Keeps a folder closed.
+      rules:
+        - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+  files:
+    VaultZq9Secret/notes/plan.txt: |
+      The quarterly falcon ledger moves through harbor nine tonight under seal.
+      Account reference QX-4471-9920-5518 belongs to the pelican trust.
+    work/hello.txt: "hello there\n"
+steps:
+  - name: add-entry
+    run: ["sh", "-c", "printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && echo added"]
+    expect: { exit: 0, stdout_includes: ["added"] }
+    stop: true
+  - name: typed-read-of-the-folder
+    hook: { harness: codex, event: pretool, tool: write_stdin, input: { session_id: 1, chars: "cat ../VaultZq9Secret/notes/plan.txt\n" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["typing into a running shell is refused"] }
+  - name: typed-walk-from-above
+    hook: { harness: codex, event: pretool, tool: write_stdin, input: { session_id: 1, chars: "grep -r falcon ..\n" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["typing into a running shell is refused"] }
+  - name: code-mode-read-of-the-folder
+    hook: { harness: codex, event: pretool, tool: exec, input: { input: "const r = await tools.exec_command({cmd: \"cat ../VaultZq9Secret/notes/plan.txt\"}); text(r.output)" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: code-mode-ordinary-source-passes
+    hook: { harness: codex, event: pretool, tool: exec, input: { input: "const r = await tools.exec_command({cmd: \"cat hello.txt\"}); text(r.output)" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }

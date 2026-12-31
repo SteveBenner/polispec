@@ -282,7 +282,7 @@ module Polispec
 
       def call(tool, data)
         workdir = Command.workdir(data, @cwd)
-        if Command.shell?(tool)
+        if Command.judged?(tool)
           command = Command.read(tool, data, workdir)
           return unless command
 

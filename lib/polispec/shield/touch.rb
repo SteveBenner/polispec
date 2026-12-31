@@ -67,7 +67,7 @@ module Polispec
       def call(tool, data)
         workdir = Command.workdir(data, @cwd)
         [@cwd, workdir].uniq.each { |dir| path(dir, "/") }
-        if Command.shell?(tool)
+        if Command.judged?(tool)
           shell(tool, data, workdir)
         else
           other(tool, data, workdir)

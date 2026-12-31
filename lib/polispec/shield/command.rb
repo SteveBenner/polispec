@@ -54,10 +54,24 @@ module Polispec
       BUILDERS = %w[make gmake just rake].freeze
       PACKAGE_RUNNERS = %w[npm pnpm yarn].freeze
 
+      TYPED = { "write_stdin" => %w[chars], "exec" => %w[input code source] }.freeze
+
       module_function
+
+      def typed(tool, data)
+        keys = TYPED[tool.to_s.downcase]
+        return nil unless keys
+        return data if data.is_a?(String)
+
+        data.is_a?(Hash) ? keys.filter_map { |key| data[key] }.grep(String).first : nil
+      end
 
       def shell?(tool)
         Classify::Support::BASH_TOOLS.include?(tool.to_s.downcase) || tool.to_s == "Monitor"
+      end
+
+      def judged?(tool)
+        shell?(tool) || TYPED.key?(tool.to_s.downcase)
       end
 
       def workdir(data, cwd)
@@ -68,7 +82,7 @@ module Polispec
       end
 
       def text_of(tool, data)
-        text = Classify::Support.command_text(tool, data)
+        text = Classify::Support.command_text(tool, data) || typed(tool, data)
         text ||= data["command"] if data.is_a?(Hash) && data["command"].is_a?(String)
         text && Decode.clean(text)
       end
