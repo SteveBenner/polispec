@@ -28,8 +28,9 @@ module Polispec
       too_many: "the files of the call were too large to check: more files or data than the check covers",
       leak_text: "the call holds protected text",
       leak_file: "a local file of the call holds protected text",
-      leak_session: "this session met protected text",
-      index: "the index of the folder is missing or not usable; its owner runs `polispec no-entry index %s` to build it"
+      leak_session: "this session met protected text; its owner lets it send again with `polispec no-entry clear %n`",
+      index: "the index of the folder is missing or not usable; its owner runs `polispec no-entry index %s` to build it, and `polispec no-entry clear %n` for a session whose result was withheld meanwhile",
+      absent: "the closed folder %p of entry %s does not exist, so nothing can be checked against it; its owner creates the folder or removes the entry"
     }.freeze
 
     Folder = Struct.new(:id, :path, :real, :dev, :ino, :kinds, :nocase, :stray, :origin) do
@@ -378,9 +379,23 @@ module Polispec
       File.rename(temp, path)
     end
 
-    def action(folder, klass, digest, note = nil, extra = {})
+    def clearable(session)
+      session.to_s[/\A[\w.-]{1,128}\z/] || "SESSION"
+    end
+
+    def absent?(folder)
+      File.stat(folder.path)
+      false
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      require_relative "shield/index"
+      !Index.new(folder).built?
+    rescue SystemCallError
+      false
+    end
+
+    def action(folder, klass, digest, note = nil, extra = {}, session = nil)
       text = "#{folder.origin == :entry ? 'entry' : 'folder'} #{folder.id}, call #{digest.to_s.sub('sha256:', '')[0, 12]}"
-      text = "#{text}; #{NOTES[note].sub('%s', folder.id.to_s)}" if note && NOTES[note]
+      text = "#{text}; #{NOTES[note].gsub(/%[spn]/, '%s' => folder.id.to_s, '%p' => folder.path.to_s, '%n' => clearable(session))}" if note && NOTES[note]
       why = format(REASONS.fetch(folder.origin), folder.path)
       Action.new(class: klass, env_hint: { "path" => folder.path, "shield" => folder.id, "barred" => why, "entry" => folder.origin == :entry }.merge(extra), raw: text)
     end
@@ -430,7 +445,7 @@ module Polispec
 
       detect(crashes) do
         require_relative "shield/leak"
-        Leak.new(folders, calls, cwd, input.session_id).run.each { |folder, note| actions << action(folder, LEAK, digest, note, mcp_hint(input.tool_name)) }
+        Leak.new(folders, calls, cwd, input.session_id).run.each { |folder, note| actions << action(folder, LEAK, digest, note, mcp_hint(input.tool_name), input.session_id) }
       end
       failure = partial.failure
       unless crashes.empty?

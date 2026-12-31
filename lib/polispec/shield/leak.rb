@@ -323,7 +323,9 @@ module Polispec
 
       def unindexed
         faulty = @folders.select { |folder| Index.fault(folder) }
-        unfinished(faulty, :index) unless faulty.empty?
+        gone, unready = faulty.partition { |folder| Shield.absent?(folder) }
+        unfinished(gone, :absent) unless gone.empty?
+        unfinished(unready, :index) unless unready.empty?
       end
 
       def usable(folders)
@@ -373,7 +375,7 @@ module Polispec
       def session(applies)
         return unless applies
 
-        @folders.each { |folder| hit(folder, :leak_session) if Seen.met?(@session, folder.id) }
+        @folders.each { |folder| hit(folder, :leak_session) if Seen.met?(@session, folder.id) && !Shield.absent?(folder) }
       end
 
       def open_folders(folders)

@@ -20,7 +20,8 @@ module Polispec
       def output
         loaded = ledger
         folders, unknown = Shield.result_folders(loaded)
-        return unchecked(JSON.parse(@raw)) if !@wrapped && !Wall.closed(Shield.load(loaded).first).empty?
+        closed = @wrapped ? [] : Wall.closed(Shield.load(loaded).first)
+        return unchecked(JSON.parse(@raw), closed) unless closed.empty?
         return nil if folders.empty? && !unknown
 
         data = JSON.parse(@raw)
@@ -43,16 +44,16 @@ module Polispec
         data["session_id"] || data["sessionId"]
       end
 
-      def unchecked(data)
-        Seen.record(session(data), "*", "posttool", 0)
+      def unchecked(data, folders = [])
+        Seen.record(session(data), "*", "posttool", 0) if folders.empty? || !folders.all? { |folder| Shield.absent?(folder) }
         @enforce ? Unchecked.output(@harness, data) : nil
       end
 
       def check(data, folders, response)
-        report = Withhold.check(folders, response, data["tool_name"])
+        report = Withhold.check(folders, response, data["tool_name"], session(data))
         return nil unless report
 
-        report.folders.each { |folder| Seen.record(session(data), folder.id, data["tool_name"], report.count) }
+        report.folders.reject { |folder| Shield.absent?(folder) }.each { |folder| Seen.record(session(data), folder.id, data["tool_name"], report.count) }
         Events.emit("polispec.finding", project: nil, kind: "shield_withheld",
                                         detail: "path #{report.folders.map(&:id).join(', ')}: a #{data['tool_name']} result #{report.unfinished ? 'could not be checked' : 'held protected text'}", policy_source: nil)
         report
@@ -64,7 +65,7 @@ module Polispec
         report = check(data, folders, data["tool_response"])
         return nil unless report && @enforce
 
-        return block(Withhold.sentence(report.folders, report.unfinished, report.unindexed)) if @harness == "codex"
+        return block(Withhold.sentence(report.folders, report.unfinished, report.unindexed, session(data))) if @harness == "codex"
 
         Unchecked.specific("PostToolUse", "updatedToolOutput" => report.response)
       end
@@ -73,7 +74,7 @@ module Polispec
         report = check(data, folders, [data["error"], data["tool_response"]].compact)
         return nil unless report && @enforce
 
-        text = Withhold.sentence(report.folders, true, report.unindexed) if report.unfinished
+        text = Withhold.sentence(report.folders, true, report.unindexed, session(data)) if report.unfinished
         text ||= "[POLISPEC] The failed call's output holds text from the protected folder of entry #{report.folders.map(&:id).join(', ')}. Do not use, repeat or store that text. #{OWNER_STEP}"
         @harness == "codex" ? block(text) : Unchecked.specific(Unchecked::FAILURE_EVENT, "additionalContext" => text)
       end

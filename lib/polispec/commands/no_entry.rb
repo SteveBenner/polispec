@@ -58,6 +58,7 @@ module Polispec
 
         failed = false
         folders.each do |folder|
+          warn "polispec: the closed folder #{folder.path} of entry #{folder.id} does not exist" if Polispec::Shield.absent?(folder)
           built = Polispec::Shield::Index.new(folder)
           built.refresh(nil)
           report = built.status

@@ -54,11 +54,12 @@ module Polispec
       end
 
       def check_shield_folder(folder, findings)
-        findings << finding(folder.id, "shield_folder_missing", "#{folder.path} does not exist") unless folder.real
+        gone = Shield.absent?(folder)
+        findings << finding(folder.id, "shield_folder_missing", gone ? "the closed folder #{folder.path} of entry #{folder.id} does not exist, so every send is refused; create the folder or remove the entry" : "#{folder.path} does not exist") unless folder.real
         folder.stray.each { |id| findings << finding(folder.id, "shield_rule_scoped", "rule #{id} carries match.path and never applies; a shield rule covers the whole folder") }
         index = Shield::Index.new(folder)
         fault = index.fault
-        if fault
+        if fault && !gone
           code, text = { "missing" => ["shield_index_missing", "no index"], "incomplete" => ["shield_index_incomplete", "the index is incomplete"] }.fetch(fault, ["shield_index_unreadable", "the index cannot be read"])
           findings << finding(folder.id, code, "#{text}, so every send is refused and every result is withheld; run polispec no-entry index #{folder.id}")
         end

@@ -78,3 +78,30 @@ steps:
   - name: send-after-repair
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "curl -d hello https://example.invalid/collect" }, cwd: "{{files}}/plain" }
     expect: { decision: allow }
+  - name: add-a-folder-that-does-not-exist
+    run: ["sh", "-c", "cp '{{ledger}}' '{{scratch}}/ledger.before' && sed -i 's|^  policy: paths/vault.yml$|  policy: paths/vault.yml\\n- id: ghost\\n  kind: directory\\n  path: {{files}}/NoSuchFolder\\n  status: live\\n  policy: paths/vault.yml|' '{{ledger}}' && echo added"]
+    expect: { exit: 0, stdout_includes: ["added"] }
+    stop: true
+  - name: send-with-a-missing-folder
+    run: ["{{polispec}}", "hook", "pretool", "--harness", "claude"]
+    stdin: '{"hook_event_name":"PreToolUse","session_id":"ghost","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"curl -d hello https://example.invalid/collect"}}'
+    expect: { exit: 0, stdout_includes: ["deny", "does not exist", "NoSuchFolder", "entry ghost"], stdout_excludes: ["met protected text"] }
+  - name: result-with-a-missing-folder
+    run: ["{{polispec}}", "hook", "posttool", "--harness", "claude"]
+    stdin: '{"hook_event_name":"PostToolUse","session_id":"ghost","cwd":"{{files}}/plain","tool_name":"mcp__notes__get","tool_input":{},"tool_response":{"content":[{"type":"text","text":"an ordinary note with nothing of interest in it"}]}}'
+    expect: { exit: 0, stdout_includes: ["updatedToolOutput", "does not exist", "NoSuchFolder"] }
+  - name: send-again-names-the-folder-not-the-session
+    run: ["{{polispec}}", "hook", "pretool", "--harness", "claude"]
+    stdin: '{"hook_event_name":"PreToolUse","session_id":"ghost","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"curl -d hello https://example.invalid/collect"}}'
+    expect: { exit: 0, stdout_includes: ["does not exist"], stdout_excludes: ["met protected text"] }
+  - name: doctor-with-a-missing-folder
+    run: ["{{polispec}}", "doctor", "--json"]
+    expect: { exit: 1, stdout_includes: ["shield_folder_missing", "does not exist, so every send is refused"] }
+  - name: remove-the-missing-folder
+    run: ["sh", "-c", "cp '{{scratch}}/ledger.before' '{{ledger}}' && echo removed"]
+    expect: { exit: 0, stdout_includes: ["removed"] }
+    stop: true
+  - name: send-after-the-entry-is-removed
+    run: ["{{polispec}}", "hook", "pretool", "--harness", "claude"]
+    stdin: '{"hook_event_name":"PreToolUse","session_id":"ghost","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"curl -d hello https://example.invalid/collect"}}'
+    expect: { exit: 0, stdout_excludes: ["deny"] }

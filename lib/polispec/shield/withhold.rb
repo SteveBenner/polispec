@@ -17,21 +17,30 @@ module Polispec
 
       module_function
 
-      def sentence(folders, unfinished, unindexed = false)
+      def sentence(folders, unfinished, unindexed = false, session = nil)
         names = folders.map(&:id).join(", ")
-        return "[POLISPEC] This output was withheld: the index of the protected folder of entry #{names} is missing or not usable, so it could not be checked. Its owner runs `polispec no-entry index` to build it. #{OWNER_STEP}" if unindexed
+        return "[POLISPEC] This output was withheld: #{unusable(folders, session)} #{OWNER_STEP}" if unindexed
 
         why = unfinished ? "it could not be checked for text of the protected folder of entry #{names}" : "it holds text from the protected folder of entry #{names}"
         "[POLISPEC] This output was withheld: #{why}. #{OWNER_STEP}"
       end
 
-      def check(folders, response, tool = "")
+      def unusable(folders, session)
+        gone, unready = folders.partition { |folder| Shield.absent?(folder) }
+        said = gone.map { |folder| "the closed folder #{folder.path} of entry #{folder.id} does not exist, so the output could not be checked. Its owner creates the folder or removes the entry." }
+        unless unready.empty?
+          said << "the index of the protected folder of entry #{unready.map(&:id).join(', ')} is missing or not usable, so the output could not be checked. Its owner runs `polispec no-entry index` to build it, and `polispec no-entry clear #{Shield.clearable(session)}` to let this session send again."
+        end
+        said.join(" ")
+      end
+
+      def check(folders, response, tool = "", session = nil)
         leaves = []
         blocks = {}.compare_by_identity
         walk(response, [], tool.to_s, blocks) { |signature, value| leaves << [signature, value] }
         faulty = folders.select { |folder| Index.fault(folder) }
         unless faulty.empty?
-          return Report.new(folders: faulty, response: withheld(tool, response, sentence(faulty, true, true), nil, blocks), count: leaves.length, unfinished: true, unindexed: true)
+          return Report.new(folders: faulty, response: withheld(tool, response, sentence(faulty, true, true, session), nil, blocks), count: leaves.length, unfinished: true, unindexed: true)
         end
 
         strings = leaves.filter_map { |_, value| value if value.is_a?(String) }
