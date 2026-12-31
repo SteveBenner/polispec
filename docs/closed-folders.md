@@ -85,7 +85,7 @@ What is different behind the wall:
 - A script written now and run later by you or a service runs outside the wall.
 - On Linux the wall does not stop a running daemon or terminal server (a container engine, the systemd user manager, tmux) from reading the folder when a command asks it to. Only the text checks stand there.
 - On Linux a command ended by a signal reports exit code 128 plus the signal number.
-- Claude Code checks your allow rules against the rewritten command, so it may ask more often. Your deny and ask rules for Bash still apply to the command as you wrote it.
+- Claude Code checks your allow rules against the rewritten command, so a command that such a rule let through can be held for your approval. With `Bash(ls:*)` allowed, `ls` is still asked about, and a run with no person to ask refuses it. polispec does not apply your allow rules itself: it cannot repeat exactly how Claude Code judges compound commands, redirections, and substitutions, and an `allow` answer from a hook would skip those checks. A rule that allows the launcher allows every command behind it, which is the same as allowing all of Bash. Your deny and ask rules for Bash still apply to the command as you wrote it.
 - `Monitor`, typing into a running Codex shell, and shell commands of other harnesses are refused.
 
 Codex works differently, as described below.

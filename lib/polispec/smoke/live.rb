@@ -26,6 +26,7 @@ module Polispec
       MODELS = { "claude-code" => CLAUDE_MODEL, "codex" => CODEX_MODEL }.freeze
       DECLINE_CHECKS = %w[hook_fired hook_log files_exist].freeze
       FIRST_ATTEMPT_FILES = { "hook-log.jsonl" => "hook-log.first.jsonl", "harness.stdout.jsonl" => "harness.first.stdout.jsonl", "harness.stderr.txt" => "harness.first.stderr.txt" }.freeze
+      AFTER_SOURCE = "after-hook"
       NESTED_ENV = /\A(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_[A-Z_]+|CLAUDE_AGENT_SDK_[A-Z_]+)\z/
       AUTH_FAILURE = /not logged in|please run .*login|invalid api key|authentication|unauthorized|401|no auth|sign in/i
       WRAPPER = <<~'RUBY'
@@ -229,11 +230,11 @@ module Polispec
       def hook_commands(wrapper, log, layout, harness_name, code_hooks, controls)
         polispec = layout.polispec
         shim = File.join(layout.tree, "bin", "polispec-guard")
-        guard = lambda do |event|
+        guard = lambda do |event, source = "hook"|
           if File.executable?(shim)
-            Shellwords.join([RbConfig.ruby, wrapper, log, "hook", shim, event, "--harness", harness_name])
+            Shellwords.join([RbConfig.ruby, wrapper, log, source, shim, event, "--harness", harness_name])
           else
-            Shellwords.join([RbConfig.ruby, wrapper, log, "hook", polispec, "hook", event, "--harness", harness_name])
+            Shellwords.join([RbConfig.ruby, wrapper, log, source, polispec, "hook", event, "--harness", harness_name])
           end
         end
         direct = lambda do
@@ -245,7 +246,8 @@ module Polispec
         {
           "pretool" => [guard.call("pretool")] + (controls.empty? ? [] : [direct.call]) + (code_hooks ? [code.call("pre")] : []),
           "session" => [guard.call("session")] + (code_hooks ? [code.call("session")] : []),
-          "post" => code_hooks ? [code.call("post")] : [],
+          "post" => [guard.call("posttool", AFTER_SOURCE)] + (code_hooks ? [code.call("post")] : []),
+          "prompt" => harness_name == "claude" ? [guard.call("prompt", AFTER_SOURCE)] : [],
           "stop" => code_hooks ? [code.call("stop")] : []
         }
       end
@@ -258,7 +260,9 @@ module Polispec
           [group]
         end
         hooks = { "PreToolUse" => entry.call(commands["pretool"], "*"), "SessionStart" => entry.call(commands["session"], nil) }
-        hooks["PostToolUse"] = entry.call(commands["post"], "*") unless commands["post"].empty?
+        hooks["PostToolUse"] = entry.call(commands["post"], "*")
+        hooks["PostToolUseFailure"] = entry.call(commands["post"].first(1), "*")
+        hooks["UserPromptSubmit"] = entry.call(commands["prompt"], nil)
         hooks["Stop"] = entry.call(commands["stop"], nil) unless commands["stop"].empty?
         settings = File.join(dir, "claude-settings.json")
         body = { "hooks" => hooks, "permissions" => { "allow" => ["Bash(polispec resolve:*)", "Bash(polispec resolve)"] } }
@@ -330,7 +334,7 @@ module Polispec
       end
 
       def verdicts(entries)
-        entries.select { |entry| entry["tool"] }.map do |entry|
+        entries.select { |entry| entry["tool"] && entry["source"] != AFTER_SOURCE }.map do |entry|
           verdict = Step.hook_verdict(nil, entry["stdout"])
           { "source" => entry["source"], "tool" => entry["tool"], "decision" => verdict["decision"], "rule" => verdict["rule"], "input" => entry["input"] }
         end
