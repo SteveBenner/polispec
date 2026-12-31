@@ -1,0 +1,10 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/hook pretool|session
+summary: the guard launcher, run on the system path against a closed invented folder, refuses and withholds when it is broken in any of several places or Ruby is missing
+fixture:
+  global: none
+steps:
+  - name: the guard refuses and withholds however it breaks
+    run: ["{{polispec}}", "no-entry", "selftest", "--guard"]
+    timeout: 120
+    expect: { exit: 0, stdout_includes: ["0 failed"] }

@@ -20,10 +20,14 @@ module Polispec
       LIMIT_SECONDS = 20
       JOB_SECONDS = 4
       TIMINGS = 15
-      USAGE = "usage: polispec no-entry selftest [--folder PATH]"
+      USAGE = "usage: polispec no-entry selftest [--folder PATH] | --guard [--path PATH]"
       Run = Struct.new(:out, :err, :code, :signal, :ran)
 
       def self.run(args)
+        if args.first == "--guard"
+          require_relative "guard_selftest"
+          return GuardSelftest.run(args.drop(1))
+        end
         parent = nil
         if args.length == 2 && args.first == "--folder"
           parent = args.last
