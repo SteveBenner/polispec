@@ -54,6 +54,11 @@ Read this before you update a host that closes a folder. On Linux, every agent s
 - Three false refusals are gone: `find .. -maxdepth 1` above a closed folder, a `'..'` used only in a membership test beside a directory walk, and a folder name in the query or pattern of an MCP search tool.
 - Ordinary results of 100 KB to 2 MB are no longer withheld as unchecked so often: the check's time grows with the size of the result, and reading words and tokens costs less. A result of 2 MB made mostly of base64 or hashes can still be withheld because it could not be checked in time.
 - A large result that is mostly encoded text, such as 500 KB of base64 lines, is checked in less time. The check finds the same text as before.
+- A project is governed when the ledger names its repository, environments folder, or worktrees through a link, and so are data folders, secret files, unit files, and checkouts that a policy names through a link. Before, writes and commits to such a production checkout were allowed. An environment folder that is itself a link is recognised too.
+- On a Mac, a token written to `/var/tmp`, and a write to the protected polispec folders by their `/private` names, are recognised.
+- A process started without a locale reads files and arguments as UTF-8. Before, on a Mac a fresh project counted as drifted, the judge did not come up, and `polispec harness parse` refused its sentence.
+- The `polispec` command starts when `GEM_HOME`, `GEM_PATH`, or `RUBYLIB` point at the gems of another Ruby.
+- `polispec explain` no longer stops with a TypeError on Ruby 2.6.
 - A file or folder that cannot be read no longer counts as clean: a send that uses it, or a script that cannot be read, is refused because the check could not finish.
 - While a folder is closed, an agent cannot stop or start the judge of the guard. When the check itself fails, a glob that could reach a closed folder is refused without listing the folder.
 - Git commands that read the content of a repository which tracks files of a closed folder are refused, including `git show REV:path`, `log -p`, `diff`, `cat-file`, `grep REV`, `archive REV`, `clone`, `worktree add`, `bundle`, and `format-patch`.

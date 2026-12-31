@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 require_relative "hook_memo"
+require_relative "path_forms"
 
 module Polispec
   class Ledger
@@ -229,17 +230,19 @@ module Polispec
     end
 
     def worktree_root(entry, real)
-      patterns = entry.worktree_globs.map { |glob| File.expand_path(glob) }
+      patterns = entry.worktree_globs.flat_map { |glob| PathForms.globs(glob) }
       return nil if patterns.empty?
 
       ancestors(real).select { |dir| patterns.any? { |glob| File.fnmatch?(glob, dir, File::FNM_PATHNAME | File::FNM_DOTMATCH) } }.last
     end
 
     def env_checkout(entry, real)
-      base = File.join(envs_root, entry.id)
-      return nil unless under?(real, base)
+      bases = PathForms.of(File.join(envs_root, entry.id))
+      base = bases.find { |candidate| under?(real, candidate) }
+      return real.sub(%r{\A#{Regexp.escape(base)}/?}, "").split("/").first if base
 
-      real.sub(%r{\A#{Regexp.escape(base)}/?}, "").split("/").first
+      name = PathForms.linked_child(bases.last, real)
+      name == "dev" ? nil : name
     end
 
     def ancestors(real)

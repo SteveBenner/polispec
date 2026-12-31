@@ -9,6 +9,7 @@ require_relative "classify/shell"
 require_relative "layers"
 require_relative "predicates"
 require_relative "scratch_cap"
+require_relative "path_forms"
 require_relative "text_match"
 require_relative "native_settings"
 require_relative "hook_memo"
@@ -915,9 +916,10 @@ module Polispec
       def spec_path_hit?(abs, spec, recursive = false)
         dirs = Array((spec["data"] || {})["dirs"]).map { |dir| canonical(File.expand_path(dir)) }
         globs = (Array(spec["unit_files"]) + Array(spec["env_files"]) + Array(spec["secrets"])).reject { |glob| Polispec::Engine.store_ref?(glob) }
-        return true if dirs.any? { |dir| under?(abs, dir) } || globs.any? { |glob| File.fnmatch?(File.expand_path(glob), abs, File::FNM_PATHNAME | File::FNM_DOTMATCH) }
+        patterns = globs.flat_map { |glob| PathForms.globs(glob) }
+        return true if dirs.any? { |dir| under?(abs, dir) } || patterns.any? { |glob| File.fnmatch?(glob, abs, File::FNM_PATHNAME | File::FNM_DOTMATCH) }
 
-        recursive && globs.any? { |glob| glob_below?(File.expand_path(glob), abs) }
+        recursive && patterns.any? { |glob| glob_below?(glob, abs) }
       end
 
       def glob_below?(glob, abs)

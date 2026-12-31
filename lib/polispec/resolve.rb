@@ -4,6 +4,7 @@
 require_relative "classify/commands/support"
 require_relative "layers"
 require_relative "git_safe"
+require_relative "path_forms"
 
 module Polispec
   module Resolve
@@ -140,8 +141,8 @@ module Polispec
       end
 
       def ledger_file?(path)
-        full = File.expand_path(path)
-        full == ledger.path || full == Ledger.default_path
+        full = PathForms.of(path)
+        [ledger.path, Ledger.default_path].compact.any? { |own| (PathForms.of(own) & full).any? }
       end
 
       def by_secret(path)
@@ -191,8 +192,8 @@ module Polispec
       def binding_kind(spec, full)
         return :secrets if Array(spec["secrets"]).any? { |glob| path_glob?(glob, full) }
         return :unit if (Array(spec["unit_files"]) + Array(spec["env_files"])).any? { |glob| path_glob?(glob, full) }
-        return :data if Array(spec.dig("data", "dirs")).any? { |dir| inside?(full, File.expand_path(dir)) }
-        return :checkout if spec["checkout"] && spec["checkout"] != "repo" && inside?(full, File.expand_path(spec["checkout"]))
+        return :data if Array(spec.dig("data", "dirs")).any? { |dir| PathForms.of(dir).any? { |root| inside?(full, root) } }
+        return :checkout if spec["checkout"] && spec["checkout"] != "repo" && PathForms.of(spec["checkout"]).any? { |root| inside?(full, root) }
 
         nil
       end
@@ -200,10 +201,11 @@ module Polispec
       def path_glob?(glob, full)
         return false if glob.to_s.include?(":") && !glob.to_s.start_with?("~", "/")
 
-        pattern = File.expand_path(glob)
-        return inside?(full, pattern.delete_suffix("/**")) if pattern.end_with?("/**")
+        PathForms.globs(glob).any? do |pattern|
+          next inside?(full, pattern.delete_suffix("/**").gsub(/\\(.)/) { Regexp.last_match(1) }) if pattern.end_with?("/**")
 
-        File.fnmatch?(pattern, full, File::FNM_PATHNAME | File::FNM_DOTMATCH | File::FNM_EXTGLOB)
+          File.fnmatch?(pattern, full, File::FNM_PATHNAME | File::FNM_DOTMATCH | File::FNM_EXTGLOB)
+        end
       end
 
       def inside?(path, root)

@@ -1,5 +1,6 @@
 require_relative "support"
 require_relative "../tool"
+require_relative "../../path_forms"
 
 module Polispec
   module Classify
@@ -24,7 +25,8 @@ module Polispec
       end
 
       def control_path?(path)
-        FIXED.any? { |root| path == root || path.start_with?("#{root}/") || root.start_with?("#{path}/") } || MARKERS.any? { |marker| path.include?(marker) }
+        forms = [path, PathForms.physical(path)].uniq
+        FIXED.flat_map { |root| PathForms.of(root) }.any? { |root| forms.any? { |form| form == root || form.start_with?("#{root}/") || root.start_with?("#{form}/") } } || MARKERS.any? { |marker| forms.any? { |form| form.include?(marker) } }
       end
       private_class_method :control_path?
 

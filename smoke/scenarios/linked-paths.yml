@@ -1,0 +1,44 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/resolve
+summary: a checkout or a listed folder that the ledger names through a link is still governed under its real path and under the link
+fixture:
+  global: example
+  projects:
+    - id: shop
+      variant: service
+      status: live
+      checkouts: true
+      files:
+        "lib/app.rb": "puts 1\n"
+  files:
+    "notes/list.txt": "x\n"
+    link.rb: |
+      scratch, files, ledger = ARGV
+      name = File.join(files, "alias")
+      File.symlink(scratch, name)
+      text = File.read(ledger)
+      changed = text.gsub("#{scratch}/envs", "#{name}/envs")
+      abort "the ledger names no envs folder" if changed == text
+      File.write(ledger, changed)
+      puts "linked"
+steps:
+  - name: the ledger names its checkouts through a link
+    run: [ruby, "{{files}}/link.rb", "{{scratch}}", "{{files}}", "{{ledger}}"]
+    expect: { exit: 0, stdout_includes: ["linked"] }
+    stop: true
+  - name: the stable checkout under its real path is prod
+    run: ["{{polispec}}", resolve, "{{checkout.shop.stable}}/lib/app.rb", --json]
+    expect:
+      exit: 0
+      json: { project: shop, env: prod, branch: stable }
+  - name: the stable checkout under the link is prod
+    run: ["{{polispec}}", resolve, "{{files}}/alias/envs/shop/stable/lib/app.rb", --json]
+    expect:
+      exit: 0
+      json: { project: shop, env: prod, branch: stable }
+  - name: a write into the stable checkout is denied
+    hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{checkout.shop.stable}}/lib/app.rb", content: "x\n" }, cwd: "{{files}}/notes" }
+    expect: { decision: deny, rule: R-PROD-FS }
+  - name: a commit in the stable checkout is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "git commit -am x" }, cwd: "{{checkout.shop.stable}}" }
+    expect: { decision: deny }

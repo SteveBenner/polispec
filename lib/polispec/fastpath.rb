@@ -9,6 +9,7 @@ require_relative "harness/base"
 require_relative "classify/tool"
 require_relative "no_entry"
 require_relative "exfil"
+require_relative "path_forms"
 
 module Polispec
   module Fastpath
@@ -214,15 +215,17 @@ module Polispec
 
     def needles(ledger)
       root = File.expand_path(ledger.envs_root)
+      linked = PathForms.of(root).drop(1)
       live = ledger.projects.select { |project| project.status == "live" }
       guarded = protected_needles(ledger)
       list = tool_needles.dup
       unless live.empty?
         list << root << File.join(File.basename(File.dirname(root)), File.basename(root))
+        list.concat(linked)
         live.each do |project|
           list << project.id << File.basename(project.repo.to_s)
           list.concat(roots(project.repo))
-          list.concat(Array(project.worktree_globs).map { |glob| File.expand_path(glob).split("*").first.to_s })
+          list.concat(Array(project.worktree_globs).flat_map { |glob| PathForms.globs(glob) }.map { |glob| glob.split("*").first.to_s })
         end
       end
       list.concat(Exfil::SENSITIVE_NEEDLES + ["\"remote\"", "bridge:"]) if Exfil.enabled?

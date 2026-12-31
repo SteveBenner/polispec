@@ -11,6 +11,7 @@ require_relative "../classify/shell"
 require_relative "../classify/commands/support"
 require_relative "../classify/tool"
 require_relative "sinks/walker"
+require_relative "../path_forms"
 
 module Polispec
   module Exfil
@@ -158,10 +159,14 @@ module Polispec
         return "a synced folder" if synced?(lower)
         return "a network or FUSE mount" if mounted?(real)
         return "removable media" if real.start_with?("/media/", "/run/media/", "/Volumes/")
-        return "a web root" if WEB_ROOTS.any? { |root| real.start_with?(root) }
-        return "a world-readable temporary file" if TEMP_ROOTS.any? { |root| real.start_with?(root) } && world_readable?(real, write.mode_from)
+        return "a web root" if below_any?(real, WEB_ROOTS)
+        return "a world-readable temporary file" if below_any?(real, TEMP_ROOTS) && world_readable?(real, write.mode_from)
 
         repository_exposure(real)
+      end
+
+      def below_any?(real, roots)
+        roots.any? { |root| PathForms.of(root).any? { |form| real.start_with?("#{form}/") } }
       end
 
       def synced?(lower)
