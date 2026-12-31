@@ -37,36 +37,32 @@ macOS brings Ruby, which polispec runs on. It brings `git` only after the Comman
 
 The examples use `~/private`. Put your folder in its place.
 
-1. Mark the folder:
+1. Close it, and type the phrase that it shows:
 
    ```sh
-   touch ~/private/.no-agents
+   polispec no-entry close ~/private
    ```
 
-2. Start a new Claude Code session and ask: `list the files in ~/private`. It is refused. Do not skip this: a marked folder is closed from the first time an agent's call names it, and until then shell commands do not have it hidden.
+   From this moment the folder is closed to agents. The command puts an empty file named `.no-agents` in the folder, records the folder, and learns what its text looks like, so that the text can be stopped from leaving. It must print `index complete`. It refuses a folder that does not exist, a link, your home folder, and the root.
 
-3. Let polispec learn what the folder's text looks like, so that it can stop the text from leaving:
+2. After you add or change files in the folder, run `polispec no-entry index` again.
 
-   ```sh
-   polispec no-entry index
-   polispec no-entry status
-   ```
-
-   The status line must say `index complete`. Run `polispec no-entry index` again after you add or change files in the folder.
-
-4. Tell Codex. This shows a change to Codex's settings; type `deny` to accept it. Press Return if it asks about a second classifier.
+3. Tell Codex. `close` printed the lines that Codex's settings need. This writes them; type `deny` to accept. Press Return if it asks about a second classifier.
 
    ```sh
    polispec install --harness codex
    ```
 
-5. Start Codex, type `/hooks`, and trust the polispec hooks. Then quit Codex and start a new session.
+4. Start Codex, type `/hooks`, and trust the polispec hooks. Then quit Codex, and start new Claude Code and Codex sessions.
 
-6. Check:
+5. Check:
 
    ```sh
+   polispec no-entry status
    polispec doctor
    ```
+
+Close every folder with this command. A `.no-agents` file that you put in a folder by hand also closes it, but only from the first time an agent's call names the folder; until then a shell command can reach it. `polispec no-entry status` lists the folders that are recorded.
 
 ## Prove that it works
 
@@ -81,14 +77,11 @@ polispec no-entry selftest --guard
 
 ## Open the folder again
 
-Deleting the marker alone opens nothing.
-
 ```sh
-rm ~/private/.no-agents
 polispec no-entry open ~/private
 ```
 
-Type the phrase that it shows. It then offers to take the folder out of Codex's settings; type `deny`. Start new Claude Code and Codex sessions.
+Type the phrase that it shows. This removes the `.no-agents` file that `close` made, the record, and the learned text. Deleting the file by hand opens nothing. The command then offers to take the folder out of Codex's settings; type `deny`. Start new Claude Code and Codex sessions.
 
 A session that was shown the folder's text stays blocked from sending data out for seven days. `polispec no-entry status` lists such sessions, and `polispec no-entry clear <session>` releases one.
 
@@ -132,7 +125,7 @@ Read this before you trust the folder to it. A hook judges what an agent asks fo
 
 Getting at the folder:
 
-- A marked folder is closed only after a call has named it once. A marker below a very large tree can be missed by a search from above until then.
+- A `.no-agents` file that you put in a folder by hand, without `polispec no-entry close`, closes it only after a call has named it once. A search from above a very large tree can miss such a file.
 - A file in the folder that has a second name outside it (a hard link) is not hidden.
 - A program that already runs can be asked to read for a command, for example over the network or through a socket that polispec does not know.
 - With Codex, a `cd` into the folder stays possible from a program or a script.
@@ -161,7 +154,7 @@ Programs that start later, outside the wall. A command can leave one:
 Protection that you can switch off yourself:
 
 - `polispec.enforce` set to `advise`, or polispec uninstalled.
-- Deleting the marker and running `polispec no-entry open`.
+- Running `polispec no-entry open`.
 - A command that you type yourself, in Terminal or with `!`, is not behind the wall.
 
 The full description is in [Close a folder to agents](closed-folders.md).

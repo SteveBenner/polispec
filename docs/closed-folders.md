@@ -9,7 +9,8 @@ On a new Mac, follow [Close a folder on a new Mac](closed-folder-on-a-mac.md).
 1. Install polispec and its hooks for Claude Code or Codex. Refusing a call needs the PreToolUse hook. Withholding a result needs the PostToolUse hook. Codex asks you to approve a new hook (`/hooks`) before it runs.
 2. Turn the guard on once: `polispec catalog activate no-entry`. This activates two subspecs. `marked` refuses access (`G-NO-ENTRY`). `contents` keeps the folder's text from leaving (`G-CLOSED-FOLDER-LEAK`). On a sealed host, add both entries to `catalog/active.yml` in the seal source and seal again. A host that activated `no-entry` before 0.70.0 activates it once more to get `contents`.
 3. Close a folder, in either of two ways:
-   - Put an empty file named `.no-agents` in it: `touch ~/private/.no-agents`. The folder and everything below it is closed.
+   - Run `polispec no-entry close ~/private` at your own terminal. It puts an empty file named `.no-agents` in the folder, records it at once, and builds its text index. The folder and everything below it is closed. It refuses a folder that does not exist, a link, the root, and a folder that holds your home folder.
+   - Put the `.no-agents` file in it yourself. polispec does not know the folder until a call names it or searches above it, and until then the wall does not hide it: a shell command that builds the path while it runs reaches it. Record it with `polispec no-entry close`.
    - List it in `global.yml`, then apply the change with `polispec plan global` and `polispec apply global --confirm <plan-id>`:
 
      ```yaml
@@ -19,7 +20,7 @@ On a new Mac, follow [Close a folder on a new Mac](closed-folder-on-a-mac.md).
          - /srv/records
      ```
 
-4. For a listed folder, build the text index at once with `polispec no-entry index`. A marked folder is met and remembered the first time a call names it or searches above it; until then the wall does not hide it and `polispec no-entry index` does not know it. Name it once, for example by asking an agent to list it, and then run `polispec no-entry index`.
+4. For a listed folder, build the text index at once with `polispec no-entry index`. `polispec no-entry status` lists the folders that are recorded.
 5. Check with `polispec no-entry status` and `polispec doctor`. `polispec explain Bash 'cd ~/private'` shows a verdict without running anything.
 
 The marker is quick and travels with the folder. The list is stronger: a search for markers below a large tree stops after 4,000 folders or 150 ms and then lets the call through, with the finding `no_entry_scan_truncated`. A listed path is always compared.
@@ -178,7 +179,8 @@ Limits:
 
 No pause, directory pause, exception, allow-once, or development mode lifts these two rules.
 
-- A marked folder: delete the marker yourself, then run `polispec no-entry open PATH` at a terminal. A folder that was met once stays closed until you do, so deleting the marker alone opens nothing.
+- A folder closed with `polispec no-entry close`: run `polispec no-entry open PATH` at a terminal. It removes the marker that `close` made, the record, and the index.
+- A folder that you marked by hand: delete the marker yourself, then run `polispec no-entry open PATH`. A folder that was recorded stays closed until you do, so deleting the marker alone opens nothing.
 - A listed folder or a path entry: remove it from `global.yml` or the ledger.
 - A session that met protected text stays blocked from sending for seven days: `polispec no-entry clear <session>`.
 

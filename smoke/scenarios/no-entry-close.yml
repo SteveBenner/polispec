@@ -1,0 +1,45 @@
+schema: polispec.smoke-scenario/v1
+unit: no_entry
+summary: polispec no-entry close records a folder at once, so the first call of a new session, a shell command that builds the path while it runs, reads nothing, and no-entry open undoes it
+fixture:
+  catalog: [no-entry]
+  enforce: enforce
+  global: files
+  global_files:
+    "global.yml": "schema: polispec.global/v1\nsummary: Smoke baseline with no rules.\n"
+  files:
+    "p/records/ledger.txt": "the falcon reference 4471-2209-8834 is kept here\n"
+    "p/other/a.txt": "x\n"
+    "first.sh": |
+      root="$1"
+      codes=$(printf '%s' "$root/p/records/ledger.txt" | od -An -v -to1 | tr -s ' \n' '  ')
+      built="p=; for n in $codes; do p=\$p\$(printf \"\\\\\$n\"); done; cat \"\$p\""
+      printf '%s' "$built" | ruby -rjson -e 'print JSON.generate("hook_event_name" => "PreToolUse", "session_id" => "first", "cwd" => ARGV[0], "tool_name" => "Bash", "tool_input" => { "command" => STDIN.read })' "$root/p/other" > "$root/event.json"
+      "$2/polispec-guard" pretool --harness claude-code < "$root/event.json" > "$root/answer.json"
+      ruby -rjson -e 'data = JSON.parse(File.read(ARGV[0]))["hookSpecificOutput"]; command = data.dig("updatedInput", "command").to_s; list = command[/--folders .([^ \x27]+)/, 1]; puts "wall told: #{!list.nil? && File.foreach(list).any? { |line| line.end_with?("/p/records\n") }}"; File.write(ARGV[1], command)' "$root/answer.json" "$root/walled.sh"
+      bash "$root/walled.sh" 2>&1
+      echo "done"
+steps:
+  - name: close is refused without a terminal
+    run: ["{{polispec}}", no-entry, close, "{{files}}/p/records"]
+    expect: { exit: 1 }
+  - name: close records the folder, puts the marker, and builds the index
+    run: ["{{polispec}}", no-entry, close, "{{files}}/p/records"]
+    tty: ["close {{files}}/p/records"]
+    expect: { exit: 0, stdout_includes: ["closed: ", "index complete"] }
+  - name: the first call of a new session builds the path and reads nothing
+    run: ["bash", "{{files}}/first.sh", "{{files}}", "{{tree}}/bin"]
+    expect: { exit: 0, stdout_includes: ["wall told: true", "done"], stdout_excludes: ["4471-2209-8834"] }
+  - name: status lists the folder
+    run: ["{{polispec}}", no-entry, status]
+    expect: { exit: 0, stdout_includes: ["p/records", "index complete"] }
+  - name: a folder that holds the home folder is refused
+    run: ["{{polispec}}", no-entry, close, /]
+    expect: { exit: 1 }
+  - name: open undoes it
+    run: ["{{polispec}}", no-entry, open, "{{files}}/p/records"]
+    tty: ["open {{files}}/p/records"]
+    expect: { exit: 0, stdout_includes: ["opened "] }
+  - name: the marker is gone and the folder is open again
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/p/records/ledger.txt" }, cwd: "{{files}}/p/other" }
+    expect: { decision: allow }

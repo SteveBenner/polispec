@@ -16,7 +16,7 @@ Read this before you update a host that closes a folder. On Linux, every agent s
 - One feature for closed folders, joining the catalog spec `no-entry` with folder protection for path entries. An agent cannot get into a closed folder, and text from it is withheld from tool results and refused in sends. See `docs/closed-folders.md`.
 - Subspec `no-entry/contents` with the rule `G-CLOSED-FOLDER-LEAK` (class `data.leak`).
 - A live path entry whose module has the key `no_entry` closes its folder without the catalog spec (`examples/modules/protected-folder.yml`).
-- `polispec no-entry index`, `status`, `open`, and `clear`.
+- `polispec no-entry close`, `index`, `status`, `open`, and `clear`. `close` marks a folder, records it at once, and builds its index, so the wall hides it from the first call on; `open` undoes it. A marker made by hand is unknown to the wall until a call names the folder, and doctor and `status` say so.
 - A guide for closing a folder on a new Mac, with every limit in one place (`docs/closed-folder-on-a-mac.md`).
 - A marked folder that was met once is remembered and stays closed until the operator removes the marker and runs `polispec no-entry open PATH`.
 - The wall and the hooks never change into a closed folder outside the wall. The hook passes the resolved path to the launcher, the index is built by a separate process (`lib/polispec/shield/index_worker.rb`), and the send and search checks do not list or open a closed folder.

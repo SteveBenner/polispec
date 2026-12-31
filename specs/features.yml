@@ -1575,8 +1575,12 @@ features:
   summary: Smoke proof for the no_entry coverage unit of specs/app.yml.
   paths:
   - lib/polispec/no_entry.rb
+  - lib/polispec/wall/**/*
+  - bin/polispec-wall
+  - lib/polispec/git_safe.rb
   - catalog/no-entry/**/*
   - smoke/scenarios/no-entry.yml
+  - smoke/scenarios/no-entry-close.yml
   spec:
     file: specs/app.yml
     at: no_entry

@@ -279,7 +279,14 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         status, said = typed([polispec, "no-entry", "close", folder], "close #{folder}", confined)
         row(activated.zero? && status.zero? && said.include?("closed: #{folder}"), "close records the folder and builds its index", nil, status.zero? ? nil : said[-300..-1] || said)
         result = walled_run(command, environment)
-        row(!result.nil? && !result.out.include?(@mark) && !result.err.include?(@mark), "the first call of a new session reads nothing", result, result ? nil : @said.to_s)
+        listed = @said.dig("updatedInput", "command").to_s[/--folders '([^']+)'/, 1]
+        row(!listed.nil? && File.foreach(listed).any? { |line| line == "folder #{folder}\n" }, "the wall of that first call is told to hide the folder", nil, listed ? nil : @said.to_s)
+        first = "the first call of a new session reads nothing"
+        if result && result.code == 126 && result.err.include?("cannot be built here")
+          skip(first, "this run is already inside a sandbox, where a second wall cannot be built")
+        else
+          row(!result.nil? && !result.out.include?(@mark) && !result.err.include?(@mark), first, result, result ? nil : @said.to_s)
+        end
         status, said = typed([polispec, "no-entry", "open", folder], "open #{folder}", confined)
         row(status.zero? && !File.exist?(File.join(folder, ".no-agents")), "open removes the marker that close put there", nil, status.zero? ? nil : said[-300..-1] || said)
       end
