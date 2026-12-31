@@ -1571,6 +1571,51 @@ features:
     - delete_guard
     - "--no-record"
     rung: 2
+- id: no-entry
+  summary: Smoke proof for the no_entry coverage unit of specs/app.yml.
+  paths:
+  - lib/polispec/no_entry.rb
+  - catalog/no-entry/**/*
+  - smoke/scenarios/no-entry.yml
+  spec:
+    file: specs/app.yml
+    at: no_entry
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - no_entry
+    - "--no-record"
+    rung: 2
+- id: exfil
+  summary: Smoke proof for the exfil coverage unit of specs/app.yml.
+  paths:
+  - lib/polispec/exfil.rb
+  - lib/polispec/exfil/**/*
+  - lib/polispec/commands/exfil.rb
+  - smoke/scenarios/exfil.yml
+  spec:
+    file: specs/app.yml
+    at: exfil
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - exfil
+    - "--no-record"
+    rung: 2
 - id: fs-walk
   summary: Smoke proof for the fs_walk coverage unit of specs/app.yml.
   paths:

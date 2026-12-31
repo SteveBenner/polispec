@@ -327,6 +327,25 @@ module Polispec
         end
       end
 
+      def shipped_no_entry
+        HookMemo.fetch(:catalog_no_entry) do
+          no_entry_union(Catalog.active_modules.map { |entry| entry["doc"] })
+        end
+      end
+
+      def no_entry_union(docs)
+        union = { "markers" => [], "paths" => [] }
+        docs.each do |doc|
+          listed = doc.is_a?(Hash) ? doc["no_entry"] : nil
+          next unless listed.is_a?(Hash)
+
+          marker = listed["marker"]
+          union["markers"] << marker if marker.is_a?(String) && !marker.strip.empty? && !marker.include?("/")
+          union["paths"].concat(Array(listed["paths"]).select { |path| path.is_a?(String) && !path.strip.empty? })
+        end
+        union.transform_values(&:uniq)
+      end
+
       def delete_protected_union(docs)
         union = { "exact" => [], "tree" => [] }
         docs.each do |doc|

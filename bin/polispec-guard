@@ -22,18 +22,26 @@ self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/polispec"
 if [ -n "${POLISPEC_STATE_HOME:-}" ] && [ ! -e /etc/polispec/active.json ]; then state="$POLISPEC_STATE_HOME"; fi
 export POLISPEC_GUARD_PATH="$self_dir/polispec-guard"
-if [ "$mode" = posttool ]; then
-  [ "$harness" = claude ] || exit 0
-  open_ids="$state/asks.open"
-  [ -s "$open_ids" ] || exit 0
-  open_hit=0
+silent_tools=(todowrite todoread taskcreate taskupdate tasklist taskget taskstop exitplanmode enterplanmode askuserquestion toolsearch enterworktree exitworktree killshell killbash update_plan write edit multiedit notebookedit)
+open_ask_answered() {
+  [ "$harness" = claude ] || return 1
+  [ -s "$state/asks.open" ] || return 1
   while read -r open_id _; do
     [ -n "$open_id" ] || continue
     case "$input" in
-      *"\"$open_id\""*) open_hit=1; break ;;
+      *"\"$open_id\""*) return 0 ;;
     esac
-  done < "$open_ids"
-  [ "$open_hit" = 1 ] || exit 0
+  done < "$state/asks.open"
+  return 1
+}
+if [ "$mode" = posttool ]; then
+  case "$harness" in claude | codex) ;; *) exit 0 ;; esac
+  if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
+    returned_tool="${BASH_REMATCH[1],,}"
+    for name in "${silent_tools[@]}"; do
+      if [ "$returned_tool" = "$name" ]; then open_ask_answered || exit 0; break; fi
+    done
+  fi
 fi
 skip() {
   key=""
@@ -144,14 +152,6 @@ case "$mode" in
   code-pre | code-post | code-session | code-stop) code_phase="${mode#code-}" ;;
   *) exit 0 ;;
 esac
-if [ "$mode" = posttool ]; then
-  if command -v timeout >/dev/null 2>&1; then
-    printf '%s' "$input" | timeout -k 1 "$deadline" "$bin" hook posttool --harness "$harness" >/dev/null 2>&1
-  else
-    printf '%s' "$input" | "$bin" hook posttool --harness "$harness" >/dev/null 2>&1
-  fi
-  exit 0
-fi
 launcher_note() {
   session=""
   if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi

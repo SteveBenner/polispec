@@ -100,8 +100,15 @@ old_ifs="$IFS"
 IFS=","
 for h in $harness; do
   IFS="$old_ifs"
-  # shellcheck disable=SC2086
-  "$polispec_bin" install --harness "$h" $extra
+  set -- install --harness "$h"
+  if [ -n "${POLISPEC_EXFIL_CLASSIFIER:-}" ]; then set -- "$@" --classifier "$POLISPEC_EXFIL_CLASSIFIER"; fi
+  if [ "$dry_run" != "1" ] && (: </dev/tty) 2>/dev/null; then
+    # shellcheck disable=SC2086
+    "$polispec_bin" "$@" $extra </dev/tty
+  else
+    # shellcheck disable=SC2086
+    "$polispec_bin" "$@" $extra
+  fi
   wired="${wired:+$wired, }$h"
   IFS=","
 done

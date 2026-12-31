@@ -119,6 +119,8 @@ Since 0.49.0. A repository that holds `specs/features.yml` proves each feature o
 | --- | --- | --- |
 | `catalog list\|show` | Shipped catalog specs and which are active | agent |
 | `catalog activate\|deactivate\|provision` | Switch a catalog subspec or supply a host declaration | operator; refused while sealed |
+| `exfil status\|scan\|routes\|classifier test` | The data-loss guard: its state, what it finds in a text, how it reads a call, and whether the classifier answers | agent |
+| `exfil clear SESSION` | Forget what a session read | operator, on a terminal, after a typed phrase |
 | `exceptions list` | Entries and recorded proposals | agent |
 | `exceptions add\|promote\|remove` | Persist a lift for an ask or a rule warn | operator; refused while sealed |
 | `harness grammar\|parse\|plan\|verify\|scan` | Native harness controls, read side | agent |

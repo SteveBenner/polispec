@@ -1,13 +1,13 @@
 schema: rplugin/v1
 id: polispec
 name: Polispec
-version: 0.68.0
+version: 0.69.0
 rplugin: ">= 1.17.0"
 native: true
 description: "Spec-based policy guardrails for agentic development and operations: committed environment policies and deterministic harness controls, with explicit backend capabilities and enforcement limits."
 ports:
   required: [state, events]
-  optional: [schedule, notify, registry, decide, author, proof_runner]
+  optional: [schedule, notify, registry, decide, author, proof_runner, sensitivity]
   declared:
     - name: author
       summary: "Drafts a polispec rulebook in a streamed conversation: open(context) returns a session, turn(session, text) streams delta events and returns the done event, close(session) ends it."
@@ -15,6 +15,9 @@ ports:
     - name: proof_runner
       summary: "Runs the smoke commands of features on a target and returns signed proof records: submit(request) returns a run id, status(id) returns done or failed, fetch(id) returns the signed records."
       standalone: { file: lib/polispec/proof/adapters/local.rb, class: Polispec::Proof::Adapters::Local }
+    - name: sensitivity
+      summary: "Names the kinds of sensitive data in a short excerpt of what an agent read: classify(request) takes a polispec.sensitivity/v1 request and returns findings with a category and a confidence. The built-in adapter returns none."
+      standalone: { file: lib/polispec/exfil/adapters/none.rb, class: Polispec::Exfil::Adapters::None }
 extensions:
   enabled: [rstack, claude-code, hermes, pi, deepseek-tui, antigravity, os]
   only: [claude-code, hermes, pi, deepseek-tui, antigravity]
@@ -69,6 +72,10 @@ settings:
   - { key: polispec.asks.budget_per_1000, type: string, default: "1", scopes: [machine], description: "A decimal number; default 1. The number of asks per 1,000 judged calls that polispec asks report and polispec doctor treat as the budget; doctor warns when the last 7 days pass it." }
   - { key: polispec.events.max_mb, type: string, default: "1024", scopes: [machine], description: "Whole megabytes from 32 to 1048576, default 1024. The most disk space the fallback event log may use, counting events.jsonl and its compressed older files. The oldest files are deleted first. Any other value counts as the default." }
   - { key: polispec.asks.deny_first_rules, type: string, default: "", scopes: [machine], description: "Rule ids separated by commas or spaces; default empty. A call whose only warns come from these environment rules, with no control ask, is denied on its first sighting in a session with the rule's reason, and put to the user when the identical call is sent again within the hour. An empty session id or an unreadable attempt store keeps the ask. Not honored under lock." }
+  - { key: polispec.exfil, type: enum, options: ["on", "off"], default: "on", scopes: [machine], description: "Data-loss guard, on by default for every install and upgrade. It reads what tools return for sensitive data, denies a send that carries it, and asks about other sends from a session that read it. off is the operator switch; the lock edition keeps it on. POLISPEC_EXFIL overrides it only while unsealed." }
+  - { key: polispec.exfil.classifier, type: string, default: none, scopes: [machine], description: "Second classifier for what an agent reads, after the built-in heuristics: none (default), command, or the id of an adapter an rplugin extension declares under adapters: sensitivity:. It can only add findings, and it sees at most 3000 characters of a text." }
+  - { key: polispec.exfil.command, type: string, default: "", scopes: [machine], description: "Argv (no shell) of the program polispec.exfil.classifier=command runs. It reads one polispec.sensitivity/v1 request on stdin and prints the answer. The program is yours: polispec cannot know whether it keeps the text on this machine. A program writable by group or others is refused." }
+  - { key: polispec.exfil.trusted, type: string, default: "", scopes: [machine], description: "Host globs and absolute paths, separated by commas, that the data-loss guard treats as trusted destinations. Empty by default." }
 contents:
   skills:
     - { id: polispec, path: skills/polispec/SKILL.md }

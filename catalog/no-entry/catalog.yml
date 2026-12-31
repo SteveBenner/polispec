@@ -1,0 +1,5 @@
+schema: polispec.catalog/v1
+name: no-entry
+summary: Denies agents reading, writing, listing, entering, or running anything in a folder marked with a .no-agents file or listed by the operator.
+subspecs:
+  - { id: marked, summary: "Closes every folder that holds a .no-agents file and every folder the operator lists.", module: marked.yml }

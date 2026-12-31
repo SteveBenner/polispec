@@ -17,12 +17,31 @@ module Polispec
       APPLY_VALUE_FLAGS = %w[--to --tag --minutes --reason --since --role --pipeline --phase --profile --policy --ledger --confirm --repo --variant --param --from --bind --port --actor --vocabulary --runner --format --surface --out].freeze
       GOVERNED_TARGETS = %w[global ledger].freeze
       DELEGATE_GOVERNED = %w[grant revoke serve].freeze
+      INSTALL_SETTINGS = { "--classifier" => "polispec.exfil.classifier", "--classifier-command" => "polispec.exfil.command" }.freeze
+      CLASSIFIER_ENV = "POLISPEC_EXFIL_CLASSIFIER"
+      CLASSIFIER_EXPORTED = /(?:\A|[\n;&|({])[ \t]*(?:export|declare[ \t]+-x|typeset[ \t]+-x)(?:[ \t]+[^\s;&|]+)*?[ \t]+POLISPEC_EXFIL_CLASSIFIER\b/.freeze
+      CLASSIFIER_ASSIGNED = /(?<![A-Za-z0-9_])POLISPEC_EXFIL_CLASSIFIER=("[^"]*"|'[^']*'|[^\s;&|()<>]+)/.freeze
 
       class << self
-        def classify(cmd)
-          return operator(cmd) if cmd.name == "polispec"
+        def call(tool_name, tool_input, cwd)
+          found = super
+          script = Support.script_for(tool_name, tool_input, cwd)
+          return found unless script && script.text.match?(CLASSIFIER_EXPORTED)
 
-          publish(cmd) ? [Support.act("release.publish", cmd.text, "path" => cmd.cwd, "channel" => "latest")] : []
+          value = script.text.scan(CLASSIFIER_ASSIGNED).flatten.last.to_s.delete("\"'")
+          value.empty? ? found : found + [setting(script.text, INSTALL_SETTINGS.fetch("--classifier"), value)]
+        end
+
+        def classify(cmd)
+          handed = handed_classifier(cmd)
+          return handed + operator(cmd) if cmd.name == "polispec"
+
+          handed + (publish(cmd) ? [Support.act("release.publish", cmd.text, "path" => cmd.cwd, "channel" => "latest")] : [])
+        end
+
+        def handed_classifier(cmd)
+          value = cmd.env.to_h[CLASSIFIER_ENV].to_s
+          value.empty? ? [] : [setting(cmd.text, INSTALL_SETTINGS.fetch("--classifier"), value)]
         end
 
         def operator(cmd)
@@ -33,6 +52,7 @@ module Polispec
           return web(cmd, pos) if verb == "web"
           return contract(cmd, pos) if verb == "contract"
           return settings(cmd, pos) if verb == "settings"
+          return install(cmd) if verb == "install"
           return [] unless OPERATOR_VERBS.include?(verb)
 
           project = pos[1]
@@ -45,7 +65,18 @@ module Polispec
           sub = pos[1].to_s
           return [] unless %w[set unset].include?(sub)
 
-          [Support.act("policy.edit", cmd.text, "path" => NativeSettings.path, "settings_change" => true, "settings_key" => pos[2], "settings_value" => (sub == "set" ? pos[3] : "(unset)"))]
+          [setting(cmd.text, pos[2], sub == "set" ? pos[3] : "(unset)")]
+        end
+
+        def install(cmd)
+          INSTALL_SETTINGS.map do |flag, key|
+            value = Support.option_value(cmd.args, flag)
+            value && setting(cmd.text, key, value)
+          end.compact
+        end
+
+        def setting(text, key, value)
+          Support.act("policy.edit", text, "path" => NativeSettings.path, "settings_change" => true, "settings_key" => key, "settings_value" => value)
         end
 
         def contract(cmd, pos)

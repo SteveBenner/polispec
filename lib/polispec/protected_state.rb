@@ -16,6 +16,8 @@ module Polispec
     def paths(ledger)
       list = [entry { State.home }]
       list << entry { File.join(State.home, "exposure.key") }
+      list << entry { File.join(State.home, "exfil.key") }
+      list << entry { File.join(State.home, "exfil") }
       list << entry { ledger.pauses_log } if ledger.respond_to?(:pauses_log)
       list << entry { ledger.allow_once_log } if ledger.respond_to?(:allow_once_log)
       list << entry { NativeSettings.path }

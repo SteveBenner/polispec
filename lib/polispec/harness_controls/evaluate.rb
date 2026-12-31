@@ -78,6 +78,8 @@ module Polispec
         paths << exceptions_path
         paths << Catalog.state_dir
         paths << File.join(State.home, "proof")
+        paths << File.join(State.home, "exfil")
+        paths << File.join(State.home, "exfil.key")
         program = File.expand_path($PROGRAM_NAME.to_s)
         paths << program if File.file?(program)
         paths.concat($LOADED_FEATURES.select { |path| path.include?("/rplugin/") && path.start_with?("/") })
@@ -201,10 +203,12 @@ module Polispec
         return false if target.empty?
 
         absolute = canonical_path(target)
-        return true if absolute == canonical_path(File.join(State.home, "exposure.key"))
+        return true if %w[exposure.key exfil.key].any? { |name| absolute == canonical_path(File.join(State.home, name)) }
 
-        protected = canonical_path(File.join(State.home, "proof"))
-        absolute == protected || absolute.start_with?("#{protected}/")
+        %w[proof exfil].any? do |name|
+          protected = canonical_path(File.join(State.home, name))
+          absolute == protected || absolute.start_with?("#{protected}/")
+        end
       end
       private_class_method :proof_key_read?
 

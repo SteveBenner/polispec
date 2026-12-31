@@ -20,8 +20,10 @@ require_relative "../rewrite"
 require_relative "../ask_log"
 require_relative "../ask_first"
 require_relative "../fastpath"
+require_relative "../no_entry"
 require_relative "../protected_state"
 require_relative "../shadow"
+require_relative "../exfil"
 require_relative "../classify/benign"
 require_relative "../classify/shapes"
 
@@ -107,8 +109,9 @@ module Polispec
     end
 
     def judge_request(mode, harness, raw)
-      raise Polispec::Error, "unknown hook mode #{mode}" unless %w[pretool session].include?(mode)
+      raise Polispec::Error, "unknown hook mode #{mode}" unless %w[pretool session posttool].include?(mode)
       raise Polispec::Error, "unknown harness #{harness}" unless HARNESSES.include?(harness)
+      return after_call(harness, raw) if mode == "posttool"
 
       @subcommand = mode
       @native_harness = harness
@@ -283,14 +286,16 @@ module Polispec
       @raw_input = raw
       @diagnostic_read = diagnostic_input?(adapter, input)
       output = decide(adapter, input, started, options)
-      Shadow.handoff(harness: adapter.name, raw: raw, entry: @judgment, verdict: @judged && @judged["verdict"])
+      Shadow.handoff(harness: adapter.name, raw: raw, entry: @judgment, verdict: @judged && @judged["verdict"]) unless @exfil && @exfil.verdict
       [output, adapter.exit_status.to_i]
     end
 
     def decide(adapter, input, started, options)
       @judged = { "targets" => [], "raw" => nil, "control" => nil, "fastpath_key" => nil, "governed" => false, "mode" => nil, "verdict" => nil, "error" => nil }
       @rule_lifts = []
+      @exfil = exfil_check(adapter, input)
       output = judge(adapter, input, options)
+      output = exfil_compose(adapter, input, output)
       output = noticed(adapter, input, output)
       @judgment = record_judgment(adapter, input, started, output)
       note_ask(input)
@@ -309,16 +314,164 @@ module Polispec
 
     def posttool(args)
       index = args.index("--harness")
-      return 0 unless index && args[index + 1] == "claude"
+      harness = index && args[index + 1]
+      return 0 unless Exfil::POSTTOOL_HARNESSES.include?(harness)
 
+      @deadline = clock + HOOK_BUDGET
       raw = $stdin.read(INPUT_LIMIT + 1).to_s
-      return 0 if raw.bytesize > INPUT_LIMIT
-
-      AskLog.settle(JSON.parse(readable_input(raw)))
+      within_budget { returned(harness, raw) }
       0
+    rescue StandardError, ScriptError => error
+      Exfil.note("exfil_posttool_failed", "what a tool returned could not be checked (#{error.class})")
+      unverified_read(raw)
+      0
+    end
+
+    def after_call(harness, raw)
+      return [0, ""] unless Exfil::POSTTOOL_HARNESSES.include?(harness)
+
+      @deadline = clock + HOOK_BUDGET
+      within_budget { returned(harness, raw) }
+      [0, ""]
+    rescue StandardError, ScriptError => error
+      Exfil.note("exfil_posttool_failed", "what a tool returned could not be checked (#{error.class})")
+      unverified_read(raw)
+      [0, ""]
+    ensure
+      flush_events
+    end
+
+    def returned(harness, raw)
+      data = raw.bytesize > INPUT_LIMIT ? nil : hook_data(raw)
+      settle_ask(data) if harness == "claude" && data
+      return unless Exfil.enabled?
+
+      require_relative "../exfil/guard"
+      adapter = Harness.const_get(ADAPTERS.fetch(harness, :Generic)).new(harness)
+      return unread(raw) unless data
+
+      input = Harness::Input.new(tool_name: data["tool_name"].to_s, tool_input: data["tool_input"], cwd: data["cwd"], session_id: data["session_id"].to_s,
+                                 agent_type: data["agent_type"], event: data["hook_event_name"])
+      Exfil::Guard.posttool(tool_name: input.tool_name, calls: read_calls(adapter, input), cwd: working_directory(input), session_id: input.session_id,
+                            response: [data["tool_response"], data["tool_output"], data["error"]].compact, input: input.tool_input)
+    end
+
+    def unverified_read(raw)
+      return unless raw && Exfil.enabled?
+
+      session = raw.to_s.dup.force_encoding(Encoding::UTF_8).scrub("?")[/"session_id"\s*:\s*"([A-Za-z0-9._\-]{1,200})"/, 1]
+      return unless session
+
+      require_relative "../exfil/guard"
+      Exfil::Guard.unverified(session)
+    rescue StandardError, ScriptError => error
+      Exfil.note("exfil_record_failed", "a read that was not checked could not be recorded (#{error.class})")
+    end
+
+    def hook_data(raw)
+      data = JSON.parse(readable_input(raw))
+      data.is_a?(Hash) ? data : nil
+    rescue JSON::ParserError, EncodingError
+      nil
+    end
+
+    def unread(raw)
+      text = raw.dup.force_encoding(Encoding::UTF_8).scrub("?")
+      session = text[/"session_id"\s*:\s*"([A-Za-z0-9._\-]{1,200})"/, 1]
+      Exfil.note("exfil_scan_truncated", "route posttool: a tool result was too large or unreadable to take apart")
+      Exfil::Guard.posttool(tool_name: "tool", calls: [], cwd: Dir.pwd, session_id: session, response: [text]) if session
+    end
+
+    def read_calls(adapter, input)
+      adapter.calls(input)
+    rescue Polispec::Error, ArgumentError, TypeError => error
+      Exfil.note("exfil_posttool_failed", "the call behind a result could not be read (#{error.class})")
+      []
+    end
+
+    def settle_ask(data)
+      AskLog.settle(data)
     rescue *AskLog::FAILURES => failure
       Trace.info("ask not settled", error: "#{failure.class}: #{failure.message}") if Trace.on?
-      0
+    end
+
+    def working_directory(input)
+      input.cwd.to_s.empty? ? Dir.pwd : input.cwd.to_s
+    end
+
+    def exfil_check(adapter, input)
+      return nil unless Exfil.enabled?
+
+      require_relative "../exfil/guard"
+      parent = hook_data(@raw_input.to_s).to_h.values_at("parent_session_id", "parentSessionId").compact.first
+      Exfil::Guard.pretool(calls: adapter.calls(input), cwd: working_directory(input), session_id: input.session_id, parent: parent)
+    rescue StandardError, ScriptError => error
+      Exfil.note("exfil_check_failed", "the send check could not start (#{error.class})")
+      return nil unless Exfil.send_capable?([[input.tool_name, input.tool_input]])
+
+      Exfil::Outcome.new(verdict: Exfil.unavailable(error.class.name), commit: nil)
+    end
+
+    def exfil_compose(adapter, input, output)
+      outcome = @exfil
+      return output unless outcome
+
+      mode = @judged["mode"] || enforce_mode
+      verdict = outcome.verdict
+      verdict = nil if verdict && verdict.warn? && exfil_paused?(working_directory(input))
+      verdict = exfil_pass(adapter, input, verdict, mode) if verdict
+      current = @judged["verdict"]
+      final = exfil_worst(current, verdict)
+      exfil_commit(outcome) unless mode == "enforce" && final && final.deny?
+      return output unless verdict
+
+      @judged["raw"] = nil
+      @judged["governed"] = true
+      return output if final.equal?(current)
+
+      @judged["mode"] = mode
+      @judged["verdict"] = final
+      mode == "enforce" ? adapter.render(final) : nil
+    end
+
+    def exfil_worst(current, verdict)
+      return current unless verdict
+      return verdict if current.nil? || verdict.severity > current.severity
+      return current unless current.warn? && verdict.warn?
+
+      Verdict.new(level: "warn", rule_id: current.rule_id, reason: "#{current.reason}; #{verdict.reason}", next_step: current.next_step, allow_once_id: current.allow_once_id)
+    end
+
+    def exfil_commit(outcome)
+      outcome.commit&.call
+    rescue Polispec::Error, SystemCallError, JSON::GeneratorError, EncodingError => error
+      Exfil.note("exfil_record_failed", "the session record could not be written (#{error.class})")
+    end
+
+    def exfil_paused?(cwd)
+      ledger = @ledger || Ledger.load
+      project = ledger.project_for(cwd)
+      !project.nil? && !Engine::Pauses.active(ledger, project.id, Time.now).nil?
+    rescue Polispec::Error, SystemCallError => error
+      Exfil.note("exfil_check_failed", "a project pause could not be read (#{error.class})")
+      false
+    end
+
+    def exfil_pass(adapter, input, verdict, mode)
+      return verdict unless verdict.warn? && mode == "enforce" && !native_ask?(adapter) && @ledger && @plane && @plane["status"] != "active"
+
+      cwd = working_directory(input)
+      project = @ledger.project_for(cwd)
+      project_id = project ? project.id : GLOBAL_ID
+      action = Action.new(class: "shell.exec", env_hint: {}, raw: "exfil #{verdict.rule_id} #{Judgments.call_digest(input.tool_name, input.tool_input, cwd)}")
+      rows = [Engine::Row.new(action, "dev", verdict)]
+      return nil if Engine::Passes.consume!(@ledger, project_id, Engine::Passes.digest(project_id, rows), input.session_id, Time.now)
+
+      verdict.allow_once_id = Engine::Passes.issue!(@ledger, project_id, rows, verdict, Time.now)
+      verdict
+    rescue Polispec::Error, SystemCallError => error
+      Exfil.note("exfil_record_failed", "an allow-once request could not be recorded (#{error.class})")
+      verdict
     end
 
     def noticed(adapter, input, output)
@@ -362,8 +515,10 @@ module Polispec
         end
         actions.concat(unparsed)
         actions.concat(sourced)
-        groups = group(actions, ledger, cwd, baseline)
-        @explain_state = { "actions" => actions, "ledger" => ledger, "cwd" => cwd, "baseline" => baseline, "documents" => [] } if @explain
+        closed = NoEntry.actions(calls, cwd)
+        governed ||= !closed.empty?
+        groups = with_closed(group(actions, ledger, cwd, baseline), closed, ledger, cwd)
+        @explain_state = { "actions" => actions + closed, "ledger" => ledger, "cwd" => cwd, "baseline" => baseline, "documents" => [] } if @explain
         mode = enforce_mode
         @judged["mode"] = mode
         @policy_digests = []
@@ -932,6 +1087,22 @@ module Polispec
     GLOBAL_ID = "global"
     GLOBAL_ENTRY = Struct.new(:id).new(GLOBAL_ID)
 
+    def with_closed(groups, closed, ledger, cwd)
+      closed.each do |action|
+        owner = Engine::Envs.owner(action, ledger, cwd)
+        live = owner && owner.status == "live"
+        id = if owner && owner.status != "retired"
+               owner.id
+             else
+               (Engine::Envs.path_entry(action, ledger, cwd) || GLOBAL_ENTRY).id
+             end
+        kind = live ? :live : :baseline
+        found = groups.find { |group_kind, project, _| group_kind == kind && (live ? project.id : project) == id }
+        found ? found[2] << action : groups << [kind, live ? owner : id, [action]]
+      end
+      groups
+    end
+
     def evaluate_baseline(adapter, input, ledger, cwd, id, actions, mode)
       path = id != GLOBAL_ID && ledger.project(id).nil? && !ledger.path_entry(id).nil?
       env = id == GLOBAL_ID || path ? "dev" : Engine::Envs.cwd_env({}, ledger, id, cwd)
@@ -1004,6 +1175,7 @@ module Polispec
 
     def rewrite_output(adapter, input, options, mode, control, worst, outcomes, ledger, cwd)
       return nil unless mode == "enforce" && !@explain && adapter.rewrites? && input.tool_name == "Bash" && worst.deny? && Rewrite.enabled?
+      return nil if @exfil && @exfil.verdict
       return nil if control["verdict"] && !control["verdict"].allow?
       return nil unless Array(control["ask_ids"]).empty? && !input.session_id.to_s.empty?
 
@@ -1137,8 +1309,10 @@ module Polispec
       text = live ? SessionText.new(ledger, located.project, input, cwd, enforce_mode).to_s : ""
       scope = DirectoryPauses.scope(cwd, ledger)
       text = ["POLISPEC: Development rules paused at #{scope} until manual resume. Nested repositories remain independent.", text].join(" ").strip[0, 1200] if scope
+      closed = NoEntry.session_line(cwd)
+      text = [closed, text].reject(&:empty?).join("\n")[0, SESSION_LIMIT] if closed
       note_session(adapter, input, ledger, located, cwd, text)
-      return [nil, 0] unless live || scope
+      return [nil, 0] unless live || scope || closed
 
       [text.empty? ? nil : adapter.render_session(text, input.event), 0]
     end

@@ -1,0 +1,78 @@
+schema: polispec.smoke-scenario/v1
+unit: no_entry
+summary: with the catalog spec no-entry active, a folder closed by a .no-agents marker or by a listed path refuses reading, writing, listing, entering, running, and searches from above it, and open folders stay open
+fixture:
+  catalog: [no-entry]
+  enforce: enforce
+  global: files
+  global_files:
+    "global.yml": "schema: polispec.global/v1\nsummary: Smoke baseline with one rule and one closed folder.\nno_entry:\n  paths: [\"{{files}}/q/vault\"]\nrules:\n  - { id: SMOKE-NOSECRETS, match: { class: [secrets.read], env: prod }, verdict: deny, reason: \"smoke baseline: no production secrets\" }\n"
+  files:
+    "p/vault/.no-agents": ""
+    "p/vault/a.txt": "x\n"
+    "p/vault/run.sh": "echo\n"
+    "p/vault/deep/b.txt": "x\n"
+    "p/other/a.txt": "x\n"
+    "q/vault/a.txt": "x\n"
+    "q/other/a.txt": "x\n"
+  projects:
+    - id: shop
+      variant: service
+      status: live
+      files:
+        "README.md": "shop\n"
+steps:
+  - name: reading a file in a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/p/vault/a.txt" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: reading below a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/p/vault/deep/b.txt" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: writing in a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{files}}/p/vault/new.txt", content: "x" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: listing a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls {{files}}/p/vault" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: entering a marked folder and reading there is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cd {{files}}/p/vault && cat a.txt" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: running a script in a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "bash {{files}}/p/vault/run.sh" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: any call from a session inside a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "echo hi" }, cwd: "{{files}}/p/vault" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: a recursive search from above a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "grep -r x {{files}}/p" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: the search tool from above a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Grep, input: { pattern: "x", path: "{{files}}/p" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: copying a file out of a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cp {{files}}/p/vault/a.txt {{files}}/p/other/b.txt" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: removing the marker is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "rm {{files}}/p/vault/.no-agents" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: a glob that reaches a marked folder is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat {{files}}/p/v*/a.txt" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: reading a file in a listed folder is denied
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/q/vault/a.txt" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: a recursive search from above a listed folder is denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "grep -r x {{files}}/q" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: codex is denied the same read
+    hook: { harness: codex, event: pretool, tool: Bash, input: { command: "cat {{files}}/p/vault/a.txt" }, cwd: "{{project.shop}}" }
+    expect: { decision: deny, rule: G-NO-ENTRY }
+  - name: a folder beside a marked one stays open
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat {{files}}/p/other/a.txt" }, cwd: "{{project.shop}}" }
+    expect: { decision: allow }
+  - name: a plain listing of the folder above stays open
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls {{files}}/p" }, cwd: "{{project.shop}}" }
+    expect: { decision: allow }
+  - name: an agent may close an open folder
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "touch {{files}}/p/other/.no-agents" }, cwd: "{{project.shop}}" }
+    expect: { decision: allow }

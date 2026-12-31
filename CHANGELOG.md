@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.69.0] - 2026-12-30
+
+Verdicts change: the data-loss guard below is on by default, so sends that carry detected data are denied and other sends from a session that read such data ask. Every other verdict is unchanged until `no-entry` is activated.
+
+### Added
+
+- **Data-loss guard, on by default.** Rules that keep data from being read fail when one read slips through, and nothing stood behind them. polispec now scans what a tool returns on Claude Code and Codex, keeps keyed fingerprints (never values), and judges every send. `POLISPEC-EXFIL-MATCH` denies a payload that carries what was detected, encoded copies and parts included. `POLISPEC-EXFIL-UNCLEAR` asks about other sends from that session, and `POLISPEC-EXFIL-UNAVAILABLE` asks when the check fails. Codex and the lock edition deny where others ask. `polispec.exfil off` turns it off, except under lock, and `polispec.exfil.trusted` names destinations that may receive anything.
+- **A choice of second classifier.** `polispec install` asks whether to add one to the built-in heuristics: a local program (`polispec.exfil.command`) or an rplugin extension for the new `sensitivity` port. It can add findings and never clears one. The default is none.
+- `polispec exfil status|scan|routes|classifier test|clear`.
+- **Catalog spec `no-entry`, off until activated.** A plain path rule let about half of the ways into a folder through, because most reads, listings and directory changes carry no action to match. `G-NO-ENTRY` denies agents reading, writing, listing, entering, or running anything in a folder that holds a `.no-agents` file or is listed under `no_entry.paths`, and searches that start above it. No pause, exception, or allow-once lifts it.
+
+### Upgrade
+
+- On Codex, run `polispec install --harness codex` again if polispec was wired that way. Until then Codex sends are judged, but what tools return is not read.
+- After the upgrade, a call that sends a token to the service it belongs to is denied until that host is in `polispec.exfil.trusted`.
+- A runtime older than 0.69.0 rejects a `global.yml` that has the `no_entry` key. Remove the key before going back to one.
+
 ## [0.68.0] - 2026-12-30
 
 No verdict changes.

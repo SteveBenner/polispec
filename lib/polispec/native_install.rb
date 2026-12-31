@@ -21,6 +21,7 @@ module Polispec
     CLAUDE_EVENTS = { "PreToolUse" => "pretool", "PostToolUse" => "posttool", "PostToolUseFailure" => "posttool", "SessionStart" => "session", "SubagentStart" => "session" }.freeze
     CODEX_EVENTS = [
       ["PreToolUse", "*", "pretool"],
+      ["PostToolUse", "*", "posttool"],
       ["SessionStart", "startup|resume|clear|compact", "session"],
       ["SubagentStart", "*", "session"]
     ].freeze

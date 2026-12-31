@@ -570,6 +570,7 @@ Since 0.45.0 polispec ships a catalog of optional specs under `catalog/`, and no
 | `mcp` | `undeclared` | Gates MCP operations that no protected control or committed policy declares (`POLISPEC-MCP-UNDECLARED`: ask under standard, deny under lock). |
 | `mcp` | `declared` | Declares the operations of the MCP servers the host configures; needs a provisioned file. |
 | `harness` | `hook-files` | Since 0.52.0. Warns on an agent write or delete of a Claude Code, Codex, Hermes or Antigravity hook, skill or agent definition file (settings, skills, agents and hooks under `.claude/`, `.codex/config.toml` and `hooks.json`, `.hermes/config.yaml`, `.gemini/config/hooks.json`, `.agents/hooks.json`), in any environment. Without it those writes are allowed in a project's development environment and ungoverned in the home directory, and Claude Code applies them to the running session. |
+| `no-entry` | `marked` | Since 0.69.0. Denies agents every access to a closed folder (`G-NO-ENTRY`). See [Closing a folder to agents](#closing-a-folder-to-agents). |
 
 Commands:
 
@@ -584,6 +585,73 @@ The three changes are operator-only. Each types a phrase on a terminal: `activat
 `polispec doctor` reports `catalog_none_active` (info) while nothing is active, `catalog_provision_missing` (warn) for an active provisioned subspec whose file is missing or changed, and `catalog_state_invalid` (blocking) when the state file cannot be read; in that last case every gate counts as on until the file is fixed.
 
 Upgrading from 0.44.x: the release no longer applies the tool declarations, the unknown-tool gate, the delete guard or the undeclared-MCP gate on its own. Activate `tools` and `delete-guard` to keep the previous behavior, and `mcp/undeclared` if the host relied on the undeclared-MCP gate. A host that kept its MCP declarations in a shelf module can provision them into `mcp/declared` or leave the module where it is.
+
+### Closing a folder to agents
+
+Turn the guard on once with `polispec catalog activate no-entry`. On a sealed host, add the entry to `catalog/active.yml` in the seal source and seal again. Then close folders in either of two ways:
+
+- Put an empty file named `.no-agents` in the folder: `touch ~/private/.no-agents`. The folder and everything below it is closed from the next call on.
+- List the folder in `global.yml`:
+
+  ```yaml
+  no_entry:
+    paths:
+      - ~/private
+      - /srv/records
+  ```
+
+In a closed folder an agent cannot read, write, list, enter, or run anything. A search, copy, archive, move or delete that starts above the folder is denied too, so a recursive `rg` from your home directory is refused while a folder below it is closed. Name the folders to search instead.
+
+To open a folder again, delete the marker or the listed path yourself. No pause, exception, or allow-once opens it, and an agent's call to delete the marker is denied.
+
+Which one to use: the marker is quick and travels with the folder. The list is stronger. A search for markers below a very large tree stops after 4,000 folders or 150 ms and then lets the call through, with the finding `no_entry_scan_truncated`; a listed path is always compared.
+
+If `global.yml` or a shelf module has a mistake but still parses, its listed folders stay closed and polispec records `no_entry_list_invalid`. If a file that mentions `no_entry` or `includes` no longer parses, every agent call is denied until you fix it, because polispec cannot tell which folders are closed.
+
+What it does not see: a path that a program builds while it runs, paths fed through `xargs`, a linked folder met during a downward search, and `git add -A`, `git status`, `git diff` and `git stash -u` run from the repository root above a closed folder. `git stash -u` can also remove a marker that git does not track, so commit the marker or list the folder. For a boundary against a hostile process, use file permissions or a separate user as well.
+
+## Data-loss guard
+
+Since 0.69.0 polispec watches what an agent reads and stops it from leaving. It is on after every install and upgrade.
+
+1. **On a read**, it scans the result for credentials, private keys, payment, bank and government numbers, health, education and personal data, and confidentiality markings. It stores the kind, the source, and keyed fingerprints. It never stores the value.
+2. **On a send**, it compares the payload with those fingerprints and scans it again.
+
+| Rule | When | Result |
+| --- | --- | --- |
+| `POLISPEC-EXFIL-MATCH` | The payload carries what was detected, as written, encoded, or in part | Denied. No exception or allow-once lifts it. |
+| `POLISPEC-EXFIL-UNCLEAR` | The session read something sensitive, and this payload shows no match or cannot be inspected | You are asked. Codex and the lock edition deny. |
+| `POLISPEC-EXFIL-UNAVAILABLE` | The check failed or ran out of time | You are asked. Codex and the lock edition deny. |
+
+polispec judges the sends it recognizes, calls that move data off the machine or to where others can read it: uploads, `git push`, MCP calls, published pages, mail, web searches, DNS names, the clipboard, and writes into synced folders, `/tmp`-like shared folders, removable disks, web roots, or public repositories. A write there is judged only for a match, and asks only when the check itself fails. Calls to this machine and plain downloads are not sends. A program that sends in a way polispec does not know is not judged, nor is a proxy set in a file such as `.curlrc` or in an earlier shell call. A send whose files are chosen while it runs, such as `find -exec curl`, asks only in a marked session. Calls that run at the same time as a read may be judged before that read is recorded.
+
+Settings:
+
+- `polispec.exfil` is `on` or `off`. The lock edition ignores `off`.
+- `polispec.exfil.trusted` lists host globs and absolute paths that may receive anything, for example `api.example.com,/mnt/backup`. Add the service a token belongs to, or a call that sends the token to it is denied. The same goes for a proxy whose password is typed in the command: set it in the environment before the session instead.
+
+### Choosing a second classifier
+
+The heuristics always run. `polispec install` asks once whether to add a classifier, or takes `--classifier ID`. It can add findings and never clears one.
+
+| Choice | What it is | Where the text goes |
+| --- | --- | --- |
+| `none` | Heuristics only (default) | Nowhere |
+| `command` | A program of yours named in `polispec.exfil.command`, such as a wrapper around a local model | Wherever your program sends it |
+| an extension id | An adapter for the `sensitivity` port from an installed rplugin extension | Read that extension's notes |
+
+The classifier gets at most 3,000 characters of each read. Give `command` a program that agents cannot edit, because it receives what they read. An agent that tries to change the classifier is stopped for your answer.
+
+On a sealed host, choosing an extension means the classifier's separate process loads the rplugin SDK and that extension from your home directory. That code is not sealed, runs as you, and can reach polispec's record of what was read. The process that decides whether a call is allowed never loads it. Keep `none` if you do not accept that. For `command`, polispec writes one JSON request to stdin, `{"schema": "polispec.sensitivity/v1", "text": "...", "origin": "read", "labels": ["health", "personal"]}`, and expects `{"schema": "polispec.sensitivity/v1", "adapter": "my-model", "findings": [{"category": "health", "confidence": 0.93}]}`, where `adapter` is any name of yours except `none`. A finding may add `start` and `end` offsets into the text, which lets polispec match that passage exactly. Findings below 0.5 are ignored. Check it with `polispec exfil classifier test`.
+
+### When it asks too often
+
+- `polispec exfil scan FILE` shows which kinds it finds in a file, without values.
+- `polispec exfil routes Bash 'curl ...'` shows how it reads a call.
+- `polispec exfil status` shows how many sessions are marked and for what. Starting a new session is the simplest way back to a clean one; `polispec exfil clear SESSION-ID` makes polispec forget what a session read.
+- `polispec doctor` reports `exfil_classifier_failed`, `exfil_scan_truncated`, `exfil_key_unusable`, `exfil_posttool_failed`, `exfil_check_failed` and `exfil_record_failed`.
+
+It matches formats and copies. A summary in the agent's own words is not a match, and what an agent reads has already gone to its model provider. Keep data an agent must never see behind a [closed folder](#closing-a-folder-to-agents).
 
 ## Registering software, directories and the system scope
 

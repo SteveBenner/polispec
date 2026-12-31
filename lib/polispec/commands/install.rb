@@ -5,11 +5,14 @@ require "json"
 require_relative "../native_install"
 require_relative "../changes"
 require_relative "../directive_install"
+require_relative "../exfil"
+require_relative "../exfil/classifier"
 
 module Polispec
   class InstallCommand
-    USAGE = "usage: polispec install --harness claude|codex|all [--scope user|project] [--project <dir>] [--force] [--dry-run] [--json]"
+    USAGE = "usage: polispec install --harness claude|codex|all [--scope user|project] [--project <dir>] [--force] [--dry-run] [--json] [--classifier none|command|<id>] [--classifier-command ARGV]"
     VERB = "install"
+    CLASSIFIER_ID = /\A[a-z0-9][a-z0-9_-]{0,63}\z/.freeze
 
     def self.run(args)
       new.run(args)
@@ -39,6 +42,7 @@ module Polispec
         end
       end
       options[:json] ? puts(JSON.generate(plans.map(&:to_h))) : plans.each { |plan| report(plan, options[:dry_run]) }
+      choose_classifier(options) if self.class::VERB == "install" && status.zero?
       status
     end
 
@@ -55,7 +59,7 @@ module Polispec
     end
 
     def parse(args)
-      options = { harness: nil, scope: "user", project: Dir.pwd, force: false, dry_run: false, json: false }
+      options = { harness: nil, scope: "user", project: Dir.pwd, force: false, dry_run: false, json: false, classifier: nil, command: nil }
       queue = args.dup
       until queue.empty?
         arg = queue.shift
@@ -66,6 +70,8 @@ module Polispec
         when "--force" then options[:force] = true
         when "--dry-run" then options[:dry_run] = true
         when "--json" then options[:json] = true
+        when "--classifier" then options[:classifier] = queue.shift.to_s
+        when "--classifier-command" then options[:command] = queue.shift.to_s
         else
           warn "polispec: unknown argument #{arg}"
           return nil
@@ -77,7 +83,84 @@ module Polispec
       options
     end
 
+    def classifier_valid?(options)
+      given = options[:classifier]
+      return true if given.nil? && options[:command].nil?
+
+      if self.class::VERB != "install"
+        warn "polispec: --classifier and --classifier-command belong to install"
+        return false
+      end
+      return true if given.to_s.match?(CLASSIFIER_ID) && (options[:command].nil? || (given == Exfil::Classifier::COMMAND && !options[:command].strip.empty?))
+
+      warn "polispec: --classifier takes none, command, or an extension id, and --classifier-command goes with --classifier command"
+      false
+    end
+
+    def choose_classifier(options)
+      return if options[:dry_run] || !Exfil.enabled?
+
+      if options[:classifier]
+        store_classifier(options, options[:classifier], options[:command])
+      elsif Engine::Settings.lookup(Exfil::CLASSIFIER_KEY).to_s.strip.empty?
+        ask_classifier(options)
+      end
+    end
+
+    def ask_classifier(options)
+      if NativeSettings.sealed?
+        say(options, "exfil classifier: heuristics only; nothing written, because this host is sealed and the operator must seal #{Exfil::CLASSIFIER_KEY}")
+      elsif options[:json] || !($stdin.tty? && $stdout.tty?)
+        say(options, "exfil classifier: heuristics only; change it with `polispec settings set #{Exfil::CLASSIFIER_KEY} <command|extension id>`")
+      else
+        extensions = Exfil::Classifier.extensions
+        choices = [Exfil::Classifier::NONE, Exfil::Classifier::COMMAND] + extensions
+        puts "A second classifier for what agents read. The built-in heuristics always run."
+        puts "  1) heuristics only (default)"
+        puts "  2) a local model command"
+        extensions.each_with_index { |id, index| puts "  #{index + 3}) the rplugin extension #{id}" }
+        print "Choice [1]: "
+        number = $stdin.gets.to_s.strip
+        chosen = number.match?(/\A[1-9]\d?\z/) ? choices[number.to_i - 1] : Exfil::Classifier::NONE
+        command = nil
+        if chosen == Exfil::Classifier::COMMAND
+          print "Command and arguments (it reads a JSON request on stdin and prints the answer): "
+          command = $stdin.gets.to_s.strip
+          chosen = Exfil::Classifier::NONE if command.empty?
+        end
+        store_classifier(options, chosen || Exfil::Classifier::NONE, command)
+      end
+    end
+
+    def store_classifier(options, chosen, command)
+      if NativeSettings.sealed?
+        say(options, "exfil classifier: nothing written; this host is sealed, so the operator must seal #{Exfil::CLASSIFIER_KEY}=#{chosen}")
+        return
+      end
+
+      data = NativeSettings.read
+      if chosen == Exfil::Classifier::COMMAND && command.to_s.empty? && data[Exfil::COMMAND_KEY].to_s.empty?
+        warn "polispec: exfil classifier not set; --classifier command needs --classifier-command"
+        return
+      end
+
+      before = Changes.epoch
+      data[Exfil::CLASSIFIER_KEY] = chosen
+      data[Exfil::COMMAND_KEY] = command unless command.to_s.empty?
+      NativeSettings.write(data)
+      Changes.record(kind: "settings.set", subject: { "key" => Exfil::CLASSIFIER_KEY }, epoch_before: before)
+      say(options, "exfil classifier: #{chosen == Exfil::Classifier::NONE ? 'heuristics only' : chosen}")
+    rescue Polispec::Error, SystemCallError => error
+      warn "polispec: exfil classifier not set (#{error.class})"
+    end
+
+    def say(options, line)
+      options[:json] ? warn(line) : puts(line)
+    end
+
     def valid?(options)
+      return false unless classifier_valid?(options)
+
       unless (NativeInstall::HARNESSES + ["all"]).include?(options[:harness])
         warn "polispec: --harness claude|codex|all is required"
         return false
