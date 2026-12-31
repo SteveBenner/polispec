@@ -1571,6 +1571,31 @@ features:
     - delete_guard
     - "--no-record"
     rung: 2
+- id: shield
+  summary: Smoke proof for the shield coverage unit of specs/app.yml.
+  paths:
+  - lib/polispec/shield.rb
+  - lib/polispec/shield/**/*
+  - lib/polispec/commands/shield.rb
+  - examples/modules/protected-folder.yml
+  - smoke/scenarios/protected-folder.yml
+  - smoke/scenarios/protected-folder-leak.yml
+  spec:
+    file: specs/app.yml
+    at: shield
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - shield
+    - "--no-record"
+    rung: 2
 - id: fs-walk
   summary: Smoke proof for the fs_walk coverage unit of specs/app.yml.
   paths:

@@ -10,6 +10,7 @@ module Polispec
   module Layers
     PROFILES = %w[personal service live].freeze
     MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
+    SHIELD_CLASSES = %w[path.touch data.leak].freeze
     SEVERITY = { "allow" => 0, "warn" => 1, "deny" => 2 }.freeze
     GIT_ENV = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil, "GIT_OPTIONAL_LOCKS" => "0" }.merge(GitSafe::CONFIG_ENV).freeze
     MODULE_NAME = /\A[a-z0-9][a-z0-9-]{0,40}\z/
@@ -543,9 +544,15 @@ module Polispec
         return memo[1] if memo && memo[0] == key
 
         chain = load(project, ctx[:cwd], policy: target.policy, digest: target.digest, ledger: ledger, policy_source: target.policy_source, local: src)
-        chain = nil if chain.layers.length < 2 && chain.errors.empty? && !includes?(target.policy)
+        chain = nil if chain.layers.length < 2 && chain.errors.empty? && !includes?(target.policy) && !shield_layer?(chain)
         target.instance_variable_set(:@polispec_chain, [key, chain])
         chain
+      end
+
+      def shield_layer?(chain)
+        chain.layers.any? do |layer|
+          layer.name.to_s.start_with?("path:") && Array(layer.rules).any? { |rule| !(Array(rule.dig("match", "class")) & SHIELD_CLASSES).empty? }
+        end
       end
 
       def pick(target, ctx, &matcher)

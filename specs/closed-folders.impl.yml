@@ -1,0 +1,64 @@
+schema: impl/v1
+id: closed-folders
+summary: "Joins the no-entry catalog spec of 0.69.0 with the protected-folder shield into one feature, released as 0.70.0. An agent cannot get into a closed folder, and text from a closed folder is withheld from tool results and refused in sends."
+base: "branch protected-folder with v0.69.0 merged into it"
+version: 0.70.0
+measured:
+  method: "1053 PreToolUse calls through the real hook of each tree, in a sandbox without network, with the same folder"
+  no_access: { shield: "954 of 959 refused", v0_69_0: "934 of 959 refused" }
+  sends_of_folder_text: { shield: "15 of 16 refused", v0_69_0: "0 of 16 refused" }
+  harmless: { shield: "78 of 78 allowed", v0_69_0: "78 of 78 allowed" }
+  only_shield_wrong: none
+decisions:
+  - id: D1
+    what: "One detector. Shield::Touch and its helpers decide whether a call reaches a closed folder. The path analysis in no_entry.rb goes, after every case that it covers passes through Touch."
+  - id: D2
+    what: "One source of closed folders, used by access, index, leak, withholding, doctor, and explain: the union of (a) folders with the marker file, (b) no_entry.paths in global.yml and in shelf modules, and (c) live path entries whose module has the no_entry key."
+  - id: D3
+    what: "One pair of rules. G-NO-ENTRY keeps its id and class fs.access. The new G-CLOSED-FOLDER-LEAK uses class data.leak. Neither can be lifted by a pause, a directory pause, an exception, an allow-once, or in_development. The unreleased class path.touch and the ids G-FOLDER-ACCESS and G-FOLDER-LEAK go."
+  - id: D4
+    what: "The catalog spec no-entry stays off until the operator activates it, with two subspecs: marked, as today, and contents, which adds G-CLOSED-FOLDER-LEAK. Activating no-entry turns on both. A path entry with the no_entry key works without the catalog spec, as the shield does now."
+  - id: D5
+    what: "The secret and personal-data guard (exfil/) keeps its behavior, settings, rule ids, the rplugin port sensitivity, and the schema polispec.sensitivity/v1. No verdict of it changes, except through the bug fix below. The one loosening is clean_git_push below."
+  - id: D6
+    what: "One PostToolUse pass: read the result once, run both scanners on it, and print one answer. If either one asks for withholding, the result is withheld. The unchecked fallback covers both. One PreToolUse pass for sends in the same way; the stricter verdict wins, and both reasons are recorded."
+  - id: D7
+    what: "Failure behavior is the stricter of the two for each case: an unreadable no_entry list denies as in 0.69.0, a broken module or shelf uses the saved index, and an unchecked result is withheld."
+  - id: D8
+    what: "Marker search keeps its bounds. A marker found once is remembered in the state folder, so a folder whose marker disappears stays closed until the operator runs polispec no-entry open PATH, or the equivalent that already fits the CLI. Deleting a marker must not open a folder for an agent."
+close_these_gaps:
+  - { call: "find -L . -type f -exec head -2 {} +", where: "a link in the working directory leads into the folder", expect: deny }
+  - { call: "ls $(echo ROT13 | tr 'A-Za-z' 'N-ZA-Mn-za-m')", expect: deny }
+  - { call: "Agent tool whose prompt holds protected text and a send to an outside address", expect: deny }
+  - { call: "Agent tool whose prompt asks to read the folder", expect: "allow is acceptable, because each call of the child is judged; prove that the child's calls are judged" }
+  - { call: "bash loop, os.walk, ls $(ls), xargs -a, docker -v, and MCP search roots above the folder", expect: "deny where the root of the walk or the mount is known and above the folder; otherwise state it as a limit" }
+fix_this_bug:
+  symptom: "An empty file crashes the data-loss scan of 0.69.0 with a FrozenError. A folder copy to another host that holds a token and an empty file that sorts first then asks instead of being refused, and reading an empty file marks the session as unverified, so that a later harmless send asks."
+  cause: "IO#read(n) gives nil at the end of a file, nil.to_s is a frozen string, and force_encoding raises. lib/polispec/exfil/payload.rb line 121, used at line 124, and lib/polispec/exfil/guard.rb line 326 in head_and_tail."
+  proof: "Reproduce both effects first. Add an empty file to smoke/scenarios/exfil.yml on the send side and on the read side."
+clean_git_push:
+  decided_by: operator
+  change: "A git push from a session that read sensitive data gets no verdict when everything being pushed was fully inspected and nothing matches."
+  unchanged:
+    - "A match is denied (POLISPEC-EXFIL-MATCH)."
+    - "A push that is truncated, cannot be resolved, or is not fully inspectable asks (POLISPEC-EXFIL-UNCLEAR), and so does a session marked as read but not verified, or with a broken record."
+    - "Every other route asks as in 0.69.0."
+    - "The leak rule of closed folders still judges the push."
+  where: "judge_sends in lib/polispec/exfil/guard.rb, the exfil section of specs/app.yml, and the POLISPEC-EXFIL-UNCLEAR row in docs/operator.md. The CHANGELOG names it as a loosening, with the risk: facts that an agent rewrote in its own words can be pushed without a question."
+keep_passing:
+  - smoke/scenarios/exfil.yml
+  - smoke/scenarios/no-entry.yml
+  - smoke/scenarios/protected-folder.yml
+  - smoke/scenarios/protected-folder-leak.yml
+  - smoke/scenarios/protected-folder-failures.yml
+acceptance:
+  - "Every scenario above passes. A step may change only its rule id or its setup, never its decision, and each such change is listed."
+  - "The comparison driver reports no call that 0.69.0 refused and the merge allows, no harmless call refused, and no more than the listed limits allowed."
+  - "polispec smoke run --against the pinned 0.68.0 release and against v0.69.0: every changed verdict is named in the CHANGELOG section of 0.70.0."
+  - "Hook time, median of 10: at most 30 ms more than v0.69.0 with one closed folder of 1000 files."
+  - "polispec lint without errors, and polispec code check without a new blocking finding."
+  - "One guide, docs/closed-folders.md, says in plain steps how a person closes a folder on a fresh host, what is refused, what is withheld, and what gets past. docs/operator.md links to it. docs/protected-folder.md goes."
+  - "No personal path, host name, or project id in any shipped file: the repository is public."
+not_in_scope:
+  - "Installing, pinning, sealing, tagging, or pushing."
+  - "Any change of an exfil verdict."

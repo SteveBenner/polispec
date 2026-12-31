@@ -54,7 +54,15 @@ module Polispec
 
     def expected(ledger)
       tools = live?(ledger) ? (skippable - LIVE_JUDGED) + [LIVE_MARK] : skippable
+      tools = [] if shielded?(ledger)
       { "watch" => watched(ledger), "tools" => tools, "needles" => needles(ledger) }
+    end
+
+    def shielded?(ledger)
+      return false if Layers.live_path_entries(ledger).empty?
+
+      require_relative "shield"
+      !Shield.folders(ledger).empty?
     end
 
     def live?(ledger)

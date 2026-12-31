@@ -342,7 +342,7 @@ The same idea runs through [code specs](docs/code-specs.md). A spec is a tree of
 | **Environment** | One copy of the project, such as dev, test, or prod. Each has a branch, a checkout, data, services, and a deploy with a health check (`environments.yml`). |
 | **Trust ref** | The branch the rulebook is read from, normally `stable`. Agents cannot move it. |
 | **Rule** | A match (environment, action class, path, ref, tool …) plus a verdict and a reason. |
-| **Action class** | What an action *is*: `git.push`, `fs.write`, `secrets.read`, `data.copy`, `deploy`, `mcp.call`, `agent.spawn`, and so on. |
+| **Action class** | What an action *is*: `git.push`, `fs.write`, `secrets.read`, `data.copy`, `deploy`, `mcp.call`, `agent.spawn`, `path.touch`, `data.leak`, and so on. A live path entry can [keep agents out of a folder and keep its text from leaving](docs/protected-folder.md). |
 | **Gate** | A check a promotion must pass: a command (`run`) or a built-in (`clean_tree`, `soaked`, `sha_ran_on_test`, `not_frozen`, `logs_quiet` …). |
 | **Freeze** | A window in which a promotion is refused: manual, recurring, or read from a command such as a calendar. |
 | **Module** | A reusable, parameterised piece of policy, on the global or the project shelf. |

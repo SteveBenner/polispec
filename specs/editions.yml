@@ -4,6 +4,12 @@ editions:
   lock: "polispec-lock, which differs from main only by EDITION lock. Denies where standard asks, honors no relaxation and accepts no authority the protected plane did not grant."
 values: [included, restricted, excluded]
 features:
+  - id: shield
+    standard: included
+    lock: included
+    since: 0.69.0
+    code: lib/polispec/shield.rb
+    note: "Protected folders are tightening only, so both editions carry them."
   - id: exceptions
     standard: included
     lock: excluded

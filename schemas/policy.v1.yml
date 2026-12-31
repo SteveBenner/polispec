@@ -64,7 +64,7 @@ $defs:
   id: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,40}$" }
   env_name: { enum: [dev, test, prod] }
   action_class:
-    enum: [git.commit, git.push, git.tag, git.merge, git.rewrite, git.branch, release.publish, service.control, service.config, fs.write, fs.delete, data.write, data.copy, secrets.read, policy.edit, promote, deploy, control.edit, mcp.call, web.fetch, agent.spawn, shell.exec, fs.walk, proof.write, tool.internal, tool.read]
+    enum: [git.commit, git.push, git.tag, git.merge, git.rewrite, git.branch, release.publish, service.control, service.config, fs.write, fs.delete, data.write, data.copy, secrets.read, policy.edit, promote, deploy, control.edit, mcp.call, web.fetch, agent.spawn, shell.exec, fs.walk, proof.write, path.touch, data.leak, tool.internal, tool.read]
   string_list:
     type: array
     items: { type: string, minLength: 1 }

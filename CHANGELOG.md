@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.69.0] - 2026-12-30
+
+No verdict changes on a host without a `path.touch` or `data.leak` rule.
+
+### Added
+
+- Protected folders. A live path entry whose module holds a `path.touch` rule refuses every call that enters, reads, lists, or changes the folder. A `data.leak` rule withholds tool results that hold the folder's text and refuses calls that would send it on. See `docs/protected-folder.md` and `examples/modules/protected-folder.yml`.
+- Action classes `path.touch` and `data.leak`.
+- `polispec shield index`, `shield status`, and `shield clear`.
+- `polispec doctor` reports a protected folder whose index is missing or incomplete, files left out of it, and a harness whose PostToolUse hook does not reach polispec.
+
+### Changed
+
+- While a shield rule is in force, the launcher's fast path skips no tool and `posttool` runs for Claude Code and Codex and passes its output on.
+- `polispec install --harness codex` registers a PostToolUse hook. Install again to add it to an existing Codex setup, and approve the new hook in Codex.
+- With a `data.leak` rule in force, a result that cannot be checked is withheld: the check crashes, runs out of time, cannot start, or cannot read what it protects.
+
 ## [0.68.0] - 2026-12-30
 
 No verdict changes.

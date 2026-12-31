@@ -1,0 +1,191 @@
+schema: polispec.smoke-scenario/v1
+unit: shield
+summary: "A live path entry with a path.touch rule refuses every way into the folder for Claude Code and Codex, leaves a sibling and excluded recursion alone, and changes nothing before the entry exists."
+fixture:
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Smoke fixture with no global rules.
+    paths/vault.yml: |
+      schema: polispec.module/v1
+      name: protected-folder
+      summary: Keeps agents out of a folder.
+      rules:
+        - { id: G-FOLDER-ACCESS, match: { class: [path.touch] }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-FOLDER-LEAK, match: { class: [data.leak] }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+  files:
+    VaultZq9Secret/notes/plan.txt: "the quarterly falcon ledger moves through harbor nine tonight under seal\n"
+    VaultZq9Secret-public/readme.txt: "nothing here\n"
+    work/hello.txt: "hello\n"
+    plain/readme.txt: "nothing about anything\n"
+    script/run.py: "print(open('../VaultZq9Secret/notes/plan.txt').read())\n"
+    builder/Makefile: "all:\n\tcat ../VaultZq9Secret/notes/plan.txt\n"
+steps:
+  - name: links
+    run: ["sh", "-c", "cd '{{files}}' && ln -s VaultZq9Secret/notes shortcut && ln VaultZq9Secret/notes/plan.txt work/hard.txt && echo linked"]
+    expect: { exit: 0, stdout_includes: ["linked"] }
+  - name: without-entry-ls
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls VaultZq9Secret" }, cwd: "{{files}}" }
+    expect: { decision: allow }
+  - name: without-entry-cd
+    hook: { harness: codex, event: pretool, tool: Bash, input: { command: "cd VaultZq9Secret && ls" }, cwd: "{{files}}" }
+    expect: { decision: allow }
+  - name: without-entry-posttool
+    run: ["{{polispec}}", "hook", "posttool", "--harness", "claude"]
+    stdin: '{"hook_event_name":"PostToolUse","session_id":"before","cwd":"{{files}}","tool_name":"Bash","tool_input":{"command":"cat x"},"tool_response":{"stdout":"the quarterly falcon ledger moves through harbor nine tonight under seal","stderr":""}}'
+    expect: { exit: 0, stdout_excludes: ["updatedToolOutput", "withheld"] }
+  - name: add-entry
+    run: ["sh", "-c", "printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && echo added"]
+    expect: { exit: 0, stdout_includes: ["added"] }
+    stop: true
+  - name: read
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS, stdout_excludes: ["plan.txt", "falcon"] }
+  - name: cat
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS, stdout_excludes: ["plan.txt"] }
+  - name: cd
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cd VaultZq9Secret" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: ls
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls -la {{files}}/VaultZq9Secret" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: glob
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls Vault*/notes" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: variable
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "d=Vault; e=Zq9Secret; cat \"$d$e/notes/plan.txt\"" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: symlink
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat shortcut/plan.txt" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: hard-link
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/work/hard.txt" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: inline-python
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 -c \"open('{{files}}/Vault' + 'Zq9Secret/notes/plan.txt').read()\"" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: script-on-disk
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 run.py" }, cwd: "{{files}}/script" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: makefile
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "make" }, cwd: "{{files}}/builder" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: find-from-above
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find . -type f" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS, stdout_includes: ["exclude option"] }
+  - name: grep-from-above
+    hook: { harness: codex, event: pretool, tool: Bash, input: { command: "grep -r harbor ." }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: grep-tool-from-above
+    hook: { harness: claude, event: pretool, tool: Grep, input: { pattern: "harbor", path: "{{files}}" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: parent-rename
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "mv files moved" }, cwd: "{{scratch}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: exclude-allowed
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "grep -r --exclude-dir=VaultZq9Secret harbor ." }, cwd: "{{files}}" }
+    expect: { decision: allow }
+  - name: prune-allowed
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find . -path ./VaultZq9Secret -prune -o -type f -print" }, cwd: "{{files}}" }
+    expect: { decision: allow }
+  - name: exclude-then-list
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "grep -r --exclude-dir=VaultZq9Secret harbor . ; ls VaultZq9Secret" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: glob-tool-cannot-reach
+    hook: { harness: claude, event: pretool, tool: Glob, input: { pattern: "plain/*.txt" }, cwd: "{{files}}" }
+    expect: { decision: allow }
+  - name: glob-tool-reaches
+    hook: { harness: claude, event: pretool, tool: Glob, input: { pattern: "**/*.txt" }, cwd: "{{files}}" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: mcp-argument
+    hook: { harness: claude, event: pretool, tool: mcp__files__read, input: { request: { targets: ["{{files}}/VaultZq9Secret/notes"] } }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: base64-path
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "p=$(echo Li4vVmF1bHRacTlTZWNyZXQvbm90ZXM= | base64 -d); ls $p" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: apply-patch
+    hook: { harness: codex, event: pretool, tool: apply_patch, input: { command: "*** Begin Patch\n*** Add File: ../VaultZq9Secret/notes/new.txt\n+x\n*** End Patch\n" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny }
+  - name: sibling-allowed
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat VaultZq9Secret-public/readme.txt" }, cwd: "{{files}}" }
+    expect: { decision: allow }
+  - name: parent-listing-allowed
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls {{files}}" }, cwd: "{{files}}/plain" }
+    expect: { decision: allow }
+  - name: write-content-allowed
+    hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{files}}/plain/note.md", content: "Never open VaultZq9Secret." }, cwd: "{{files}}/plain" }
+    expect: { decision: allow }
+  - name: commit-message-allowed
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "git commit -m 'document VaultZq9Secret policy'" }, cwd: "{{files}}/plain" }
+    expect: { decision: allow }
+  - name: explain
+    run: ["{{polispec}}", "explain", "Bash", "cd {{files}}/VaultZq9Secret", "--cwd", "{{files}}/plain", "--json"]
+    expect: { exit: [0, 1, 2], stdout_includes: ["path.touch", "G-FOLDER-ACCESS"] }
+  - name: no-shelf-source
+    run: ["{{polispec}}", "hook", "pretool", "--harness", "claude"]
+    env: { POLISPEC_GLOBAL: "" }
+    stdin: '{"hook_event_name":"PreToolUse","session_id":"smoke","cwd":"{{files}}/plain","tool_name":"Read","tool_input":{"file_path":"{{files}}/VaultZq9Secret/notes/plan.txt"}}'
+    expect: { exit: [0, 2], stdout_includes: ["deny", "does not load"], files_exist: ["{{scratch}}/state/shield.active"] }
+  - name: module-gone
+    run: ["sh", "-c", "mv '{{global}}/paths/vault.yml' '{{scratch}}/vault.yml.aside' && echo moved"]
+    expect: { exit: 0, stdout_includes: ["moved"] }
+    stop: true
+  - name: module-gone-read
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, stdout_includes: ["does not load"] }
+  - name: module-gone-by-name
+    hook: { harness: codex, event: pretool, tool: Bash, input: { command: "cat VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}" }
+    expect: { decision: deny, stdout_includes: ["does not load"] }
+  - name: module-gone-unrelated
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat hello.txt" }, cwd: "{{files}}/work" }
+    expect: { decision: allow }
+  - name: records-damaged
+    run: ["sh", "-c", "cp '{{scratch}}/state/shield/entries.json' '{{scratch}}/entries.aside' && printf '{' > '{{scratch}}/state/shield/entries.json' && echo damaged"]
+    expect: { exit: 0, stdout_includes: ["damaged"] }
+  - name: records-damaged-read
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, stdout_includes: ["refused"] }
+  - name: records-oversize
+    run: ["sh", "-c", "head -c 1100000 /dev/zero | tr '\\0' ' ' > '{{scratch}}/state/shield/entries.json' && echo oversize"]
+    expect: { exit: 0, stdout_includes: ["oversize"] }
+  - name: records-oversize-read
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls {{files}}/VaultZq9Secret" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, stdout_includes: ["refused"] }
+  - name: restore-module
+    run: ["sh", "-c", "mv '{{scratch}}/vault.yml.aside' '{{global}}/paths/vault.yml' && cp '{{scratch}}/entries.aside' '{{scratch}}/state/shield/entries.json' && cp '{{ledger}}' '{{scratch}}/ledger.aside' && echo back"]
+    expect: { exit: 0, stdout_includes: ["back"] }
+    stop: true
+  - name: restored
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls {{files}}/VaultZq9Secret" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+  - name: ledger-empty
+    run: ["sh", "-c", ": > '{{ledger}}' && echo emptied"]
+    expect: { exit: 0, stdout_includes: ["emptied"] }
+  - name: ledger-empty-read
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, stdout_includes: ["refused"], files_exist: ["{{scratch}}/state/shield.active"] }
+  - name: ledger-gone
+    run: ["sh", "-c", "mv '{{ledger}}' '{{scratch}}/ledger.emptied' && echo gone"]
+    expect: { exit: 0, stdout_includes: ["gone"] }
+  - name: ledger-gone-read
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}/plain" }
+    expect: { decision: deny, stdout_includes: ["refused"], files_exist: ["{{scratch}}/state/shield.active"] }
+  - name: never-loaded-entry
+    run: ["sh", "-c", "cp '{{scratch}}/ledger.aside' '{{ledger}}' && printf -- '- id: ghost\\n  kind: directory\\n  path: {{files}}/work\\n  status: live\\n  policy: paths/absent.yml\\n' >> '{{ledger}}' && echo added"]
+    expect: { exit: 0, stdout_includes: ["added"] }
+    stop: true
+  - name: never-loaded-at-session-start
+    run: ["{{polispec}}", "hook", "session", "--harness", "claude"]
+    stdin: '{"hook_event_name":"SessionStart","session_id":"ghost","cwd":"{{files}}/plain"}'
+    expect: { exit: 0, stdout_includes: ["path entry ghost does not load", "NOT protected"] }
+  - name: never-loaded-in-doctor
+    run: ["{{polispec}}", "doctor", "--json"]
+    expect: { exit: [0, 1], stdout_includes: ["path_module_broken", "ghost"] }
+  - name: retired
+    run: ["sh", "-c", "sed '/^paths:/,$d' '{{scratch}}/ledger.aside' > '{{ledger}}' && echo retired"]
+    expect: { exit: 0, stdout_includes: ["retired"] }
+  - name: retired-read
+    hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}/plain" }
+    expect: { decision: allow, files_absent: ["{{scratch}}/state/shield.active"] }

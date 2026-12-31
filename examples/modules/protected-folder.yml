@@ -1,0 +1,7 @@
+schema: polispec.module/v1
+name: protected-folder
+summary: Keeps agents out of a folder and keeps the folder's text from leaving.
+description: "Copy this file into the modules directory of the global shelf and name it as the policy of a live path entry in the ledger. Rule G-FOLDER-ACCESS refuses every path.touch call, one that enters the folder or reads, lists or changes it. Rule G-FOLDER-LEAK covers data.leak: results that hold the folder's text are withheld and calls that would send it on are refused. Neither rule carries match.path: the folder is the path of the ledger entry."
+rules:
+  - { id: G-FOLDER-ACCESS, match: { class: [path.touch] }, verdict: deny, reason: "this call enters, names, lists, reads or changes a protected folder, so it was refused; the owner of the folder decides, so do not look for another way" }
+  - { id: G-FOLDER-LEAK, match: { class: [data.leak] }, verdict: deny, reason: "this call could carry text of a protected folder out, so it was refused; the owner of the folder decides, so do not look for another way" }

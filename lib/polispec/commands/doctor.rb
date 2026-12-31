@@ -14,9 +14,11 @@ require_relative "../catalog"
 require_relative "../web"
 require_relative "../plugin_store"
 require_relative "../ask_log"
+require_relative "../shield/doctor_checks"
 
 module Polispec
   class DoctorCommand
+    include Shield::DoctorChecks
     USAGE = "usage: polispec doctor [--json] [--all]".freeze
     FILE_LIMIT = 1_048_576
     ASK_WINDOW = 7 * 86_400
@@ -58,6 +60,7 @@ module Polispec
       traced_check("check fastpath", findings) { check_fastpath(ledger, findings) } if ledger
       traced_check("check editions", findings) { check_editions(findings) }
       traced_check("check effect", findings) { check_effect(findings) }
+      traced_check("check shield", findings) { check_shield(ledger, findings) } if ledger
       if Engine::Settings.lint_doctor?
         traced_check("check lint", findings) { check_lint(findings) }
       else
@@ -612,11 +615,6 @@ module Polispec
 
     def check_descriptions(ledger, findings)
       findings.concat(Description.doctor_findings(ledger))
-    end
-
-    def check_effect(findings)
-      findings.concat(Effect.doctor_findings)
-      findings.concat(Effect.coverage_findings(findings))
     end
 
     def check_lint(findings)

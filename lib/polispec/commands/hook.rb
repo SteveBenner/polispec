@@ -24,6 +24,7 @@ require_relative "../protected_state"
 require_relative "../shadow"
 require_relative "../classify/benign"
 require_relative "../classify/shapes"
+require_relative "../shield/hook_glue"
 
 module Polispec
   module DeferredEvents
@@ -59,6 +60,7 @@ module Polispec
   class InputTooLarge < Polispec::Error; end
 
   class HookCommand
+    include Shield::HookGlue
     HARNESSES = %w[claude codex hermes pi deepseek antigravity].freeze
     ADAPTERS = { "claude" => :Claude, "codex" => :Codex, "hermes" => :Hermes, "antigravity" => :Antigravity }.freeze
     SESSION_LIMIT = 1200
@@ -174,7 +176,7 @@ module Polispec
       state = @explain_state || { "actions" => [], "documents" => [] }
       trusted = state["ledger"] ? trusted_declaration(state["ledger"], state["cwd"], state["baseline"], input) : nil
       {
-        "verdict" => verdict ? verdict.level.to_s : "allow",
+        "verdict" => verdict ? verdict.level.to_s : "allow", **Shield::Notices.field(@judged["standing"]),
         "rule_id" => verdict ? verdict.rule_id : nil,
         "reason" => verdict ? verdict.reason : nil,
         "governed" => @judged["governed"] == true,
@@ -307,20 +309,6 @@ module Polispec
       nil
     end
 
-    def posttool(args)
-      index = args.index("--harness")
-      return 0 unless index && args[index + 1] == "claude"
-
-      raw = $stdin.read(INPUT_LIMIT + 1).to_s
-      return 0 if raw.bytesize > INPUT_LIMIT
-
-      AskLog.settle(JSON.parse(readable_input(raw)))
-      0
-    rescue *AskLog::FAILURES => failure
-      Trace.info("ask not settled", error: "#{failure.class}: #{failure.message}") if Trace.on?
-      0
-    end
-
     def noticed(adapter, input, output)
       @epoch = Effect.epoch(@ledger)
       line = Notice.line_for(input.session_id, @epoch)
@@ -362,6 +350,12 @@ module Polispec
         end
         actions.concat(unparsed)
         actions.concat(sourced)
+        shield = Shield.pretool(input, calls, cwd, ledger, explain: @explain == true)
+        note_shield(shield)
+        return refuse_shield(adapter, shield.failure, ledger) if shield.failure
+
+        actions.concat(shield.actions)
+        governed ||= !shield.actions.empty?
         groups = group(actions, ledger, cwd, baseline)
         @explain_state = { "actions" => actions, "ledger" => ledger, "cwd" => cwd, "baseline" => baseline, "documents" => [] } if @explain
         mode = enforce_mode
@@ -379,8 +373,9 @@ module Polispec
         raise unless @diagnostic_read
 
         @judged["error"] = error.class.name
-        return nil
+        return refuse_shield(adapter, Shield.unjudged(input, cwd, error), nil)
       end
+      @judged["raw"] = nil if Shield.annotate(outcomes, shield)
       legacy = outcomes.max_by { |outcome| outcome.verdict.severity }
       unless control_gate
         refresh_fastpath(ledger) unless @explain
@@ -918,6 +913,8 @@ module Polispec
     def group(actions, ledger, cwd, baseline = false)
       groups = {}
       actions.each do |action|
+        next if Shield.grouped(groups, action)
+
         owner = Engine::Envs.owner(action, ledger, cwd)
         if owner && owner.status == "live"
           (groups[[:live, owner.id]] ||= [:live, owner, []])[2] << action
@@ -933,7 +930,7 @@ module Polispec
     GLOBAL_ENTRY = Struct.new(:id).new(GLOBAL_ID)
 
     def evaluate_baseline(adapter, input, ledger, cwd, id, actions, mode)
-      path = id != GLOBAL_ID && ledger.project(id).nil? && !ledger.path_entry(id).nil?
+      path = id != GLOBAL_ID && !ledger.path_entry(id).nil? && (ledger.project(id).nil? || actions.all? { |action| Shield.shield_action?(action) })
       env = id == GLOBAL_ID || path ? "dev" : Engine::Envs.cwd_env({}, ledger, id, cwd)
       digest = Layers.fingerprint
       @policy_digests << digest unless digest.to_s.empty?
@@ -1131,14 +1128,17 @@ module Polispec
       input = session_input(adapter, raw)
       cwd = input.cwd.to_s.empty? ? Dir.pwd : input.cwd.to_s
       ledger = Ledger.load
+      unwritten = mark_shield(ledger)
       repair_fastpath(ledger)
       located = ledger.locate(cwd)
       live = located && located.project.status == "live"
       text = live ? SessionText.new(ledger, located.project, input, cwd, enforce_mode).to_s : ""
       scope = DirectoryPauses.scope(cwd, ledger)
       text = ["POLISPEC: Development rules paused at #{scope} until manual resume. Nested repositories remain independent.", text].join(" ").strip[0, 1200] if scope
+      warning = shield_warning(ledger, unwritten)
+      text = [warning, text].join(" ").strip[0, 2000] if warning
       note_session(adapter, input, ledger, located, cwd, text)
-      return [nil, 0] unless live || scope
+      return [nil, 0] unless live || scope || warning
 
       [text.empty? ? nil : adapter.render_session(text, input.event), 0]
     end

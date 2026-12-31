@@ -1,0 +1,399 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+# SPDX-License-Identifier: MIT
+
+require "json"
+require "digest"
+require "securerandom"
+require_relative "../shield"
+require_relative "../hook_memo"
+require_relative "formats"
+
+module Polispec
+  module Shield
+    module Prints
+      RUN = 5
+      TOKEN_LENGTH = 8
+      TOKEN_DIGITS = 4
+      SPLIT = /[\s,;:|="'<>()\[\]{}`]+/.freeze
+      SPLIT_PATHS = %r{[\s,;:|="'<>()\[\]\{\}`/?&#\\]+}.freeze
+      RUN_KIND = 1
+      TOKEN_KIND = 2
+      WHOLE_KIND = 3
+      KEY_BYTES = 32
+      WHOLE_FLOOR = 16
+
+      module_function
+
+      def key_path
+        File.join(Shield.state_dir, "key")
+      end
+
+      def key
+        bytes = read_key
+        return bytes if bytes
+
+        Shield.ensure_dir(Shield.state_dir)
+        begin
+          File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(SecureRandom.random_bytes(KEY_BYTES)) }
+        rescue Errno::EEXIST
+          nil
+        end
+        read_key || raise(Polispec::Error, "the shield key at #{key_path} is unreadable or damaged")
+      end
+
+      def read_key
+        bytes = File.binread(key_path)
+        bytes.bytesize == KEY_BYTES ? bytes : nil
+      rescue Errno::ENOENT
+        nil
+      end
+
+      def number(prefix, value)
+        Digest::SHA256.digest(prefix + value.b).unpack1("Q>") >> 2
+      end
+
+      def each_run(text)
+        words = text.downcase.scan(/[[:alnum:]]+/)
+        words.each_cons(RUN) { |group| yield group.join(" ") }
+      end
+
+      def each_token(text)
+        lower = text.downcase
+        seen = {}
+        [SPLIT, SPLIT_PATHS].each do |separator|
+          lower.split(separator).each do |chunk|
+            next if chunk.length < TOKEN_LENGTH
+
+            token = chunk.gsub(/[^[:alnum:]]/, "")
+            next if token.length < TOKEN_LENGTH || seen[token] || token.count("0-9") < TOKEN_DIGITS
+
+            seen[token] = true
+            yield token
+          end
+        end
+      end
+    end
+
+    class Index
+      VERSION = 1
+      FILE_LIMIT = 20_000
+      FILE_BYTES = 8 * 1024 * 1024
+      TOTAL_BYTES = 256 * 1024 * 1024
+      WALK_LIMIT = 200_000
+      HOOK_SECONDS = 1.0
+      MERGE_IN_HOOK = 400_000
+      SET_LIMIT = 200_000
+      NAMED_LIMIT = 100
+      META_LIMIT = 64 * 1024 * 1024
+      TOO_LARGE = "larger than 8 MB"
+      TOO_MUCH = "beyond 256 MB together"
+      LIMITED = [TOO_LARGE, TOO_MUCH].freeze
+      KINDS = { Prints::RUN_KIND => "runs", Prints::TOKEN_KIND => "tokens", Prints::WHOLE_KIND => "wholes" }.freeze
+
+      attr_reader :folder
+
+      def self.for(folder)
+        HookMemo.fetch(:shield_index, folder.id, folder.path, Shield.state_dir) do
+          budget = HookMemo.fetch(:shield_index_budget, Shield.state_dir) { [HOOK_SECONDS] }
+          index = new(folder)
+          started = clock
+          index.refresh(started + [budget[0], 0.0].max)
+          budget[0] -= clock - started
+          index
+        end
+      end
+
+      def self.clock
+        Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
+
+      def initialize(folder)
+        @folder = folder
+        @dir = File.join(Shield.state_dir, "index", folder.id)
+        @meta = nil
+        @sets = nil
+        @inodes = nil
+      end
+
+      def meta
+        @meta ||= read_meta
+      end
+
+      def built?
+        File.file?(meta_path)
+      end
+
+      def complete?
+        meta["complete"] == true
+      end
+
+      def inode?(dev, ino)
+        @inodes ||= meta["files"].values.to_h { |entry| ["#{entry[3]}:#{entry[2]}", true] }
+        @inodes.key?("#{dev}:#{ino}")
+      end
+
+      def prefix(kind)
+        @prefixes ||= {}
+        @prefixes[kind] ||= Prints.key + KINDS.fetch(kind)
+      end
+
+      def hit?(kind, value)
+        sets.fetch(kind).any? { |set| set.key?(value) }
+      end
+
+      def empty?(kind)
+        sets.fetch(kind).all?(&:empty?)
+      end
+
+      def refresh(deadline)
+        return unless File.directory?(folder.path)
+
+        Shield.ensure_dir(File.join(@dir, "parts"))
+        File.open(File.join(@dir, "lock"), File::RDWR | File::CREAT, 0o600) do |lock|
+          if deadline
+            next unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+          else
+            lock.flock(File::LOCK_EX)
+          end
+          update(deadline)
+        end
+        @sets = nil
+        @inodes = nil
+      end
+
+      def status
+        files = meta["files"]
+        left = files.reject { |_, entry| entry[5].nil? }.map { |name, entry| { "file" => name, "why" => entry[5] } }
+        prints = KINDS.values.sum { |name| size_of(merged_path(name)) / 8 }
+        prints += files.values.reject { |entry| entry[6] }.sum { |entry| entry[4] ? size_of(part_path(entry[4])) / 9 : 0 }
+        {
+          "id" => folder.id, "built" => built?, "complete" => complete?, "files" => files.length, "fingerprints" => prints,
+          "age_seconds" => meta["built_at"] ? (Time.now.to_i - meta["built_at"].to_i) : nil,
+          "left_out" => left.first(NAMED_LIMIT), "left_out_count" => left.length + meta["beyond"].to_i
+        }
+      end
+
+      private
+
+      def meta_path
+        File.join(@dir, "meta.json")
+      end
+
+      def merged_path(name)
+        File.join(@dir, "merged.#{name}")
+      end
+
+      def part_path(part)
+        File.join(@dir, "parts", "#{part}.bin")
+      end
+
+      def size_of(path)
+        File.file?(path) ? File.size(path) : 0
+      end
+
+      def read_meta
+        data = JSON.parse(File.open(meta_path, "rb") { |file| file.read(META_LIMIT).to_s })
+        return data if data.is_a?(Hash) && data["version"] == VERSION && data["root"] == folder.path && data["files"].is_a?(Hash)
+
+        fresh_meta
+      rescue Errno::ENOENT, JSON::ParserError
+        fresh_meta
+      end
+
+      def fresh_meta
+        { "version" => VERSION, "root" => folder.path, "files" => {}, "complete" => false, "dirty" => true, "built_at" => nil, "beyond" => 0 }
+      end
+
+      def late?(deadline)
+        deadline && self.class.clock > deadline
+      end
+
+      def walk(deadline)
+        found = {}
+        queue = [""]
+        visited = 0
+        beyond = 0
+        finished = true
+        until queue.empty?
+          relative = queue.pop
+          directory = relative.empty? ? folder.path : File.join(folder.path, relative)
+          begin
+            names = Dir.children(directory).sort
+          rescue SystemCallError
+            next
+          end
+          names.each do |name|
+            visited += 1
+            if visited > WALK_LIMIT || (visited % 256).zero? && late?(deadline)
+              finished = false
+              queue.clear
+              break
+            end
+            path = relative.empty? ? name : "#{relative}/#{name}"
+            begin
+              stat = File.lstat(File.join(folder.path, path))
+            rescue SystemCallError
+              next
+            end
+            if stat.directory?
+              queue << path
+            elsif stat.file?
+              found.length >= FILE_LIMIT ? beyond += 1 : found[Decode.clean(path)] = [stat, path]
+            end
+          end
+        end
+        [found, finished, beyond]
+      end
+
+      def signature(stat)
+        [stat.size, (stat.ctime.to_r * 1_000_000_000).to_i, stat.ino, stat.dev]
+      end
+
+      def update(deadline)
+        data = read_meta
+        files = data["files"]
+        listing, walked, beyond = walk(deadline)
+        if walked
+          (files.keys - listing.keys).each do |name|
+            drop(files.delete(name))
+            data["dirty"] = true
+          end
+        end
+        total = 0
+        stale = []
+        listing.each do |name, (stat, path)|
+          total += [stat.size, FILE_BYTES].min
+          why = if stat.size > FILE_BYTES then TOO_LARGE
+                elsif total > TOTAL_BYTES then TOO_MUCH
+                end
+          entry = files[name]
+          wanted = signature(stat)
+          next if entry && entry[0, 4] == wanted && (why ? entry[5] == why : !LIMITED.include?(entry[5]))
+
+          stale << [name, path, wanted, why]
+        end
+        pending = false
+        stale.each do |name, path, wanted, why|
+          if late?(deadline)
+            pending = true
+            break
+          end
+          drop(files[name])
+          files[name] = why ? [*wanted, nil, why, true] : fingerprint(path, wanted)
+          data["dirty"] = true
+        end
+        data["beyond"] = beyond
+        data["complete"] = walked && !pending
+        data["built_at"] = Time.now.to_i
+        merge(data) if data["dirty"] && !late?(deadline) && (deadline.nil? || records(files) <= MERGE_IN_HOOK)
+        Shield.replace(meta_path, "#{JSON.generate(data)}\n")
+        @meta = data
+      end
+
+      def drop(entry)
+        return unless entry && entry[4]
+
+        File.delete(part_path(entry[4])) if File.file?(part_path(entry[4]))
+      end
+
+      def records(files)
+        files.values.sum { |entry| entry[4] ? size_of(part_path(entry[4])) / 9 : 0 }
+      end
+
+      def fingerprint(path, wanted)
+        full = File.join(folder.path, path)
+        bytes = File.open(full, File::RDONLY | File::NONBLOCK) { |file| file.stat.file? ? file.read(FILE_BYTES).to_s.b : "".b }
+        prints = {}
+        add(prints, Prints::WHOLE_KIND, Digest::SHA256.hexdigest(bytes), 0) if bytes.bytesize >= Prints::WHOLE_FLOOR
+        text = Formats.text(path, bytes)
+        if text
+          Prints.each_run(text) { |run| add(prints, Prints::RUN_KIND, run, run.count("0-9")) }
+          Prints.each_token(text) { |token| add(prints, Prints::TOKEN_KIND, token, token.count("0-9")) }
+        end
+        part = Prints.number(prefix(Prints::WHOLE_KIND), path).to_s(16)
+        Shield.replace(part_path(part), prints.map { |(kind, value), digits| [(kind << 4) | digits, value].pack("CQ>") }.join.b)
+        unread = text.nil? && Formats::ZIPPED.key?(File.extname(path).downcase) || text.nil? && File.extname(path).downcase == ".pdf"
+        [*wanted, part, unread ? "no text could be read from it" : nil, false]
+      rescue SystemCallError
+        [*wanted, nil, "unreadable", true]
+      end
+
+      def add(prints, kind, value, digits)
+        prints[[kind, Prints.number(prefix(kind), value)]] = [digits, 7].min
+      end
+
+      def merge(data)
+        tables = KINDS.keys.to_h { |kind| [kind, {}] }
+        data["files"].each_value do |entry|
+          next unless entry[4]
+
+          each_record(part_path(entry[4])) do |kind, digits, value|
+            table = tables[kind]
+            table[value] = table.fetch(value, digits) + 8 if table
+          end
+        end
+        KINDS.each do |kind, name|
+          kept = tables[kind].reject { |_, packed| kind != Prints::WHOLE_KIND && packed / 8 > 3 && packed % 8 < 6 }.keys.sort
+          Shield.replace(merged_path(name), kept.pack("Q>*"))
+        end
+        data["files"].each_value { |entry| entry[6] = true }
+        data["dirty"] = false
+      end
+
+      def each_record(path)
+        bytes = File.binread(path)
+        (bytes.bytesize / 9).times do |index|
+          flags, value = bytes.unpack("CQ>", offset: index * 9)
+          yield flags >> 4, flags & 7, value
+        end
+      rescue Errno::ENOENT
+        nil
+      end
+
+      def sets
+        @sets ||= load_sets
+      end
+
+      def load_sets
+        loaded = KINDS.keys.to_h { |kind| [kind, []] }
+        KINDS.each do |kind, name|
+          path = merged_path(name)
+          next unless File.file?(path)
+
+          loaded[kind] << Sorted.build(File.binread(path), SET_LIMIT)
+        end
+        delta = KINDS.keys.to_h { |kind| [kind, {}] }
+        meta["files"].each_value do |entry|
+          next if entry[6] || entry[4].nil?
+
+          each_record(part_path(entry[4])) { |kind, _, value| delta[kind][value] = true if delta[kind] }
+        end
+        delta.each { |kind, set| loaded[kind] << set unless set.empty? }
+        loaded
+      end
+
+      class Sorted
+        def self.build(bytes, limit)
+          return bytes.unpack("Q>*").to_h { |value| [value, true] } if bytes.bytesize / 8 <= limit
+
+          new(bytes)
+        end
+
+        def initialize(bytes)
+          @bytes = bytes
+          @count = bytes.bytesize / 8
+        end
+
+        def empty?
+          @count.zero?
+        end
+
+        def key?(value)
+          found = (0...@count).bsearch { |index| @bytes.unpack1("Q>", offset: index * 8) >= value }
+          !found.nil? && @bytes.unpack1("Q>", offset: found * 8) == value
+        end
+      end
+    end
+  end
+end

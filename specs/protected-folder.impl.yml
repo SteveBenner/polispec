@@ -1,0 +1,93 @@
+schema: rstack.blueprint/v1
+task: protected-folder
+version: 0.69.0
+intent: >
+  A person can protect a folder from agents with two rules. The first blocks every call that enters
+  the folder, or reads, lists, or writes in it. The second keeps the folder's text from leaving,
+  when an agent gets hold of it some other way. Today polispec sees direct reads, but not cd, ls,
+  interpreters, programs with a path argument, or uploads, and the hook after a call ignores what the
+  call returned. Hosts without such rules must see no change in any verdict.
+harness: claude-code
+worker: { model: sonnet, effort: medium }
+constraints:
+  - Read AGENTS.md, rules/polispec-stewardship.md, docs/schema.md, and docs/smoke.md first.
+  - Work only in the worktree of the branch protected-folder. The installed polispec is the live guard of this computer. Never write to it, to ~/.ai, to /etc/polispec, or to any ledger or setting of the host.
+  - Every run uses scratch POLISPEC_LEDGER, POLISPEC_HOME, POLISPEC_GLOBAL, and POLISPEC_STATE_HOME. Do not redirect XDG_STATE_HOME. This host is sealed and ignores such redirects for some paths, so verify through `bin/polispec smoke run --out <scratch>`, which builds its own fixture.
+  - Write no unit tests, no comments, no docstrings, and no agent attribution. Smoke scenarios are wanted. Do not commit, tag, push, promote, or install.
+  - Ruby standard library only. It runs on Ruby 3.3 and 4.0, and on macOS.
+  - No personal path, name, or project id in shipped files.
+  - Every read, loop, and process has a bound. No error disappears.
+facts:
+  - Proven on Claude Code 2.1.358 with permissions bypassed. A PreToolUse deny holds. PostToolUse hookSpecificOutput.updatedToolOutput replaces what the model sees for Read and Bash, when it has the shape of tool_response. Read returns {type, file:{filePath, content, numLines, startLine, totalLines}} and Bash returns {stdout, stderr, interrupted, isImage, noOutputExpected}.
+  - By its documentation, a Codex PostToolUse answer of {"decision":"block","reason":TEXT} replaces the tool result with the reason. Not proven here yet.
+  - Claude Code has PostToolUseFailure for failed calls, and its input can carry output in error.
+contract:
+  classes: |
+    Two action classes join the closed list everywhere it is written (schemas, docs, engine).
+    path.touch: a call enters, names, lists, reads, or changes a protected folder.
+    data.leak: a call carries protected text, or can send data out in a session that met protected text.
+  switch: >
+    Both are produced only for a live path entry whose module holds a rule with that class. Without such
+    an entry nothing is computed, no verdict and no judgment record changes, and the fast path stays as it is.
+  rules: |
+    examples/modules/protected-folder.yml, schema polispec.module/v1:
+      - { id: G-FOLDER-ACCESS, match: { class: [path.touch] }, verdict: deny, reason: "..." }
+      - { id: G-FOLDER-LEAK, match: { class: [data.leak] }, verdict: deny, reason: "..." }
+    A data.leak action has the protected folder as its path, so that the entry's scope matches it.
+  reasons: Each says in plain words what was refused, names the entry id and never a file in the folder or any of its text, and says that the owner of the folder decides. It tells the agent not to look for another way.
+slices:
+  - id: touch
+    owns_paths: [lib/polispec/shield.rb, lib/polispec/shield/touch.rb, lib/polispec/shield/decode.rb]
+    deliverable: Shield::Touch gives path.touch actions for one tool call.
+    detail:
+      - The folder is known by its declared path, its real path, and the device and inode of the folder. Paths are compared after expand_path and realpath of the longest part that exists. On a file system without case, compare without case.
+      - Parsed shell commands come from the existing Shell parser. Check every working folder that the script reaches, every argument, redirect, and assignment value, also the part after = in an option, and after expansion of ~, $HOME, $PWD, variables with a known value, braces, and globs. Globs are expanded against the disk with at most 2,000 results, and a glob that could match the folder's name counts even if the shell would expand it later.
+      - Every string value of the input of any other tool, at any depth up to 8, is treated as a possible path when it is at most 4,096 bytes long. That covers MCP tools, Read, Edit, Write, Glob, Grep, NotebookEdit, apply_patch, view_image, and the working folder of the call.
+      - A recursive operation on a folder above the protected one is a touch. That is find, grep -r, rg, fd, tree, ls -R, du, tar, zip, cp -r, rsync, git add with a work tree, the Grep and Glob tools, and an indexer among veins, codegraph, codebase-memory-mcp, ctags. It is not a touch when the command leaves the folder out with the program's own exclude option, or when Glob's pattern cannot reach it. The reason then says how to leave it out.
+      - Text mentions. Look for the absolute path, the ~ form, and the folder's name as a whole path part, when the name has at least 8 characters, in the text of a shell command and in every string of an MCP call. Also look after removing quotes and backslashes, after joining adjacent string literals and + between them, after URL decoding, and in decoded base64 and hex runs of at least 12 characters. A mention in the content of Write or Edit, in a commit message, in a web search, or in the prompt of a helper agent is not a touch.
+      - Local code that is about to run. When a command runs an interpreter, a script, make, just, rake, npm run, or a program that lies below the working folder, look for the same mentions in the script file and in the ordinary files directly in the command's working folder, at most 200 files, 256 KB each, and 4 MB together. A sibling whose name only starts with the folder's name is never a touch.
+      - Links. A file with more than one link counts as inside when its device and inode belong to a file in the folder. The inode list is part of the index of the leak slice and may be empty.
+      - Paths and mentions in the call itself are always checked completely. Reading files stops after 1 second, and then the call counts as a touch with the reason that the check could not finish.
+  - id: leak
+    owns_paths: [lib/polispec/shield/index.rb, lib/polispec/shield/leak.rb, lib/polispec/shield/seen.rb, lib/polispec/shield/formats.rb]
+    depends_on: [touch]
+    deliverable: Protected text is recognized in what calls return and in what they send.
+    detail:
+      - The index holds keyed hashes only, never text. The key is 32 random bytes in the state home with mode 0600. Files of the index have mode 0600. It is written with a temporary file and a rename.
+      - Fingerprints of a file are each run of 5 words after lower case and without punctuation, each token of at least 8 characters with at least 4 digits, and the SHA-256 of the whole file. Text is taken from text files, from docx, xlsx, pptx, and odt through a small zip reader, and from pdf when its streams are plain or Flate. Limits are 20,000 files, 8 MB for each file, and 256 MB together. A file over a limit is left out and is named in polispec doctor.
+      - Refresh compares size, change time, and inode, and works for at most 1 second inside a hook. `polispec shield index [ID]` builds it completely, and `polispec shield status [ID] [--json]` shows files, fingerprints, age, files left out, and sessions that met protected text. Neither prints protected text.
+      - A match is one token fingerprint, or two different word runs, or a whole file. Fingerprints that also occur in more than 3 files of the folder and have fewer than 6 digits do not count, so that common phrases raise no alarm.
+      - Matching looks at text as it is, reversed, in rot13, in hex, base64, base64url, and URL encoding, gzip and zlib, up to 3 levels, 8 MB, and 1 second.
+      - After a call, every string in tool_response is checked. On a match the session is recorded with entry id, time, tool, and count, and the result is withheld. In Claude Code, updatedToolOutput has the same shape, and every string that holds a match, or belongs to the same field, is replaced by one plain sentence. In Codex the answer is decision block with that sentence. PostToolUseFailure cannot replace output, so there the session is recorded and additionalContext says that the text must not be used.
+      - Seen sessions live in the state home, one small file for each session with an append under a lock. The parent and its helper agents share one session. Records older than 7 days are removed. `polispec shield clear SESSION` is for the operator only, with a terminal and a typed phrase like the other operator commands.
+      - Before a call, data.leak is given in three cases. First, the input of a call that can send data out, or writes a file outside the folder, holds a match. Second, a call that can send data out names or would run a local file that holds a match, with the file limits of the touch slice. Third, the session has met protected text and the call can send data out.
+      - Can send data out means WebFetch, WebSearch, any MCP call to a server that is not declared local, curl, wget, http, nc, ncat, socat, telnet, ftp, sftp, ssh, scp, rsync with a remote, rclone, aws, gsutil, az, gh, glab, mail, sendmail, git push and git fetch with an address in the command, /dev/tcp, docker push, npm publish, gem push, and an interpreter or local program in the third case. Loopback addresses count too, because a local relay can pass data on.
+  - id: hooks
+    owns_paths: [lib/polispec/commands/hook.rb, lib/polispec/commands/shield.rb, bin/polispec-guard, hooks/**, lib/polispec/harness/**, lib/polispec/engine.rb, lib/polispec/layers.rb, lib/polispec/fastpath.rb, lib/polispec/cli.rb, lib/polispec.rb, lib/polispec/commands/doctor.rb, lib/polispec/harness_controls/backends/**, lib/polispec/explain/**, schemas/**]
+    depends_on: [touch, leak]
+    deliverable: Both layers work in the hooks of Claude Code and Codex, and in explain.
+    detail:
+      - Shield actions join the actions in Hook#judge before grouping, so that verdicts, judgment records, explain, exceptions, and allow-once treat them like others. Both classes count as unowned path actions with the entry's layer.
+      - With a shield rule in force, the fast path in polispec-guard skips no tool. A file shield.active in the state home says so, kept current when the fast path is refreshed. posttool then runs for Claude Code and Codex, and its output is passed on. Without the file, posttool behaves exactly as today.
+      - When the posttool judge fails or runs out of time while shield.active exists, the launcher records the session as seen, so that sending is blocked afterwards, and writes a line to launcher.jsonl. It does not stop the session.
+      - An error inside the shield before a call is a deny with the internal rule id for calls that mention the folder, and otherwise a finding in the judgment record. It must never deny every call on a host.
+      - doctor reports a live entry with a shield rule whose index is missing or incomplete, and a harness whose PostToolUse hook does not reach polispec.
+  - id: proof
+    owns_paths: [smoke/scenarios/protected-folder.yml, smoke/scenarios/protected-folder-leak.yml, examples/modules/protected-folder.yml, specs/features.yml, specs/app.yml, specs/editions.yml, docs/**, skills/polispec-register/SKILL.md, README.md, CHANGELOG.md, FEATURES.md, VERSION, polispec.rplugin.yml, .claude-plugin/**, .codex-plugin/**, .antigravity-plugin/**, plugin.json]
+    depends_on: [hooks]
+    deliverable: Smoke scenarios, documents, and version 0.69.0 in every place that states it.
+    detail:
+      - The scenarios use a live path entry on an invented folder. They cover both harnesses and, for the first layer, Read, cat, cd, ls, a glob, a variable, a symlink, a hard link, python -c, a script on disk, a Makefile, find and grep from above, an exclude option that is allowed, an MCP argument, a base64 path, and a sibling folder that is allowed. For the second layer, a returned text that is withheld in both shapes, an encoded one, a curl with matching data, a script beside a leaked copy, a later web call in a seen session, and an ordinary web call in a clean session that is allowed.
+      - A scenario without a shield rule shows that ls, cd, and posttool answer as before.
+      - docs get a page protected-folder.md with setup in five steps, what each layer catches, and what it cannot. A hook judges a call before it runs, so a path that is only put together while a program runs can get past the first layer, reworded text can get past the second, and an operating system sandbox is the stronger wall. Say so plainly.
+      - The changelog names the new classes and says that no verdict changes without such a rule.
+acceptance:
+  - bin/polispec validate for the example module, and the schema checks of the changed schemas.
+  - Both new scenarios pass through bin/polispec smoke run.
+  - bin/polispec smoke run --against the installed release. Read every changed verdict and list it. None may come from a host without shield rules. Compare with the same run of the unchanged main, because some differences exist before this work.
+  - Time a pretool call for `ls` and for Read, without a shield rule and with one on a folder with 1,000 files. Report the median of 10. With a rule it stays under 1.5 seconds.
+  - bin/polispec lint and code check on the changed files.
+out_of_scope: [installing or pinning, changing any ledger or shelf of this host, promotion, an operating system sandbox]
+report: >
+  End with the files, each acceptance line with the command and its real output in short, changed verdicts,
+  timings, and everything that did not work, was left open, or that an attacker could still use.

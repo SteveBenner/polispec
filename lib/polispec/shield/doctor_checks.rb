@@ -1,0 +1,107 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+# SPDX-License-Identifier: MIT
+
+require "json"
+require_relative "../shield"
+require_relative "notices"
+require_relative "decode"
+
+module Polispec
+  module Shield
+    module DoctorChecks
+      POSTTOOL_COMMAND = /\bposttool\b/.freeze
+      GUARD_COMMAND = /polispec-guard['"]?\s+posttool\b/.freeze
+
+      private
+
+      def check_effect(findings)
+        findings.concat(Effect.doctor_findings)
+        findings.concat(Effect.coverage_findings(findings))
+      end
+
+      def check_shield(ledger, findings)
+        folders, broken = Shield.load(ledger)
+        Shield.unloaded(ledger).each do |id, known, why|
+          findings << finding(id, known ? "shield_module_broken" : "path_module_broken", "path entry #{id} does not load; #{Notices::STATES[known]}: #{why}")
+        end
+        findings << finding(nil, "shield_records_damaged", "#{Shield.entries_path} is damaged or over its size limit") unless Shield.records
+        findings << finding(nil, "shield_unread", "the ledger cannot be read while #{Shield.marker_path} exists; calls that name a known protected path are refused") if Shield.marked? && (ledger.digest.nil? || broken.include?(Shield::UNREAD))
+        return if folders.empty?
+
+        require_relative "index"
+        folders.each { |folder| check_shield_folder(folder, findings) }
+        check_shield_hooks(findings)
+      rescue StandardError => error
+        findings << finding(nil, "shield_unreadable", "#{error.class}: #{error.message}")
+      end
+
+      def check_shield_folder(folder, findings)
+        findings << finding(folder.id, "shield_folder_missing", "#{folder.path} does not exist") unless folder.real
+        folder.stray.each { |id| findings << finding(folder.id, "shield_rule_scoped", "rule #{id} carries match.path and never applies; a shield rule covers the whole folder") }
+        report = Shield::Index.new(folder).status
+        if !report["built"]
+          findings << finding(folder.id, "shield_index_missing", "no index; run polispec shield index #{folder.id}").merge("severity" => "warn")
+        elsif !report["complete"]
+          findings << finding(folder.id, "shield_index_incomplete", "the index is incomplete; run polispec shield index #{folder.id}").merge("severity" => "warn")
+        end
+        report["left_out"].each { |item| findings << finding(folder.id, "shield_file_left_out", "#{item['file']}: #{item['why']}; its text is not recognized").merge("severity" => "warn") }
+        extra = report["left_out_count"] - report["left_out"].length
+        findings << finding(folder.id, "shield_file_left_out", "#{extra} more files are left out").merge("severity" => "warn") if extra.positive?
+      end
+
+      def check_shield_hooks(findings)
+        { "claude" => Stewardship.claude_home, "codex" => File.dirname(Effect::CodexWiring.config_path) }.each do |harness, home|
+          next unless File.directory?(home)
+
+          wired, problem = harness == "codex" ? codex_posttool : claude_posttool(File.join(home, "settings.json"))
+          if problem
+            findings << finding(nil, "shield_settings_unreadable", "the #{harness} settings cannot be checked for a PostToolUse hook: #{problem}")
+          elsif !wired
+            findings << finding(nil, "shield_posttool_missing", "no PostToolUse hook of #{harness} reaches polispec, so text of a protected folder is not withheld there").merge("severity" => "warn")
+          end
+        end
+      end
+
+      def bounded_settings(path)
+        bytes = File.open(path, "rb") { |file| file.read(DoctorCommand::FILE_LIMIT + 1).to_s }
+        bytes.bytesize > DoctorCommand::FILE_LIMIT ? [nil, "#{path} is over #{DoctorCommand::FILE_LIMIT} bytes and would be read truncated"] : [bytes, nil]
+      rescue Errno::ENOENT
+        [nil, nil]
+      rescue SystemCallError => error
+        [nil, "#{path} cannot be read (#{error.class})"]
+      end
+
+      def codex_posttool
+        config = Effect::CodexWiring.config_path
+        bytes, problem = bounded_settings(config)
+        return [false, problem] unless bytes
+
+        text = Shield::Decode.clean(bytes)
+        hooks, = Effect::CodexWiring.parse(text, config)
+        wired = hooks.any? do |item|
+          item[:event] == "PostToolUse" && Effect::CodexWiring.reaches?(item[:command]) && item[:command].to_s.match?(POSTTOOL_COMMAND)
+        end
+        [wired || text.match?(/^\[plugins\."polispec@[^"]*"\]\s*\n\s*enabled\s*=\s*true/), nil]
+      end
+
+      def claude_posttool(path)
+        bytes, problem = bounded_settings(path)
+        return [false, problem] unless bytes
+
+        data = JSON.parse(bytes)
+        return [false, "#{path} is not a JSON object"] unless data.is_a?(Hash)
+
+        hooks = data["hooks"]
+        return [false, "hooks in #{path} is not an object"] unless hooks.nil? || hooks.is_a?(Hash)
+
+        groups = Array(hooks && hooks["PostToolUse"]).grep(Hash)
+        commands = groups.flat_map { |group| Array(group["hooks"]).grep(Hash).map { |hook| hook["command"].to_s } }
+        plugin = data["enabledPlugins"].is_a?(Hash) && data["enabledPlugins"].any? { |name, on| name.start_with?("polispec@") && on == true }
+        [plugin || commands.any? { |command| command.match?(GUARD_COMMAND) }, nil]
+      rescue JSON::ParserError
+        [false, "#{path} is not valid JSON"]
+      end
+    end
+  end
+end
