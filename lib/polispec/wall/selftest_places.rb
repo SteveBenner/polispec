@@ -110,11 +110,11 @@ module Polispec
           error.message
         end
         row(said.include?("#{claude} ->") ? "PASS" : "FAIL", "a linked Claude Code settings folder is refused", said[0, 120])
-        row(said.include?("#{codex} ->") ? "PASS" : "FAIL", "a linked Codex settings file is refused", said[0, 120])
         row(said.include?("#{inside} ->") ? "FAIL" : "PASS", "a link inside a guarded folder is not refused")
         file, digest = guarded_list("linked")
-        ran, done = link_run("walled", [inside], true) { |script| run_argv(walled(script, list: file, digest: digest)).out }
-        row(ran && done[0].empty? ? "PASS" : "FAIL", "a link inside a guarded folder is held", done[0].join(" "))
+        ran, done = link_run("walled", [codex, inside], true) { |script| run_argv(walled(script, list: file, digest: digest)).out }
+        row(ran && done[0].empty? ? "PASS" : "FAIL", "a linked file inside the Codex folder and its target are held", done[0].join(" "))
+        row(ran && done[1].empty? ? "PASS" : "FAIL", "a link inside a guarded folder is held", done[1].join(" "))
       end
 
       def absent(home, walled:)

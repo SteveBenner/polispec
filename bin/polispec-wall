@@ -350,6 +350,7 @@ if [ -z "$tool" ]; then
     other_name "$path"
     profile="$profile(deny network-outbound (remote unix-socket (subpath $(quoted "$path"))) (remote unix-socket (subpath $(quoted "$other"))))"
   done
+  profile="$profile(deny process-exec* (literal \"/usr/bin/crontab\") (literal \"/usr/bin/at\") (literal \"/usr/bin/batch\") (literal \"/usr/bin/profiles\") (literal \"/usr/bin/sfltool\"))"
   profile="$profile(deny signal)(allow signal (target same-sandbox))"
   profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)(deny lsopen)"
   wall=("$sandbox" -p "$profile")

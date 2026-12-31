@@ -122,6 +122,8 @@ module Polispec
           path = entry_path(row["path"]) || special_path(row["path"])
           path && [path, row["access"].to_s]
         end
+        free = Guarded.open_places
+        reach = reach.reject { |path, _| free.any? { |dir| path == dir || path.start_with?("#{dir}/") } }
         Guarded.host_wide.each do |kept|
           over = reach.select { |path, _| path == "/" || kept == path || kept.start_with?("#{path}/") }.max_by { |path, _| path.length }
           inner = reach.find { |path, access| access == "write" && path.start_with?("#{kept}/") }

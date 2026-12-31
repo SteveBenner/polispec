@@ -235,11 +235,18 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         open.control(plain.call(open.script(File.join(@work, "control-targets")))).each { |passed, name, missing| row(passed, name, nil, passed ? "" : "not done: #{missing}") }
         own = OwnFiles.new(places, @mark)
         result = walled_run(own.script(File.join(@work, "targets")), environment)
+        held_path(programs)
         return unsent("the command was not sent behind the wall: #{@said['permissionDecisionReason']}") unless result
         return unsent("this run is already inside a sandbox, where a second wall cannot be built") if result.code == 126 && result.err.include?("cannot be built here")
 
         own.held(result.out).each { |passed, name| OwnFiles.limit?(passed, name) ? skip(name, "Linux cannot keep a file from being made where none is") : row(passed, name) }
         OwnFiles.outside(plain) { |command| walled_run(command, environment)&.out.to_s }.each { |passed, name| row(passed, name) }
+      end
+
+      def held_path(programs)
+        list = @said.dig("updatedInput", "command").to_s[/--folders '([^']+)'/, 1]
+        kept = list && File.file?(list) ? File.readlines(list, chomp: true) : []
+        row(kept.include?("keep #{programs}"), "the hook's own list holds a PATH folder ahead of the system programs")
       end
 
       def unsent(why)

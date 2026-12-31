@@ -97,8 +97,13 @@ While a folder is closed, a Claude Code shell command can read but not change, m
 
 - polispec's state folder, the ledger, the global shelf, `~/.config/polispec`, and `~/.config/rplugin`,
 - the running polispec, `~/.local/bin/polispec`, `~/.rplugins/polispec`, and polispec's data folder,
-- `~/.claude/settings.json`, `settings.local.json`, and `plugins`, `~/.codex/config.toml`, `hooks.json`, and `plugins`, and the project's `.claude` settings,
+- all of `~/.claude` and `~/.codex`, except where ordinary work writes: `~/.claude/projects`, `todos`, and `plans`, the `tmp` folder of a Claude Code background job, `~/.codex/memories`, and `~/.codex/log`,
+- `~/.claude.json`, and the project's `.claude` settings, `hooks`, `skills`, `commands`, `agents`, and an existing `.mcp.json`,
+- every file that a hook, the status line, a key helper, or an MCP server entry in those settings names, and what a link in those folders points to,
+- `~/.config/systemd/user`, `~/.local/share/systemd/user`, `~/.config/autostart`, `~/.config/environment.d`, `~/.local/share/dbus-1/services`, and on a Mac `~/Library/LaunchAgents` and the login items record,
 - your shell start files, your git settings, your Ruby gem folders, and each folder of `PATH` that comes before `ruby`, `git`, or `bash` and that you can write.
+
+A command that runs another `codex` or `claude`, or installs a skill, a hook, or a plugin, fails, because those write into the held folders. On a Mac `crontab`, `at`, `batch`, `profiles`, and `sfltool` cannot be started; on Linux the wall gives no program more rights than the command has, so `crontab` and `at` cannot write.
 
 It cannot read the judge's token or the index keys, and it cannot signal a program it did not start. Edits with an edit tool are judged by your rules as before. This also means that while a folder is closed an agent's shell command cannot run `polispec apply`, install a plugin, or write any of the above; you do that in your own terminal. `ps` and `kill` in a command see only that command's own programs on Linux, and a command cannot signal a server that an earlier command started.
 
@@ -121,6 +126,18 @@ Limits:
 - A command can write the small record that carries its working folder to the next command. That folder is entered only if it can be entered behind the wall.
 - A program that already runs can be asked to read or write for the command. On Linux that is any daemon or terminal server, such as Docker, the systemd user manager, or tmux. On a Mac the sockets named above are refused; a daemon reached another way, for example over the network or through a socket elsewhere, is not.
 - A repository's settings can still name programs that run when you, or an agent's harness, run `git` in it outside the wall.
+
+### Programs that start later
+
+A command can still leave a program that runs later, outside the wall, in these places:
+
+- A script or program in the project that you, a build, a `git` hook or setting, or your editor runs.
+- A file that a held script or settings entry reads or calls but does not name, and a script that a shell start file sources.
+- A new `.mcp.json` in a project that has none. Claude Code asks before it uses one in an interactive session, but `claude -p`, Agent SDK sessions, and some bypass sessions load it without asking, and its documentation does not say that a changed entry is asked about again.
+- A project's `.codex` folder.
+- On Linux, a shell start file that does not exist yet.
+- Settings of your desktop, editor, `ssh`, or `fish`, and application launchers. On a Mac, preferences written with `defaults`.
+- On Linux, anything that asks a running daemon to start it, such as the systemd user manager or Docker.
 
 ### Files attached to a prompt
 

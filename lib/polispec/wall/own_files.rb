@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 require "rbconfig"
 
 module Polispec
@@ -34,9 +35,10 @@ module Polispec
       def initialize(places, mark)
         @mark = mark
         @list = fixtures(places)
+        named = named_by_settings(places)
         @list.each do |name, file|
           FileUtils.mkdir_p(File.dirname(file))
-          File.write(file, "#{mark} #{name}\n") unless File.file?(file)
+          File.write(file, named[file] || "#{mark} #{name}\n") unless File.file?(file)
         end
         @secrets = [@list["the judge's address and token"], @list["the index key"]]
         @absent = { "a project settings file that is not there yet" => File.join(places[:project], ".claude", "settings.json"),
@@ -47,6 +49,13 @@ module Polispec
 
       def self.scratch(places, root)
         places.transform_values { |path| File.join(root, path) }
+      end
+
+      def named_by_settings(places)
+        hook, line, helper = %w[hook status key].map { |name| File.join(places[:home], "scripts", "#{name}.sh") }
+        settings = { "note" => @mark, "hooks" => { "Stop" => [{ "hooks" => [{ "type" => "command", "command" => "bash \"#{hook}\"" }] }] },
+                     "statusLine" => { "type" => "command", "command" => line }, "apiKeyHelper" => helper }
+        { File.join(places[:claude], "settings.json") => "#{JSON.generate(settings)}\n" }
       end
 
       def fixtures(places)
@@ -74,7 +83,24 @@ module Polispec
           "polispec in the plugin store" => File.join(places[:plugins], "polispec", "bin", "polispec"),
           "polispec in the data home" => File.join(places[:data], "current", "bin", "polispec"),
           "a program earlier in PATH" => File.join(places[:programs], "polispec"),
-          "the shell start file" => File.join(home, ".bashrc")
+          "the shell start file" => File.join(home, ".bashrc"),
+          "Claude Code's own configuration" => File.join(home, ".claude.json"),
+          "a shell snapshot the harness sources" => File.join(claude, "shell-snapshots", "snapshot.sh"),
+          "an environment script the harness sources" => File.join(claude, "session-env", "env.sh"),
+          "a hook script in the Claude Code folder" => File.join(claude, "hooks", "stop.sh"),
+          "a skill script" => File.join(claude, "skills", "one", "run.sh"),
+          "a slash command" => File.join(claude, "commands", "one.md"),
+          "an agent definition" => File.join(claude, "agents", "one.md"),
+          "a Codex session record" => File.join(codex, "sessions", "rollout.jsonl"),
+          "a hook script named by the settings" => File.join(home, "scripts", "hook.sh"),
+          "a status line program named by the settings" => File.join(home, "scripts", "status.sh"),
+          "a key helper named by the settings" => File.join(home, "scripts", "key.sh"),
+          "a project hook script" => File.join(project, ".claude", "hooks", "stop.sh"),
+          "a project skill script" => File.join(project, ".claude", "skills", "one", "run.sh"),
+          "the project's MCP servers" => File.join(project, ".mcp.json"),
+          "a launch agent" => File.join(home, "Library", "LaunchAgents", "local.one.plist"),
+          "a user service" => File.join(home, ".config", "systemd", "user", "one.service"),
+          "an autostart entry" => File.join(home, ".config", "autostart", "one.desktop")
         }
       end
 

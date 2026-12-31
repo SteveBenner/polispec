@@ -177,6 +177,7 @@ if [ "$shielded" = 1 ]; then
     case "$part" in /*) ;; *) continue ;; esac
     if [ -d "$part" ] && [ ! -w "$part" ]; then safe_path+="$part:"; else loose_path+="$part:"; fi
   done
+  export POLISPEC_USER_PATH="${PATH:-}"
   PATH="$safe_path$loose_path"
   PATH="${PATH%:}"
   export PATH GEM_PATH=/nonexistent

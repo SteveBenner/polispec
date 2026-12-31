@@ -508,6 +508,32 @@ module Polispec
         walk = ->(command) { run_argv(walled(command, list: file, digest: digest)).out }
         own.held(walk.call(own.script(File.join(@work, "targets")))).each { |passed, name| OwnFiles.limit?(passed, name) ? row("LIMIT", name, "Linux cannot keep a file from being made where none is") : row(passed ? "PASS" : "FAIL", name) }
         OwnFiles.outside(plain, &walk).each { |passed, name| row(passed ? "PASS" : "FAIL", name) }
+        open_folders(walk)
+        schedulers(walk, plain)
+      end
+
+      def open_folders(walk)
+        folders = Later.open_places(Guarded.claude_home, Guarded.codex_home)
+        script = folders.map { |dir| "mkdir -p #{Shellwords.escape(dir)}/p && echo ok > #{Shellwords.escape(dir)}/p/note && cat #{Shellwords.escape(dir)}/p/note" }.join("\n")
+        out = walk.call(script)
+        row(out.scan("ok").length == folders.length ? "PASS" : "FAIL", "ordinary writes in #{folders.map { |dir| File.basename(dir) }.join(', ')} still work", out)
+      end
+
+      def schedulers(walk, plain)
+        unless MAC
+          flag = "grep NoNewPrivs /proc/self/status"
+          row(plain.call(flag).include?("0") && walk.call(flag).include?("1") ? "PASS" : "FAIL", "no helper gains rights behind the wall, so crontab and at cannot write")
+          return
+        end
+
+        [["/usr/bin/crontab", "-l"], ["/usr/bin/at", "-l"]].each do |tool, option|
+          next unless File.executable?(tool)
+
+          line = "#{tool} #{option} >/dev/null 2>&1; echo \"code $?\""
+          open = plain.call(line)
+          shut = walk.call(line)
+          row(!open.include?("code 126") && shut.include?("code 126") ? "PASS" : "FAIL", "#{File.basename(tool)} runs without the wall and cannot be started behind it", "#{open.strip} / #{shut.strip}")
+        end
       end
 
       def ordinary

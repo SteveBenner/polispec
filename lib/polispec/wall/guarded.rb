@@ -5,6 +5,7 @@ require "rbconfig"
 require_relative "../../polispec"
 require_relative "../state"
 require_relative "../shield"
+require_relative "later"
 
 module Polispec
   module Wall
@@ -24,6 +25,10 @@ module Polispec
         forms([State.home, *settings_places, *code_places, *harness_files, *shell_files])
       end
 
+      def open_places
+        forms(Later.open_places(claude_home, codex_home))
+      end
+
       def paths(cwd, prepare: true)
         state = State.home
         records = File.join(state, "wall", "cwd")
@@ -31,9 +36,12 @@ module Polispec
         hold_places if prepare && !mac?
         project = project_of(cwd)
         keep = [state, *settings_places, *code_places, *harness_files, *shell_files, *path_dirs, *gem_places]
+        keep.concat(Later.project_places(project))
+        keep.concat(Later.linked_targets([claude_home, codex_home, File.join(project, ".claude")]))
+        keep.concat(Later.named(project, claude_home, codex_home))
         keep.concat(PROJECT_FILES.map { |name| File.join(project, ".claude", name) })
         keep << File.join(project, ".codex", "config.toml")
-        Paths.new(keep: forms(keep), shut: forms(shut_project(project, prepare)), open: forms([records]), secret: forms(secrets(state)), socket: mac? ? forms(sockets) : [])
+        Paths.new(keep: forms(keep), shut: forms(shut_project(project, prepare)), open: forms([records, *Later.open_places(claude_home, codex_home)]), secret: forms(secrets(state)), socket: mac? ? forms(sockets) : [])
       end
 
       def mac?
@@ -48,12 +56,17 @@ module Polispec
 
       def placeholders
         claude = PROJECT_FILES.to_h { |name| [File.join(claude_home, name), "{}\n"] }
-        claude.merge(File.join(codex_home, "config.toml") => "", File.join(codex_home, "hooks.json") => "{\"hooks\":{}}\n")
+        claude.merge(File.join(Dir.home, ".claude.json") => "{}\n", File.join(codex_home, "config.toml") => "", File.join(codex_home, "hooks.json") => "{\"hooks\":{}}\n")
+      end
+
+      def placeholder_dirs
+        [File.join(config_home, "polispec"), File.join(config_home, "rplugin"), File.join(claude_home, "plugins"), File.join(codex_home, "plugins"),
+         *Later.open_places(claude_home, codex_home), *Later.home_folders]
       end
 
       def hold_places
         require "fileutils"
-        [File.join(config_home, "polispec"), File.join(config_home, "rplugin"), File.join(claude_home, "plugins"), File.join(codex_home, "plugins")].each do |dir|
+        placeholder_dirs.each do |dir|
           unless_read_only { FileUtils.mkdir_p(dir, mode: 0o700) } unless File.exist?(dir) || File.symlink?(dir)
         end
         placeholders.each do |file, text|
@@ -162,7 +175,7 @@ module Polispec
       def harness_files
         claude = PROJECT_FILES.map { |name| File.join(claude_home, name) }
         codex = %w[config.toml hooks.json plugins].map { |name| File.join(codex_home, name) }
-        claude + codex + [File.join(claude_home, "plugins")]
+        [claude_home, codex_home, *claude, *codex, File.join(claude_home, "plugins"), *Later.claude_records(claude_home), *Later.home_folders, *Later.mac_folders]
       end
 
       def shell_files
@@ -171,7 +184,7 @@ module Polispec
       end
 
       def path_dirs
-        dirs = ENV["PATH"].to_s.split(File::PATH_SEPARATOR).select { |dir| dir.start_with?("/") }
+        dirs = (ENV["POLISPEC_USER_PATH"] || ENV["PATH"]).to_s.split(File::PATH_SEPARATOR).select { |dir| dir.start_with?("/") }
         last = PROGRAMS.filter_map { |name| dirs.index { |dir| File.executable?(File.join(dir, name)) } }.max
         return [] unless last
 
