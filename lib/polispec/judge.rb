@@ -40,10 +40,10 @@ module Polispec
     LOG_ATTEMPTS = 3
     STATM_RESIDENT = 1
     BYTES_PER_MB = 1_048_576
-    KEEP_MEMO = %i[ledger_load spec_policy prefetch_policies shipped_layer layers_fingerprint catalog_state catalog_modules catalog_delete_protected catalog_delete_backup].freeze
-    JUDGE_MODES = %w[pretool session].freeze
+    KEEP_MEMO = %i[ledger_load spec_policy prefetch_policies shipped_layer layers_fingerprint catalog_state catalog_modules catalog_delete_protected catalog_delete_backup catalog_no_entry].freeze
+    JUDGE_MODES = %w[pretool posttool session].freeze
     CODE_MODES = %w[code-pre code-post code-session code-stop].freeze
-    HEADER = /\A#{Regexp.escape(PROTOCOL)} (\h{32}) (pretool|session|code-pre|code-post|code-session|code-stop) ([a-z]+) (\S.*?)(?: caller=(\d+))? (\d+)\z/.freeze
+    HEADER = /\A#{Regexp.escape(PROTOCOL)} (\h{32}) (pretool|posttool|session|code-pre|code-post|code-session|code-stop) ([a-z]+) (\S.*?)(?: caller=(\d+))? (\d+)\z/.freeze
     PRELOAD = %w[
       Resolve PolicySource Engine Fastpath Canonical Judgments Journal Freeze Roster Controls Description Effect Editions
       Sessions Changes HookMemo Notice Chain Trace Exposure Ledger Catalog Layers Exceptions Events State NativeSettings
@@ -130,6 +130,7 @@ module Polispec
         next
       end
       Classify::Registry.families
+      require_relative "exfil/guard"
       Digest::SHA256
     end
 

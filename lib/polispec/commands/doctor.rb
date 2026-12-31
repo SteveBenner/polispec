@@ -14,6 +14,8 @@ require_relative "../catalog"
 require_relative "../web"
 require_relative "../plugin_store"
 require_relative "../ask_log"
+require_relative "../exfil"
+require_relative "../exfil/session"
 require_relative "../shield/doctor_checks"
 
 module Polispec
@@ -72,6 +74,7 @@ module Polispec
       traced_check("check web", findings) { check_web(findings) }
       traced_check("check code enforcers", findings) { check_code_enforcers(findings) }
       traced_check("check asks", findings) { check_asks(findings) }
+      traced_check("check exfil", findings) { check_exfil(findings) }
       blocking = findings.reject { |item| NONBLOCKING.include?(item["severity"]) }
       json ? puts(JSON.generate("ok" => blocking.empty?, "runtime" => runtime_info, "findings" => findings)) : print_text(findings, all)
       blocking.empty? ? 0 : 1
@@ -648,6 +651,36 @@ module Polispec
       findings << info(nil, "ask_review_due", "no polispec asks report has run #{since}; run polispec asks report to review the asks against the budget")
     rescue *AskLog::FAILURES => error
       findings << info(nil, "ask_review_unavailable", "#{error.class}: #{error.message}")
+    end
+
+    def check_exfil(findings)
+      problem = Exfil::Session.key_problem
+      findings << finding(nil, "exfil_key_unusable", "#{problem}; every session is treated as having read sensitive data until the operator restores the key or removes #{Exfil.dir}") if problem
+      health = Exfil.health
+      launched = exfil_posttool_failures
+      if launched.positive? && !health.key?("exfil_posttool_failed")
+        health["exfil_posttool_failed"] = { "count" => launched, "detail" => "the hook that reads what tools return timed out or failed" }
+      end
+      health.each do |kind, row|
+        next if problem && kind == "exfil_key_unusable"
+
+        findings << finding(nil, kind, "#{row['count']} in the last 7 days; #{row['detail']}").merge("severity" => "warn")
+      end
+    rescue SystemCallError => error
+      findings << finding(nil, "exfil_check_failed", "the exfil state cannot be read: #{error.class}").merge("severity" => "warn")
+    end
+
+    def exfil_posttool_failures
+      path = File.join(State.home, "launcher.jsonl")
+      return 0 unless File.file?(path)
+
+      cutoff = (Time.now - Exfil::HEALTH_SECONDS).utc.iso8601
+      File.open(path, "rb") do |file|
+        file.seek([file.size - 1_048_576, 0].max)
+        file.each_line.count do |line|
+          line.include?("\"mode\":\"posttool\"") && line.match?(/"cause":"(?:timeout|exit_\d+)"/) && line[/"ts":"([^"]+)"/, 1].to_s >= cutoff
+        end
+      end
     end
 
     def check_code_enforcers(findings)

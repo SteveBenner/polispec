@@ -6,9 +6,9 @@ require_relative "git_safe"
 
 module Polispec
   module Predicates
-    NAMES = %w[lock_held live_binary delete_protected delete_protected_file delete_unbacked supervised claim_missing pin_regress tag_claimed base_unpushed public_remote public_path push_unscanned in_development].freeze
+    NAMES = %w[lock_held live_binary delete_protected delete_protected_file delete_unbacked supervised claim_missing pin_regress tag_claimed base_unpushed public_remote public_path push_unscanned in_development no_entry].freeze
     BUDGET = 2.0
-    FAIL_CLOSED = %w[delete_protected delete_protected_file delete_unbacked supervised pin_regress tag_claimed base_unpushed public_remote public_path push_unscanned].freeze
+    FAIL_CLOSED = %w[delete_protected delete_protected_file delete_unbacked supervised pin_regress tag_claimed base_unpushed public_remote public_path push_unscanned no_entry].freeze
     CONTENTS_LEAVES = %w[* .* .[!.]* ..?* .??*].freeze
     LOCK_MANIFEST = "TMP_AGENT_FILE_LOCKS.yml".freeze
     UNOWNED_WINDOW = 600
@@ -29,6 +29,13 @@ module Polispec
     class Expired < StandardError; end
 
     module_function
+
+    def check_no_entry(action, _ctx)
+      return no unless action.action_class == "fs.access"
+
+      why = hint(action)["barred"]
+      why ? yes(why) : no
+    end
 
     def check_in_development(action, ctx)
       return no unless Engine::Settings.relax_dev?

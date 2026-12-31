@@ -15,27 +15,8 @@ module Polispec
 
       private
 
-      def posttool(args)
-        index = args.index("--harness")
-        harness = index && args[index + 1]
-        return shield_posttool(harness) if Shield.marked? && %w[claude codex].include?(harness)
-        return 0 unless harness == "claude"
-
-        raw = $stdin.read(HookCommand::INPUT_LIMIT + 1).to_s
-        return 0 if raw.bytesize > HookCommand::INPUT_LIMIT
-
-        settle_ask(raw)
-      end
-
-      def settle_ask(raw)
-        AskLog.settle(JSON.parse(readable_input(raw)))
-        0
-      rescue *AskLog::FAILURES => failure
-        Trace.info("ask not settled", error: "#{failure.class}: #{failure.message}") if Trace.on?
-        0
-      end
-
       def shield_posttool(harness)
+        @deadline = clock + HookCommand::HOOK_BUDGET
         raw = $stdin.read(POST_LIMIT + 1).to_s
         return 1 if raw.bytesize > POST_LIMIT
 
@@ -46,11 +27,18 @@ module Polispec
         end
         $stdout.write(output) if output
         $stdout.flush
-        settle_ask(raw) if harness == "claude" && !oversize
+        observe(harness, raw.byteslice(0, HookCommand::INPUT_LIMIT + 1))
         0
       rescue StandardError, ScriptError => error
         warn "polispec: the result could not be checked (#{error.class})"
         1
+      end
+
+      def observe(harness, raw)
+        within_budget { returned(harness, raw) }
+      rescue StandardError, ScriptError => error
+        Exfil.note("exfil_posttool_failed", "what a tool returned could not be checked (#{error.class})")
+        unverified_read(raw)
       end
 
       def shield_finding(detail)

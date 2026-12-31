@@ -762,6 +762,9 @@ module Polispec
       Layers.delete_protected_union(protected_deletes).each do |kind, paths|
         paths.each { |path| roots["delete:#{kind}:#{path}"] = path }
       end
+      Layers.no_entry_union(protected_deletes).each do |kind, values|
+        values.each { |value| roots["no-entry:#{kind}:#{value}"] = value }
+      end
       modules = (doc["modules"] || {}).keys.to_h { |name| [name, name] }
       profiles = (doc["profiles"] || {}).to_h { |name, list| ["profile:#{name}", list] }
       { "rules" => rules, "modules" => modules.merge(profiles), "hermetic" => roots }

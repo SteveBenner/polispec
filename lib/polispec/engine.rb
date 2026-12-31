@@ -196,6 +196,29 @@ module Polispec
         text(SMOKE_KEY, nil)
       end
 
+      def exfil?
+        value = setting_value("polispec.exfil") { |item| item == false || (item.is_a?(String) && !item.strip.empty?) }
+        !(value == false || value.to_s.strip.downcase == "off")
+      end
+
+      def exfil_classifier
+        text("polispec.exfil.classifier", "none")
+      end
+
+      def exfil_command
+        argv("polispec.exfil.command")
+      end
+
+      def exfil_trusted
+        value = setting_value("polispec.exfil.trusted") { |item| item.is_a?(Array) || (item.is_a?(String) && !item.strip.empty?) }
+        Array(value.is_a?(String) ? value.split(/[,\n]/) : value).map { |item| item.to_s.strip }.reject(&:empty?)
+      end
+
+      def setting_value(key, &block)
+        plane = plane_settings
+        plane ? plane[key] : lookup(key, &block)
+      end
+
       def enforce_mode
         plane = plane_settings
         return MODES.include?(plane[KEY]) ? plane[KEY] : "enforce" if plane
@@ -1372,7 +1395,7 @@ module Polispec
         context = ctx.merge(now: now, predicate_memo: {}, findings: ctx[:findings] || [])
         context[:global] = Layers.global unless context.key?(:global)
         paused = pause_for(target, context)
-        return paused if paused
+        return through_pause(paused, actions, target, context) if paused
 
         rows = actions.map { |action| judge(action, target, context) }
         settle(rows, target, context)
@@ -1402,6 +1425,14 @@ module Polispec
         return :test_git if env == "test" && GIT_CLASSES.include?(action_class)
 
         :generic
+      end
+
+      def through_pause(paused, actions, target, context)
+        closed = actions.select { |action| action.action_class == "fs.access" }
+        return paused if closed.empty?
+
+        outcome = settle(closed.map { |action| judge(action, target, context) }, target, context)
+        outcome.verdict.allow? ? paused : outcome
       end
 
       def pause_for(target, ctx)

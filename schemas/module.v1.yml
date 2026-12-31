@@ -47,6 +47,14 @@ properties:
     properties:
       exact: { $ref: "#/$defs/string_list" }
       tree: { $ref: "#/$defs/string_list" }
+  no_entry:
+    type: object
+    additionalProperties: false
+    properties:
+      marker: { type: string, pattern: '\A(?!\.\.?\z)[^/\n]+\z' }
+      paths:
+        type: array
+        items: { type: string, pattern: '\A[/~]' }
   delete_backup:
     type: object
     additionalProperties: false
@@ -80,7 +88,7 @@ $defs:
     type: array
     items: { type: string, minLength: 1 }
   action_class:
-    enum: [git.commit, git.push, git.tag, git.merge, git.rewrite, git.branch, release.publish, service.control, service.config, fs.write, fs.delete, data.write, data.copy, secrets.read, policy.edit, promote, deploy, control.edit, mcp.call, web.fetch, agent.spawn, shell.exec, fs.walk, proof.write, path.touch, data.leak, tool.internal, tool.read]
+    enum: [git.commit, git.push, git.tag, git.merge, git.rewrite, git.branch, release.publish, service.control, service.config, fs.write, fs.delete, data.write, data.copy, secrets.read, policy.edit, promote, deploy, control.edit, mcp.call, web.fetch, agent.spawn, shell.exec, fs.walk, proof.write, path.touch, data.leak, fs.access, tool.internal, tool.read]
   match:
     type: object
     additionalProperties: false
@@ -128,6 +136,7 @@ $defs:
       public_path: { const: true }
       push_unscanned: { const: true }
       in_development: { const: true }
+      no_entry: { const: true }
   rule:
     type: object
     additionalProperties: false

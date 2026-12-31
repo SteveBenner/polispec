@@ -1571,18 +1571,15 @@ features:
     - delete_guard
     - "--no-record"
     rung: 2
-- id: shield
-  summary: Smoke proof for the shield coverage unit of specs/app.yml.
+- id: no-entry
+  summary: Smoke proof for the no_entry coverage unit of specs/app.yml.
   paths:
-  - lib/polispec/shield.rb
-  - lib/polispec/shield/**/*
-  - lib/polispec/commands/shield.rb
-  - examples/modules/protected-folder.yml
-  - smoke/scenarios/protected-folder.yml
-  - smoke/scenarios/protected-folder-leak.yml
+  - lib/polispec/no_entry.rb
+  - catalog/no-entry/**/*
+  - smoke/scenarios/no-entry.yml
   spec:
     file: specs/app.yml
-    at: shield
+    at: no_entry
   targets:
   - linux-x86-64-ruby3.3
   - linux-x86-64-ruby4.0
@@ -1593,7 +1590,30 @@ features:
     - smoke
     - run
     - "--unit"
-    - shield
+    - no_entry
+    - "--no-record"
+    rung: 2
+- id: exfil
+  summary: Smoke proof for the exfil coverage unit of specs/app.yml.
+  paths:
+  - lib/polispec/exfil.rb
+  - lib/polispec/exfil/**/*
+  - lib/polispec/commands/exfil.rb
+  - smoke/scenarios/exfil.yml
+  spec:
+    file: specs/app.yml
+    at: exfil
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - exfil
     - "--no-record"
     rung: 2
 - id: fs-walk
@@ -1849,6 +1869,31 @@ features:
     - run
     - "--unit"
     - proof
+    - "--no-record"
+    rung: 2
+- id: shield
+  summary: Smoke proof for the shield coverage unit of specs/app.yml.
+  paths:
+  - lib/polispec/shield.rb
+  - lib/polispec/shield/**/*
+  - lib/polispec/commands/shield.rb
+  - examples/modules/protected-folder.yml
+  - smoke/scenarios/protected-folder.yml
+  - smoke/scenarios/protected-folder-leak.yml
+  spec:
+    file: specs/app.yml
+    at: shield
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - shield
     - "--no-record"
     rung: 2
 shared:

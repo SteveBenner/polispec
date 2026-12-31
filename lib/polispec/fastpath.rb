@@ -7,6 +7,8 @@ require_relative "native_settings"
 require_relative "protected_state"
 require_relative "harness/base"
 require_relative "classify/tool"
+require_relative "no_entry"
+require_relative "exfil"
 
 module Polispec
   module Fastpath
@@ -19,7 +21,7 @@ module Polispec
     WATCH_CAP = 200
     LIVE_MARK = "!live"
     LIVE_JUDGED = %w[grep glob search_file_content list_directory search_files read_many_files webfetch web_fetch].freeze
-    FORMAT = 2
+    FORMAT = 3
 
     def watch_path
       File.join(State.home, "fastpath.watch")
@@ -140,11 +142,24 @@ module Polispec
     def key(ledger, context = {})
       global = Layers.fingerprint
       plane = context["plane"].is_a?(Hash) ? context["plane"] : { "status" => "unsealed" }
-      material = [FORMAT, ledger.digest.to_s, global, plane["status"], plane["generation"], context["control_digest"], context["edition"], context["fail_mode"], context["root_guard"], context["mcp_default"]]
+      material = [FORMAT, Exfil.enabled?, ledger.digest.to_s, global, plane["status"], plane["generation"], context["control_digest"], context["edition"], context["fail_mode"], context["root_guard"], context["mcp_default"]]
       Digest::SHA256.hexdigest(material.map(&:to_s).join("\0"))
     end
 
     def skippable
+      names = baseline_skippable
+      return names unless Exfil.enabled?
+
+      names = declared_tools.flatten + Exfil::SILENT_TOOLS + Exfil::LOCAL_READ_TOOLS if names == ["*"]
+      never = Exfil::FETCH_TOOLS + Exfil::SEARCH_WEB_TOOLS + Exfil::PUBLISH_TOOLS
+      names.uniq.reject { |name| never.include?(name) || name.start_with?("mcp__") }
+    rescue StandardError => error
+      warn "polispec: fast path tool list could not be built (#{error.class})"
+      []
+    end
+
+    def baseline_skippable
+      return [] if NoEntry.active?
       return ["*"] unless Layers.baseline?
 
       internal, reads = declared_tools
@@ -210,6 +225,7 @@ module Polispec
           list.concat(Array(project.worktree_globs).map { |glob| File.expand_path(glob).split("*").first.to_s })
         end
       end
+      list.concat(Exfil::SENSITIVE_NEEDLES + ["\"remote\"", "bridge:"]) if Exfil.enabled?
       (list.map { |needle| needle.to_s.downcase } + guarded).reject(&:empty?).uniq
     end
 

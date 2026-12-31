@@ -600,6 +600,8 @@ Each tactic below uses something polispec already ships. They follow the loop: b
 | Separate the copies | Environments with their own branch, checkout, data, and rules (`polispec apply environment-control`). | Agents move fast on `main` while the live copy stays out of reach. |
 | Keep real data out of the context window | Agent reads of production data, env files, and declared secrets are denied; data classes refuse cross-class copies; published release code stays readable. | Whatever an agent reads goes to its model provider, so this one is about what never gets read. |
 | Turn on the catalog | `polispec catalog activate tools`, `mcp`, and `delete-guard` (operator, typed phrase). | Unknown non-read calls and undeclared MCP operations ask; recursive deletes of protected paths are refused. |
+| Close a folder to agents | `polispec catalog activate no-entry`, then `touch FOLDER/.no-agents` or list the folder under `no_entry.paths`. | Agent calls that read, write, list, enter, or run anything in it are denied ([what it does not see](docs/operator.md#closing-a-folder-to-agents)). |
+| Stop what was read from leaving | On by default since 0.69.0 ([data-loss guard](docs/operator.md#data-loss-guard)). | A send that carries detected data the agent read is denied, encoded copies included; other sends from that session ask. One e-mail address or phone number alone is not a finding. |
 | Name the dangerous shapes | Match `shape` (`xargs_delete`, `tmux_kill`, `bulk_write`, `root_walk`, `slow_mount_walk`, `worktree_force`, `unresolved_delete`, `find_unfiltered`, `git_clean_dirs`) and keys like `fsize_unset` and `tree_over` in a shelf module. | A rule can catch the five-word command that stalls a disk or kills a shared server, and its reason can give the fix, such as a `ulimit -f` prefix the agent adds on the next try. |
 | Point at the sanctioned tool | A `text_matches` warn on a hand-built pattern whose reason names the purpose-built command. | The agent stops reinventing a tool that already exists and is already trusted. |
 | Gate the hop, not the keystroke | Gates, soak periods, freezes, and an operator phrase on `promote --to stable`. | The work stays fast; the release stays deliberate. |
@@ -929,6 +931,7 @@ On 14 October 2026, an acquaintance working in AI research independently reviewe
 - **Native enforcement is verified per harness, and not everywhere.** Capability reports state what was observed. Hermes and Antigravity runtime enforcement is unverified on the release host, and Pi and the DeepSeek TUI receive skills only. Lock certification needs observed evidence, and none is claimed.
 - **The sealed plane requires operator provisioning.** Its capability flag is enabled since 0.45.1, but installation creates no active plane or service. Without a provisioned plane a harness with no native ask (Codex) resolves a control ask as a denial; environment-policy warnings still get an allow-once id.
 - **Classification is deterministic, so it can miss.** An action that hides its effect from the classifier (a renamed binary, a program that shells out, a script reached through `PATH` or run by a non-shell interpreter) is judged by what it appears to be. Since 0.32.1 a shell script the line runs by path (`bash run.sh`, `./run.sh`) is read and its commands judged, and one that cannot be read makes the line opaque. Unknown non-read actions in governed scope ask or deny rather than allow, which narrows that gap.
+- **The data-loss guard matches, it does not understand.** It recognizes known formats and copies of what was read. A summary in the agent's own words passes unless the session is marked, where the person is asked. It cannot keep data from the model provider, which sees whatever the agent reads.
 - **Git hooks are a seatbelt.** They help with plain `git` outside a harness, and `--no-verify` skips them.
 - **The smoke suite proves what it covers.** Units behind the sealed plane (`plane`, `authorizations`, `protected_authorizations`) record `blocked`, and `--live` runs cost money.
 - **Deployment receipts are evidence from deployment time.** They are not continuous health monitoring.
@@ -936,7 +939,7 @@ On 14 October 2026, an acquaintance working in AI research independently reviewe
 ## FAQ
 
 **Does polispec call an AI model to decide?**
-No. Environment verdicts, gates, freezes, and composition are deterministic. Only some code-spec policies (`agent`, `hybrid`, `contextual`) use a model, and they are labelled as such.
+No. Environment verdicts, gates, freezes, and composition are deterministic. The data-loss guard can consult a classifier you choose at setup; it is off by default and can only add findings. Only some code-spec policies (`agent`, `hybrid`, `contextual`) use a model, and they are labelled as such.
 
 **Can an agent change its own rules?**
 It can edit the files on `main`. That edit is a `policy.edit` (warn), and it has no effect until the operator promotes it to the trust ref. The guard never reads the working tree. `polispec plan project:<id>` shows whether such a change loosens anything, and applying a loosening plan needs the user's confirmation.
