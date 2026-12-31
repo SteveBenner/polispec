@@ -11,7 +11,7 @@ module Polispec
   module Shield
     module DoctorChecks
       POSTTOOL_COMMAND = /\bposttool\b/.freeze
-      PROMPT_COMMAND = /\bpolispec-guard"?\s+prompt\b/.freeze
+      PROMPT_COMMAND = /\bpolispec-guard['"]?\s+prompt\b/.freeze
       GUARD_COMMAND = /polispec-guard['"]?\s+posttool\b/.freeze
 
       private
