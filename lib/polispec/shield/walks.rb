@@ -28,6 +28,8 @@ module Polispec
       WRAPPERS = /\A(?:(?:pathlib\.|os\.path\.|File\.|path\.)?(?:Path|PurePath|expanduser|expandvars|expand_path|abspath|realpath|resolve|str|fspath))\((.*)\)\z/m.freeze
       JOINS = /\A(?:os\.path\.join|File\.join|path\.join|path\.resolve|Path)\((.*)\)\z/m.freeze
       STRING_METHODS = /(?:\.(?:r?split|join|replace|[lr]?strip|count|r?index|r?find|startswith|endswith|start_with\?|end_with\?|r?partition|g?sub!?|tr|delete|include\?|indexOf|endsWith|startsWith)\s*\(\s*(?:\u0001\d+\u0001\s*,\s*)?|[+=!]=\s*|\bin\s+|\+\s*)\z/.freeze
+      MEMBERSHIP = /(?:\bnot\s+in|\bif\s+[\w.\[\]]+\s+in)\s*[(\[{][^)\]}]*\z/.freeze
+      MEMBER_OF = /\A\s*(?:,\s*\u0001\d+\u0001\s*)*[\])]\s*\.\s*(?:includes|include\?)/.freeze
       NAME = /\A(?:self\.|this\.|@|\$)?[A-Za-z_]\w*\z/.freeze
       HOME_NAMES = %w[HOME USERPROFILE].freeze
 
@@ -235,7 +237,8 @@ module Polispec
 
           before = code[[match.begin(0) - 60, 0].max...match.begin(0)].to_s
           after = code[match.end(0), 12].to_s
-          next if before.match?(STRING_METHODS) || after.match?(/\A\s*(?:\.\s*join\b|\+|in\b)/)
+          next if before.match?(STRING_METHODS) || after.match?(/\A\s*(?:\.\s*join\b|\+|(?:not\s+)?in\b)/)
+          next if (value == "." || value == "..") && (before.match?(MEMBERSHIP) || after.match?(MEMBER_OF))
           next if value.match?(%r{\A/+\z}) && !before.match?(/(?:[^=!<>]=|\[|:)\s*\z/)
           next if value.include?("{") && !value.match?(/[*?]|\{[^}]*,[^}]*\}/)
 

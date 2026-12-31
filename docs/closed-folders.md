@@ -54,7 +54,7 @@ A call is refused when it:
 
 To search around the folder, leave it out with the program's own option: `grep --exclude-dir=NAME`, `rg -g '!NAME'`, `fd -E NAME`, `tar --exclude=NAME`, or `find <dir> -path PATH -prune -o -print`.
 
-A plain listing of the folder above stays allowed. Writing the folder's name into a file's content, a commit message, a web search, or a helper agent's prompt is not a touch. A helper agent may be started with a prompt that names the folder, and each of its calls is judged like any other.
+A plain listing of the folder above stays allowed, also as `find -maxdepth 1` on its own or piped to `grep`, `head`, `tail`, or `sort`. The query and pattern fields of a search tool of an MCP server may name the folder. Writing the folder's name into a file's content, a commit message, a web search, or a helper agent's prompt is not a touch. A helper agent may be started with a prompt that names the folder, and each of its calls is judged like any other.
 
 ## What is withheld
 

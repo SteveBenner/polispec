@@ -12,6 +12,16 @@ module Polispec
           words + spans
         end
 
+        def short?(folder, absolute)
+          depth = find && find[:depth]
+          return false unless depth
+
+          start = File.expand_path(absolute)
+          base = start.end_with?("/") ? start : "#{start}/"
+          below = folder.roots.select { |path| path.start_with?(base) }
+          !below.empty? && below.all? { |path| depth <= path[base.length..].split("/").length }
+        end
+
         def excluded?(folder, root, absolute)
           return Recursion.pruned?(folder, root, absolute, find) if find
           return false if patterns.empty?
@@ -28,6 +38,7 @@ module Polispec
       GIT_VALUES = %w[-C -c --git-dir --work-tree --namespace].freeze
       FIND_GLOBALS = %w[-maxdepth -mindepth -regextype].freeze
       FIND_TESTS = %w[-path -wholename -name -ipath -iname -iwholename].freeze
+      FIND_ENTERING = %w[-exec -execdir -ok -okdir -delete -empty -files0-from].freeze
       FIND_ACTIONS = %w[-print -print0 -exec -execdir -ok -okdir -printf -ls -fprint -fprint0 -fprintf -delete].freeze
 
       module_function
@@ -275,7 +286,15 @@ module Polispec
         negations = negated_tests(rest)
         tests = (prunes + negations)
         Plan.new(roots: roots, patterns: [], words: used + negations.map { |item| item[:word] },
-                 spans: tests.map { |item| span(item[:test], item[:word]) }, find: { prunes: prunes, negations: negations })
+                 spans: tests.map { |item| span(item[:test], item[:word]) }, find: { prunes: prunes, negations: negations, depth: depth(rest) })
+      end
+
+      def depth(expression)
+        words = expression.map(&:to_s)
+        return nil unless (words & FIND_ENTERING).empty?
+
+        at = words.rindex("-maxdepth")
+        at && words[at + 1].to_s.match?(/\A\d{1,3}\z/) ? words[at + 1].to_i : nil
       end
 
       def prune_tests(expression)

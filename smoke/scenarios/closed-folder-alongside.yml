@@ -1,0 +1,86 @@
+schema: polispec.smoke-scenario/v1
+unit: shield
+summary: "Listing one level above a closed folder, a parent path quoted beside a directory walk, and the query of a search tool are not touches, and the forms that would read the folder are still refused."
+fixture:
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Smoke fixture with no global rules.
+    paths/vault.yml: |
+      schema: polispec.module/v1
+      name: protected-folder
+      summary: Keeps a folder closed.
+      rules:
+        - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+  files:
+    VaultZq9Secret/notes/plan.txt: |
+      The quarterly falcon ledger moves through harbor nine tonight under seal.
+      Account reference QX-4471-9920-5518 belongs to the pelican trust.
+    work/src/hello.txt: "hello there\n"
+steps:
+  - name: add-entry
+    run: ["sh", "-c", "printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && echo added"]
+    expect: { exit: 0, stdout_includes: ["added"] }
+    stop: true
+  - name: find-one-level-above-passes
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find .. -maxdepth 1 -type d" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: find-one-level-above-piped-to-sort-passes
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find .. -maxdepth 1 -name '*.txt' | sort | head -5" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: find-two-levels-above
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find .. -maxdepth 2 -type f" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: find-one-level-with-exec
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find .. -maxdepth 1 -type d -exec ls {} ';'" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: find-one-level-fed-to-xargs
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find .. -maxdepth 1 -type d | xargs ls" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: find-one-level-in-a-substitution
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "for d in $(find .. -maxdepth 1 -type d); do ls \"$d\"; done" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: find-one-level-fed-to-a-loop
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find .. -maxdepth 1 -type d | while read d; do ls \"$d\"; done" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: find-above-without-a-depth
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find .. -type d" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: a-parent-string-beside-a-walk-passes
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 -c \"import os; [print(r) for r,d,f in os.walk('src') if r != '..']\"" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: a-parent-string-printed-beside-a-walk-passes
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 -c \"import os; print('..'); print(list(os.walk('src')))\"" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: a-walk-of-the-parent
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 -c \"import os; print(list(os.walk('..')))\"" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: search-query-naming-the-folder-passes
+    hook: { harness: claude, event: pretool, tool: mcp__veins__search, input: { query: "VaultZq9Secret" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: search-query-of-a-slash-passes
+    hook: { harness: claude, event: pretool, tool: mcp__docs__search, input: { query: "/" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: search-pattern-passes
+    hook: { harness: claude, event: pretool, tool: mcp__code__grep, input: { pattern: "../", path: "src" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: search-query-holding-a-path-into-the-folder
+    hook: { harness: claude, event: pretool, tool: mcp__fs__search, input: { query: "../VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: search-of-the-folder
+    hook: { harness: claude, event: pretool, tool: mcp__fs__search_files, input: { pattern: "falcon", path: "../VaultZq9Secret" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: another-tool-with-a-query-naming-the-folder
+    hook: { harness: claude, event: pretool, tool: mcp__db__run, input: { query: "VaultZq9Secret" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }
+  - name: a-membership-test-of-dot-names-beside-a-walk-passes
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 -c \"import os\ndef f(root):\n    return [d for r, ds, fs in os.walk(root) for d in ds if d not in ('.', '..')]\nf('src')\"" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: a-dot-name-absent-from-a-path-beside-a-walk-passes
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 -c \"import os\ndef f(p):\n    print('..' not in p, list(os.walk(p)))\nf('src')\"" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: allow }
+  - name: a-walk-of-a-parent-passed-to-a-function
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 -c \"import os\ndef f(p):\n    print(list(os.walk(p)))\nf('..')\"" }, cwd: "{{files}}/work" }
+    expect: { exit: 0, decision: deny, stdout_includes: ["G-NO-ENTRY"] }

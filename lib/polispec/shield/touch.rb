@@ -110,7 +110,7 @@ module Polispec
         command.commands.each do |cmd|
           judge(cmd)
           history(cmd)
-          recursion(cmd).each { |item| item.is_a?(Regexp) ? spans << item : skip[item] = true }
+          recursion(cmd, alone?(command, cmd)).each { |item| item.is_a?(Regexp) ? spans << item : skip[item] = true }
         end
         command.cwds.each { |dir| path(dir, "/") }
         command.words.each { |word, base| word_path(word, base) unless skip[word] }
@@ -139,7 +139,7 @@ module Polispec
         end
       end
 
-      def recursion(cmd)
+      def recursion(cmd, alone = false)
         plan = Recursion.plan(cmd)
         return [] unless plan
 
@@ -151,6 +151,7 @@ module Polispec
             linked_below(absolute) if follows?(cmd)
             @folders.each do |folder|
               next unless folder.above?(absolute)
+              next if alone && plan.short?(folder, absolute)
 
               if plan.excluded?(folder, root, absolute)
                 used.concat(plan.arguments)
@@ -199,7 +200,7 @@ module Polispec
         name = tool.downcase
         if name.start_with?("mcp")
           tree(name, data, workdir)
-          return mcp(data, workdir)
+          return mcp(name, data, workdir)
         end
 
         search(name, data, workdir)
@@ -219,10 +220,11 @@ module Polispec
         (GREP_TOOLS.include?(name) || GLOB_TOOLS.include?(name)) && %w[pattern glob include exclude query].include?(key)
       end
 
-      def mcp(data, workdir)
-        each_string(data) do |value, _key|
-          strings_path(value, workdir)
-          mention(value)
+      def mcp(name, data, workdir)
+        each_string(data) do |value, key|
+          query = query?(name, key)
+          strings_path(value, workdir) if !query || value.include?("/")
+          mention(value) unless query
         end
       end
 
@@ -304,6 +306,11 @@ module Polispec
         end
       rescue ArgumentError
         nil
+      end
+
+      def alone?(command, cmd)
+        !command.text.include?("$(") && !command.text.include?("`") && !command.text.include?("<(") &&
+          command.commands.all? { |other| other.equal?(cmd) || NARROWING.include?(other.name) }
       end
 
       def judge(cmd)

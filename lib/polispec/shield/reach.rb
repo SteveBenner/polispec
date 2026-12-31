@@ -28,6 +28,8 @@ module Polispec
         "bsdtar" => %w[h --dereference], "gtar" => %w[h --dereference], "tree" => %w[l], "zip" => :always
       }.freeze
       TREE_OPERATION = /search|grep|glob|tree|walk|find|recurs|copy|move|delete|remove|archive|zip|compress/i.freeze
+      SEARCH_OPERATION = /search|grep|find/i.freeze
+      QUERY_KEYS = %w[query q pattern search_query].freeze
       TREE_TOOLS = %w[search_file_content search_files read_many_files].freeze
       TREE_KEYS = %w[cwd Cwd workdir working_directory directory directory_path dir dir_path root root_path folder].freeze
 
@@ -234,6 +236,10 @@ module Polispec
         @folders.each { |folder| hit(folder, :unfinished) }
       end
 
+      def query?(name, key)
+        name.start_with?("mcp__") && name.split("__").last.to_s.match?(SEARCH_OPERATION) && QUERY_KEYS.include?(key.to_s)
+      end
+
       def tree(name, data, workdir)
         return unless data.is_a?(Hash)
 
@@ -242,7 +248,7 @@ module Polispec
 
         keys = Classify::Tool::PATH_KEYS + Classify::Tool::PATH_LIST_KEYS + TREE_KEYS
         starts = keys.flat_map { |key| Array(data[key] || data[key.to_sym]).grep(String) }
-        starts += data.values.grep(String).select { |value| value.start_with?("/", "~") && !value.include?("\n") }
+        starts += data.reject { |key, _| query?(name, key) }.values.grep(String).select { |value| value.start_with?("/", "~") && !value.include?("\n") }
         starts = [workdir] if starts.empty? && TREE_TOOLS.include?(name)
         starts.uniq.first(ROOT_LIMIT).each { |start| wide(start, workdir) }
       end

@@ -40,6 +40,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 ### Fixed
 
+- Three false refusals are gone: `find .. -maxdepth 1` above a closed folder, a `'..'` used only in a membership test beside a directory walk, and a folder name in the query or pattern of an MCP search tool.
 - Ordinary results of 100 KB to 2 MB are no longer withheld as unchecked so often: the check's time grows with the size of the result, and reading words and tokens costs less. A result of 2 MB made mostly of base64 or hashes can still be withheld because it could not be checked in time.
 - A file or folder that cannot be read no longer counts as clean: a send that uses it, or a script that cannot be read, is refused because the check could not finish.
 - While a folder is closed, an agent cannot stop or start the judge of the guard. When the check itself fails, a glob that could reach a closed folder is refused without listing the folder.
