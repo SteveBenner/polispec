@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # frozen_string_literal: true
 
+require "securerandom"
 require_relative "../exfil"
 require_relative "../git_safe"
 require_relative "../predicates"
@@ -19,8 +20,6 @@ module Polispec
       GIT_SECONDS = 1.0
       SOURCES_SHOWN = 3
       LOOSE_KINDS = (Patterns::ALL.select(&:generic).map(&:kind) + %w[url_password email_address]).uniq.freeze
-      MESSAGE_OPEN = "polispec-message-open"
-      MESSAGE_CLOSE = "polispec-message-close"
       LFS_POINTER = "version https://git-lfs.github.com/spec/"
 
       Result = Struct.new(:hits, :findings, :inspectable, :truncated, keyword_init: true) do
@@ -42,7 +41,7 @@ module Polispec
         [found, truncated]
       end
 
-      def outgoing_args(spec)
+      def outgoing_args(spec, mark)
         revisions = []
         revisions << "--branches" if spec["all"]
         revisions << "--tags" if spec["tags"]
@@ -56,16 +55,17 @@ module Polispec
         remote = spec["remote"].to_s
         known = remote.empty? || remote.include?("/") || remote.include?(":") ? "--remotes" : "--remotes=#{remote}"
         ["log", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--cc", "-U0",
-                "--format=#{MESSAGE_OPEN}%n%B%n#{MESSAGE_CLOSE}", *revisions, "--not", known, "--"]
+                "--format=#{mark}%n%an <%ae>%n%cn <%ce>%n%B%n#{mark}", *revisions, "--not", known, "--"]
       end
 
       def outgoing_text(spec, limit)
         top = Predicates.toplevel(spec["dir"])
-        args = top && outgoing_args(spec)
+        mark = SecureRandom.hex(16)
+        args = top && outgoing_args(spec, mark)
         return ["", !top.nil?] unless args
 
         output, complete = bounded_git(top, args, limit)
-        lines = output.dup.force_encoding(Encoding::UTF_8).scrub("?").each_line(chomp: true).reject { |line| line.start_with?("@@", "diff --git ", "index ", "--- ", "+++ ", MESSAGE_OPEN, MESSAGE_CLOSE) }
+        lines = output.dup.force_encoding(Encoding::UTF_8).scrub("?").each_line(chomp: true).reject { |line| line == mark || line.start_with?("@@", "index ", "--- ", "+++ ") }
         [lines.map { |line| line.sub(/\A[ +-]{1,2}(?=\S)/, "") }.join("\n"), complete]
       end
 
@@ -221,23 +221,22 @@ module Polispec
           top = Predicates.toplevel(dir)
           return state[:inspectable] = false unless top
 
-          args = Payload.outgoing_args(spec)
+          mark = SecureRandom.hex(16)
+          args = Payload.outgoing_args(spec, mark)
           return unless args
 
           output, complete = Payload.bounded_git(top, args, state[:room])
           state[:truncated] = true unless complete
-          added(top, output, state)
+          added(top, output, state, mark)
         end
 
-        def added(top, output, state)
+        def added(top, output, state, mark)
           lines = []
           message = false
           hunk = false
           output.dup.force_encoding(Encoding::UTF_8).scrub("?").each_line(chomp: true) do |line|
-            if line == MESSAGE_OPEN
-              message = true
-            elsif line == MESSAGE_CLOSE
-              message = false
+            if line == mark
+              message = !message
             elsif message
               lines << line
             elsif line.start_with?("@@")
@@ -249,6 +248,7 @@ module Polispec
               hunk = false
               path = File.join(top, line.sub(%r{\A(?:\+\+\+ b/|diff --git a/.* b/)}, ""))
               row = @tainted[key_of(path)]
+              lines << path.delete_prefix("#{top}/")
               state[:hits] << file_mark(path) if row
             elsif line.start_with?("Binary files ")
               state[:inspectable] = false

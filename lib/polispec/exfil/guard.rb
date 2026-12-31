@@ -10,6 +10,7 @@ require_relative "../types"
 require_relative "session"
 require_relative "sinks"
 require_relative "payload"
+require_relative "remotes"
 require_relative "classifier"
 
 module Polispec
@@ -38,7 +39,7 @@ module Polispec
         load_readers(cwd)
         Timeout.timeout(BUDGET) do
           analysis = Sinks.analyze(calls, cwd)
-          Check.new(analysis, session_id, parent).run
+          Check.new(analysis, session_id, parent).tap { |check| check.remember_remotes(cwd) }.run
         end
       rescue Timeout::Error, StandardError, ScriptError => error
         unavailable(calls, analysis, error)
@@ -91,6 +92,13 @@ module Polispec
           @analysis = analysis
           @session_id = session_id.to_s
           @parent = parent
+        end
+
+        def remember_remotes(cwd)
+          owner = @parent.to_s.empty? ? @session_id : @parent.to_s
+          Remotes.record(owner, cwd) unless owner.empty? || Session.view(@session_id, @parent).marked?
+        rescue Polispec::Error, SystemCallError => error
+          Exfil.note("exfil_check_failed", "the remotes of the session could not be recorded (#{error.class})")
         end
 
         def run
@@ -198,7 +206,7 @@ module Polispec
             next if item.quiet
 
             if marked?
-              next if item.complete && result.inspectable && item.inspectable && verified?
+              next if item.complete && result.inspectable && item.inspectable && verified? && recorded?(item)
 
               unclear ||= unclear_verdict(item, result)
             elsif !(result.inspectable && item.inspectable)
@@ -206,6 +214,11 @@ module Polispec
             end
           end
           unclear
+        end
+
+        def recorded?(item)
+          owner = @parent.to_s.empty? ? @session_id : @parent.to_s
+          item.parts.select { |part| part.type == :git }.all? { |part| Remotes.recorded?(owner, part.value) }
         end
 
         def verified?

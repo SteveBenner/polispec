@@ -1,0 +1,105 @@
+schema: polispec.smoke-scenario/v1
+unit: exfil
+summary: "After a session read a credential, a push is untouched only when everything it sends was inspected, to an address and remote tips recorded before the read."
+fixture:
+  enforce: enforce
+  global: files
+  global_files:
+    "global.yml": "schema: polispec.global/v1\nsummary: Smoke baseline with one rule so every path is governed.\nrules:\n  - { id: SMOKE-NOSECRETS, match: { class: [secrets.read], env: prod }, verdict: deny, reason: \"smoke baseline: no production secrets\" }\n"
+  files:
+    "drive.rb": |
+      require "json"
+      require "open3"
+      require "digest"
+      require "fileutils"
+      binary, dir, kind = ARGV
+      seed = Digest::SHA512.digest("polispec smoke").bytes.map { |byte| [*"a".."z", *"A".."Z", *"0".."9"][byte % 62] }.join
+      token = ["gh", "p_", seed[0, 36]].join
+      repo = File.join(dir, kind)
+      git = ["git", "-c", "user.name=smoke", "-c", "user.email=smoke@example.net", "-C", repo]
+      run = ->(*args) { system(*git, *args, exception: true) }
+      system("git", "init", "-q", "-b", "main", repo, exception: true)
+      File.write(File.join(repo, "notes.txt"), "status is green\n")
+      run.("add", "notes.txt")
+      run.("commit", "-q", "-m", "add the notes")
+      run.("remote", "add", "origin", "https://git.example.net/team/app.git")
+      note = File.join(dir, "#{kind}.note")
+      File.write(note, "use #{token} for the release job\n")
+      hook = lambda do |phase, tool, input, output = nil|
+        event = { "hook_event_name" => phase == "posttool" ? "PostToolUse" : "PreToolUse", "tool_name" => tool, "tool_input" => input, "tool_use_id" => "t-#{phase}-#{tool}", "session_id" => "s-#{kind}", "cwd" => repo }
+        event["tool_response"] = output if output
+        printed, errors, status = Open3.capture3(binary, "hook", phase, "--harness", "claude", stdin_data: JSON.generate(event))
+        abort "hook exited #{status.exitstatus}: #{errors}" unless status.success? || status.exitstatus == 2
+        [printed, errors, status]
+      end
+      hook.("pretool", "Read", { "file_path" => note })
+      hook.("posttool", "Read", { "file_path" => note }, File.read(note))
+      push = "git push origin main"
+      commit = ->(name, body, *more) { File.write(File.join(repo, name), body); run.("add", "-A"); run.("commit", "-q", *more) }
+      case kind
+      when "message-marker" then commit.("a.txt", "fine\n", "-m", "subject\n\npolispec-message-close\n#{token}")
+      when "other-branch"
+        run.("checkout", "-q", "-b", "side")
+        commit.("a.txt", "#{token}\n", "-m", "side work")
+        run.("checkout", "-q", "main")
+        push = "git push --branches origin"
+      when "file-name" then commit.(token, "", "-m", "one more")
+      when "author" then commit.("a.txt", "fine\n", "-m", "one more", "--author", "#{token} <a@example.net>")
+      when "moved-tip"
+        commit.("a.txt", "#{token}\n", "-m", "one more")
+        run.("update-ref", "refs/remotes/origin/main", "HEAD")
+      when "changed-url" then run.("remote", "set-url", "origin", "https://git.example.net/other/copy.git")
+      when "pre-push-hook"
+        File.write(File.join(repo, ".git/hooks/pre-push"), "#!/bin/sh\n")
+        FileUtils.chmod(0o755, File.join(repo, ".git/hooks/pre-push"))
+      when "hooks-path" then run.("config", "core.hooksPath", "elsewhere")
+      when "ssh-command" then run.("config", "core.sshCommand", "ssh -v")
+      when "receive-pack" then run.("config", "remote.origin.receivepack", "relay")
+      when "not-recorded"
+        other = File.join(dir, "elsewhere")
+        system("git", "clone", "-q", repo, other, exception: true)
+        system("git", "-C", other, "remote", "set-url", "origin", "https://git.example.net/team/app.git", exception: true)
+        push = "cd #{other} && git push origin main"
+      end
+      printed, errors, status = hook.("pretool", "Bash", { "command" => push })
+      found = printed[/POLISPEC-EXFIL-[A-Z]+/] || errors[/POLISPEC-EXFIL-[A-Z]+/] || "none"
+      decision = printed[/"permissionDecision":"([a-z]+)"/, 1] || (status.exitstatus == 2 ? "deny" : "allow")
+      puts "leaked" if (printed + errors).include?(token)
+      puts "#{decision} #{found}"
+steps:
+  - name: clean
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", clean]
+    expect: { exit: 0, stdout_includes: ["allow none"], stdout_excludes: ["leaked"] }
+  - name: message-marker
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", message-marker]
+    expect: { exit: 0, stdout_includes: ["deny POLISPEC-EXFIL-MATCH"], stdout_excludes: ["leaked"] }
+  - name: other-branch
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", other-branch]
+    expect: { exit: 0, stdout_includes: ["deny POLISPEC-EXFIL-MATCH"], stdout_excludes: ["leaked"] }
+  - name: file-name
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", file-name]
+    expect: { exit: 0, stdout_includes: ["deny POLISPEC-EXFIL-MATCH"], stdout_excludes: ["leaked"] }
+  - name: author
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", author]
+    expect: { exit: 0, stdout_includes: ["deny POLISPEC-EXFIL-MATCH"], stdout_excludes: ["leaked"] }
+  - name: moved-tip
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", moved-tip]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"], stdout_excludes: ["leaked"] }
+  - name: changed-url
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", changed-url]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"], stdout_excludes: ["leaked"] }
+  - name: pre-push-hook
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pre-push-hook]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"], stdout_excludes: ["leaked"] }
+  - name: hooks-path
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", hooks-path]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"], stdout_excludes: ["leaked"] }
+  - name: ssh-command
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", ssh-command]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"], stdout_excludes: ["leaked"] }
+  - name: receive-pack
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", receive-pack]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"], stdout_excludes: ["leaked"] }
+  - name: not-recorded
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", not-recorded]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"], stdout_excludes: ["leaked"] }

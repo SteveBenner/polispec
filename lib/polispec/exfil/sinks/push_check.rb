@@ -69,12 +69,18 @@ module Polispec
         end
 
         def plain_config?(dir, remote, refs)
+          return false if %w[core.hooksPath core.sshCommand].any? { |key| setting(dir, key) } || setting(dir, "remote.#{remote}.receivepack") || pre_push?(dir)
           return false if setting(dir, "remote.#{remote}.push") || setting(dir, "remote.#{remote}.mirror") == "true"
           return false if refs.empty? && setting(dir, "push.default") == "matching"
           return false if setting(dir, "push.followTags") == "true" || setting(dir, "submodule.recurse") == "true"
           return false unless [nil, "no", "false"].include?(setting(dir, "push.recurseSubmodules"))
 
           Predicates.git_ok(dir, "for-each-ref", "--count=1", "refs/replace") == ""
+        end
+
+        def pre_push?(dir)
+          hook = Predicates.git_ok(dir, "rev-parse", "--git-path", "hooks/pre-push").to_s
+          hook.empty? || File.executable?(File.expand_path(hook, dir))
         end
 
         def commits?(dir, refs, flags)

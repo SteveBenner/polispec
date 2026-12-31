@@ -282,7 +282,7 @@ module Polispec
 
       def prune
         cutoff = Time.now - TTL
-        record_files.first(1000).each do |file|
+        (record_files + Dir.glob(File.join(Exfil.dir, "remotes-*"))).first(1000).each do |file|
           File.unlink(file) if File.mtime(file) < cutoff
         rescue SystemCallError
           next

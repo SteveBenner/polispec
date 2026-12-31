@@ -68,7 +68,7 @@ fixture:
         "push-unknown" => push.call("git push origin no-such-branch")
       }
       tool, input, output = calls.fetch(kind)
-      event = { "hook_event_name" => phase == "posttool" ? "PostToolUse" : "PreToolUse", "tool_name" => tool, "tool_input" => input, "tool_use_id" => "toolu_#{kind}", "session_id" => session, "cwd" => dir }
+      event = { "hook_event_name" => phase == "posttool" ? "PostToolUse" : "PreToolUse", "tool_name" => tool, "tool_input" => input, "tool_use_id" => "toolu_#{kind}", "session_id" => session, "cwd" => repos.fetch("app") }
       event["tool_response"] = output if phase == "posttool"
       printed, errors, status = Open3.capture3(binary, "hook", phase, "--harness", harness, stdin_data: JSON.generate(event))
       abort "hook exited #{status.exitstatus}: #{errors}" unless status.success? || status.exitstatus == 2
@@ -86,6 +86,9 @@ fixture:
 steps:
   - name: a clean session sends without a verdict
     run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, clean-one, clean]
+    expect: { exit: 0, stdout_includes: ["allow none"] }
+  - name: the claude session asks to read the note
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, marked, note]
     expect: { exit: 0, stdout_includes: ["allow none"] }
   - name: reading a note that holds a token is recorded
     run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", posttool, claude, marked, note]
@@ -128,6 +131,9 @@ steps:
     expect: { exit: 0, stdout_includes: ["allow none"] }
   - name: a send after reading prose is untouched
     run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, prose, clean]
+    expect: { exit: 0, stdout_includes: ["allow none"] }
+  - name: the codex session asks to read the note
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, codex, codexed, note]
     expect: { exit: 0, stdout_includes: ["allow none"] }
   - name: a codex session reads the note
     run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", posttool, codex, codexed, note]

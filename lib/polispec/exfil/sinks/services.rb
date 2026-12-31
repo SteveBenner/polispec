@@ -86,7 +86,7 @@ module Polispec
           return if url && url.start_with?("/", ".", "file://", "~")
 
           spec = { "dir" => dir, "remote" => (remote || Visibility.remote_name(dir, nil)).to_s, "refs" => literal(refs),
-                   "all" => flag?(values, "--all", "--mirror"), "tags" => flag?(values, "--tags", "--mirror") }
+                   "all" => flag?(values, "--all", "--branches", "--mirror"), "tags" => flag?(values, "--tags", "--mirror") }
           clear = words.none? { |word| Classify::Support.dynamic?(word) }
           named = remote && remote.to_s
           complete = plain && clear && !via && !@unsettled && values_of(values, "--repo").empty? &&
