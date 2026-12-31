@@ -109,7 +109,8 @@ module Polispec
           parts << file_part(batch, cmd.cwd) if batch && batch != "-"
           spoken = scripts + parts.select { |part| part.type == :text }.map(&:value)
           spoken << File.read(expand(batch, cmd.cwd), SCRIPT_LIMIT).to_s if batch && File.file?(expand(batch, cmd.cwd))
-          spoken.join("\n").scan(/\b(?:put|mput|append|reput)\s+(?:-\S+\s+)*([^\s;"'\\]+)/).flatten.each { |file| parts << file_part(file, cmd.cwd) }
+          script = spoken.join("\n")
+          script.scan(/\b(?:put|mput|append|reput)\s+(?:-\S+\s+)*([^\s;"'\\]+)/).flatten.each { |file| parts << file_part(file, cmd.cwd) }
           add(name, [host && Sinks.host_of(host.to_s)], parts, clear, via: via, reroute: name == "sftp" ? ssh_routes(args) : [])
         end
 

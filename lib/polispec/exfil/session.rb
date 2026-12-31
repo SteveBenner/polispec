@@ -114,7 +114,7 @@ module Polispec
 
       def create_key
         FileUtils.mkdir_p(File.dirname(Exfil.key_path), mode: 0o700)
-        temp = "#{Exfil.key_path}.#{Process.pid}.#{SecureRandom.hex(4)}"
+        temp = [Exfil.key_path, Process.pid, SecureRandom.hex(4)].join(".")
         File.open(temp, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |file|
           file.write(SecureRandom.random_bytes(KEY_BYTES))
           file.fsync

@@ -31,7 +31,7 @@ module Polispec
       NETWORK_CODE = Regexp.union(
         /\bimport[ \t]+(?:[\w.]+[ \t]*,[ \t]*)*(?:requests|httpx|aiohttp|smtplib|ftplib|paramiko|boto3|socket|websockets?|http\.client|urllib(?:\.request|3)?)\b/,
         /\bfrom[ \t]+(?:requests|httpx|aiohttp|smtplib|ftplib|paramiko|boto3|socket|websockets?|http\.client|http|urllib(?:\.request|3)?)[ \t]+import\b/,
-        /__import__\(\s*['"](?:requests|httpx|socket|urllib[\w.]*)['"]/,
+        /__import__\(\s*['"](?:requests|httpx|socket|urllib)\b/,
         /\brequests\.(?:get|post|put|patch|delete|head|request|Session)\b/,
         /\burllib\.request\b|\burlopen\s*\(/,
         /\bNet::(?:HTTP|SMTP|FTP)|\bURI\.open\b|\b(?:Faraday|HTTParty|RestClient|Excon)\b|\b(?:TCPSocket|UDPSocket)\b|\bSocket\.tcp\b/,

@@ -38,7 +38,7 @@ module Polispec
         "SM" => 27, "TN" => 24, "TR" => 26, "UA" => 29, "VG" => 24, "XK" => 20
       }.freeze
       COUNTRY_CODES = (IBAN_LENGTHS.keys + %w[US CA AU NZ JP CN HK SG IN ZA MX AR KR TW TH MY ID PH VN RU NG KE]).freeze
-      BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+      BASE58 = [*"1".."9", *"A".."Z", *"a".."z"].join.delete("0OIl").freeze
       VERHOEFF_D = [
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
         [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8], [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
