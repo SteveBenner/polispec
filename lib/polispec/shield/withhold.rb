@@ -9,6 +9,7 @@ module Polispec
     module Withhold
       DEPTH_LIMIT = 16
       NUMBER_DIGITS = 8
+      INERT = /\A[A-Za-z0-9 \n.,_-]{0,7}\z/.freeze
 
       Report = Struct.new(:folders, :response, :count, :unfinished, keyword_init: true)
 
@@ -23,6 +24,8 @@ module Polispec
       def check(folders, response)
         leaves = []
         walk(response, []) { |signature, value| leaves << [signature, value] }
+        return nil if leaves.map { |_, value| value.to_s }.join("\n").b.match?(INERT)
+
         scanner = Scanner.new(folders)
         scanner.restart
         total = {}

@@ -8,6 +8,7 @@ require "securerandom"
 require_relative "../shield"
 require_relative "../hook_memo"
 require_relative "formats"
+require_relative "resident"
 
 module Polispec
   module Shield
@@ -148,6 +149,7 @@ module Polispec
 
       def refresh(deadline)
         return unless File.directory?(folder.path)
+        return if Resident.active? && recall(deadline)
 
         Shield.ensure_dir(File.join(@dir, "parts"))
         File.open(File.join(@dir, "lock"), File::RDWR | File::CREAT, 0o600) do |lock|
@@ -160,6 +162,7 @@ module Polispec
         end
         @sets = nil
         @inodes = nil
+        retain if Resident.active?
       end
 
       def status
@@ -175,6 +178,41 @@ module Polispec
       end
 
       private
+
+      def held_key
+        [folder.id, folder.path, @dir]
+      end
+
+      def stamp
+        Resident.stamp([Prints.key_path, meta_path, *KINDS.values.map { |name| merged_path(name) }])
+      end
+
+      def recall(deadline)
+        held = Resident.fetch(held_key)
+        return false unless held && held.stamp == stamp
+
+        listing, walked, beyond = walk(deadline)
+        return false unless walked && beyond == held.meta["beyond"] && same?(listing, held.meta["files"])
+
+        @meta = held.meta
+        @sets = held.sets
+        @inodes = nil
+        true
+      end
+
+      def same?(listing, files)
+        listing.length == files.length && listing.all? { |name, (stat, _)| files[name]&.first(4) == signature(stat) }
+      end
+
+      def retain
+        before = stamp
+        data = read_meta
+        return unless data["complete"] && !data["dirty"] && data["files"].each_value.all? { |entry| entry[6] || entry[4].nil? }
+
+        @meta = data
+        loaded = sets
+        Resident.store(held_key, Resident::Held.new(stamp: before, meta: data, sets: loaded)) if stamp == before
+      end
 
       def meta_path
         File.join(@dir, "meta.json")
