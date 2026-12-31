@@ -22,6 +22,10 @@ No verdict changes on a host without a `path.touch` or `data.leak` rule.
 - `polispec install --harness codex` registers a PostToolUse hook. Install again to add it to an existing Codex setup, and approve the new hook in Codex.
 - With a `data.leak` rule in force, a result that cannot be checked is withheld: the check crashes, runs out of time, cannot start, or cannot read what it protects.
 
+### Fixed
+
+- An empty file no longer stops the data-loss check. Before, copying a folder that held a secret and an empty file asked instead of being refused, and reading an empty file marked the session as unverified, so a later harmless send asked.
+
 ## [0.69.0] - 2026-12-30
 
 Verdicts change: the data-loss guard below is on by default, so sends that carry detected data are denied and other sends from a session that read such data ask. Every other verdict is unchanged until `no-entry` is activated.

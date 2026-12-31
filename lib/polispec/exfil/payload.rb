@@ -118,7 +118,7 @@ module Polispec
             return
           end
 
-          data = File.open(path, File::RDONLY | File::NONBLOCK) { |io| io.binmode.read(state[:room]) }.to_s
+          data = File.open(path, File::RDONLY | File::NONBLOCK) { |io| io.binmode.read(state[:room]) } || +""
           state[:truncated] = true if size > data.bytesize
           state[:room] -= data.bytesize
           state[:documents] << [path, data.force_encoding(Encoding::UTF_8).scrub("?")]

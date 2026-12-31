@@ -323,7 +323,7 @@ module Polispec
         end
 
         def head_and_tail(io, room)
-          head = io.read([HALF_READ, room].min).to_s
+          head = io.read([HALF_READ, room].min) || +""
           left = [HALF_READ, room - head.bytesize].min
           size = io.stat.size
           return head if left <= 0 || size <= head.bytesize
