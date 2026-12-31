@@ -31,7 +31,7 @@ module Polispec
     module_function
 
     def check_no_entry(action, _ctx)
-      return no unless action.action_class == "fs.access"
+      return no unless %w[fs.access data.leak].include?(action.action_class)
 
       why = hint(action)["barred"]
       why ? yes(why) : no

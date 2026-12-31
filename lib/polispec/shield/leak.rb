@@ -193,6 +193,8 @@ module Polispec
       WALK_LIMIT = 20_000
       TRANSFERS = %w[tar zip 7z scp rsync rclone aws gsutil].freeze
       DEPTH_LIMIT = 8
+      DELEGATES = /\A(?:agent|task|.*spawn_?agent|sendmessage|delegate.*|subagent)\z/i.freeze
+      OUTSIDE = %r{\b(?:https?|ftp|sftp|ssh|wss?)://(?!127\.|localhost|\[::1\])|\b[\w.+-]+@[\w-]+\.[a-z]{2,}\b|(?<![\w\-])(?:curl|wget|scp|rsync|sendmail|netcat)(?![\w\-])}i.freeze
 
       def initialize(folders, calls, cwd, session)
         @folders = folders.select { |folder| folder.kinds.include?(LEAK) }
@@ -258,13 +260,13 @@ module Polispec
 
       def other(tool, data, workdir)
         name = tool.downcase
-        sends = name.start_with?("mcp") || WEB_TOOLS.match?(name)
+        strings = []
+        collect(data) { |value| strings << value }
+        sends = name.start_with?("mcp") || WEB_TOOLS.match?(name) || (DELEGATES.match?(name) && strings.any? { |value| value.scrub("?").match?(OUTSIDE) })
         writes = WRITERS.include?(name)
         session(sends)
         return unless sends || writes
 
-        strings = []
-        collect(data) { |value| strings << value }
         outside = writes ? @folders.reject { |folder| inside_target?(folder, data, workdir) } : @folders
         input([strings.join("\n")], outside, sends)
         return unless sends

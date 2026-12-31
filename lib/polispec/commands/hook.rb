@@ -432,17 +432,22 @@ module Polispec
       @judged["governed"] = true
       return output if final.equal?(current)
 
+      kept = current && final.rule_id == current.rule_id && final.severity == current.severity
       @judged["mode"] = mode
       @judged["verdict"] = final
+      return output if kept && mode != "enforce"
+
       mode == "enforce" ? adapter.render(final) : nil
     end
 
     def exfil_worst(current, verdict)
       return current unless verdict
-      return verdict if current.nil? || verdict.severity > current.severity
-      return current unless current.warn? && verdict.warn?
+      return verdict if current.nil? || current.allow?
 
-      Verdict.new(level: "warn", rule_id: current.rule_id, reason: "#{current.reason}; #{verdict.reason}", next_step: current.next_step, allow_once_id: current.allow_once_id)
+      first, second = verdict.severity > current.severity ? [verdict, current] : [current, verdict]
+      return first if second.allow?
+
+      Verdict.new(level: first.level, rule_id: first.rule_id, reason: "#{first.reason}; also #{second.rule_id}: #{second.reason}", next_step: first.next_step, allow_once_id: first.allow_once_id)
     end
 
     def exfil_commit(outcome)
@@ -522,9 +527,9 @@ module Polispec
         note_shield(shield)
         return refuse_shield(adapter, shield.failure, ledger) if shield.failure
 
-        actions.concat(shield.actions)
-        closed = NoEntry.actions(calls, cwd)
-        governed ||= !shield.actions.empty? || !closed.empty?
+        entered, closed = Shield.split(shield.actions)
+        actions.concat(entered)
+        governed ||= !shield.actions.empty?
         groups = with_closed(group(actions, ledger, cwd, baseline), closed, ledger, cwd)
         @explain_state = { "actions" => actions + closed, "ledger" => ledger, "cwd" => cwd, "baseline" => baseline, "documents" => [] } if @explain
         mode = enforce_mode
@@ -1115,7 +1120,7 @@ module Polispec
     end
 
     def evaluate_baseline(adapter, input, ledger, cwd, id, actions, mode)
-      path = id != GLOBAL_ID && !ledger.path_entry(id).nil? && (ledger.project(id).nil? || actions.all? { |action| Shield.shield_action?(action) })
+      path = id != GLOBAL_ID && !ledger.path_entry(id).nil? && (ledger.project(id).nil? || actions.all? { |action| Shield.entry_action?(action) })
       env = id == GLOBAL_ID || path ? "dev" : Engine::Envs.cwd_env({}, ledger, id, cwd)
       digest = Layers.fingerprint
       @policy_digests << digest unless digest.to_s.empty?

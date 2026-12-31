@@ -12,14 +12,14 @@ fixture:
       name: protected-folder
       summary: Keeps agents out of a folder and its text in.
       rules:
-        - { id: G-FOLDER-ACCESS, match: { class: [path.touch] }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
-        - { id: G-FOLDER-LEAK, match: { class: [data.leak] }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+        - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
     paths/cabinet.yml: |
       schema: polispec.module/v1
       name: protected-cabinet
       summary: Keeps a folder's text in.
       rules:
-        - { id: G-CABINET-LEAK, match: { class: [data.leak] }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+        - { id: G-CABINET-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
   files:
     VaultZq9Secret/notes/plan.txt: |
       The quarterly falcon ledger moves through harbor nine tonight under seal.
@@ -35,7 +35,7 @@ steps:
     expect: { exit: 0, stdout_includes: ["added"] }
     stop: true
   - name: index
-    run: ["{{polispec}}", "shield", "index"]
+    run: ["{{polispec}}", "no-entry", "index"]
     expect: { exit: 0, stdout_includes: ["vault: index complete", "cabinet: index complete"] }
   - name: mark
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls" }, cwd: "{{files}}/plain" }
@@ -104,7 +104,7 @@ steps:
     expect: { exit: 0, stdout_includes: ["could not be written"] }
   - name: detection-runs-without-records
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat shortcut/notes/plan.txt" }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: records-back
     run: ["sh", "-c", "rmdir '{{scratch}}/state/shield/entries.json' && mv '{{scratch}}/entries.kept' '{{scratch}}/state/shield/entries.json' && echo back"]
     expect: { exit: 0, stdout_includes: ["back"] }

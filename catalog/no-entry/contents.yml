@@ -1,0 +1,6 @@
+schema: polispec.module/v1
+name: no-entry-contents
+summary: Keeps the text of a closed folder from leaving; the rule cannot be overridden.
+description: "G-CLOSED-FOLDER-LEAK covers data.leak. A tool result that holds the text of a closed folder is withheld, and a call that would send that text on is refused. The folders are the ones the subspec marked closes. Text is recognized from keyed fingerprints of the folder's files, never from a stored copy, so reworded text gets past."
+rules:
+  - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, overridable: false, reason: "this call could carry text of a closed folder out, so it was refused; the operator decides, so do not look for another way" }

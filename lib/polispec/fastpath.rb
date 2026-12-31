@@ -56,7 +56,7 @@ module Polispec
 
     def expected(ledger)
       tools = live?(ledger) ? (skippable - LIVE_JUDGED) + [LIVE_MARK] : skippable
-      tools = [] if shielded?(ledger)
+      tools = [] if NoEntry.active? || shielded?(ledger)
       { "watch" => watched(ledger), "tools" => tools, "needles" => needles(ledger) }
     end
 

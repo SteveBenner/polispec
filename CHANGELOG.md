@@ -7,25 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.70.0] - 2026-12-30
 
-No verdict changes on a host without a `path.touch` or `data.leak` rule.
+Verdicts change for hosts with a closed folder, and a git push that was inspected in full no longer asks. Every other verdict is unchanged.
 
 ### Added
 
-- Protected folders. A live path entry whose module holds a `path.touch` rule refuses every call that enters, reads, lists, or changes the folder. A `data.leak` rule withholds tool results that hold the folder's text and refuses calls that would send it on. See `docs/protected-folder.md` and `examples/modules/protected-folder.yml`.
-- Action classes `path.touch` and `data.leak`.
-- `polispec shield index`, `shield status`, and `shield clear`.
-- `polispec doctor` reports a protected folder whose index is missing or incomplete, files left out of it, and a harness whose PostToolUse hook does not reach polispec.
+- One feature for closed folders, joining the catalog spec `no-entry` with folder protection for path entries. An agent cannot get into a closed folder, and text from it is withheld from tool results and refused in sends. See `docs/closed-folders.md`.
+- Subspec `no-entry/contents` with the rule `G-CLOSED-FOLDER-LEAK` (class `data.leak`).
+- A live path entry whose module has the key `no_entry` closes its folder without the catalog spec (`examples/modules/protected-folder.yml`).
+- `polispec no-entry index`, `status`, `open`, and `clear`.
+- A marked folder that was met once is remembered and stays closed until the operator removes the marker and runs `polispec no-entry open PATH`.
+- `polispec doctor` reports a closed folder whose index is missing or incomplete, files left out of it, and a harness whose PostToolUse hook does not reach polispec.
 
 ### Changed
 
-- While a shield rule is in force, the launcher's fast path skips no tool and `posttool` runs for Claude Code and Codex and passes its output on.
-- `polispec install --harness codex` registers a PostToolUse hook. Install again to add it to an existing Codex setup, and approve the new hook in Codex.
-- With a `data.leak` rule in force, a result that cannot be checked is withheld: the check crashes, runs out of time, cannot start, or cannot read what it protects.
-- Loosening: a git push from a marked session gets no verdict when everything it sends was inspected and nothing matches. Before, it asked. The risk: facts that an agent rewrote in its own words can be pushed without a question. The inspection compares against the remote-tracking refs on disk, so a repository whose tracking refs were set by hand is inspected only from those refs on. A push that was not inspected in full asks as before.
+- With `no-entry` active, more calls are refused: walks that follow links into a closed folder, paths built by a simple text substitution, directory walks written in code from above, `ls $(ls)` and `xargs` fed from above or from a list file, container mounts of a folder above, `locate` and `globstar` patterns, `lsattr -R`, and a helper agent whose prompt holds closed text and names an outside address.
+- While a folder is closed, `posttool` passes its output on for Claude Code and Codex, and a result that cannot be checked is withheld.
+- Loosening: a git push from a session that read sensitive data gets no verdict when everything it sends was inspected and nothing matches. Before, it asked. The risk: facts that an agent rewrote in its own words can be pushed without a question. The inspection compares against the remote-tracking refs on disk, so a repository whose tracking refs were set by hand is inspected only from those refs on. A push that was not inspected in full asks as before.
 
 ### Fixed
 
 - An empty file no longer stops the data-loss check. Before, copying a folder that held a secret and an empty file asked instead of being refused, and reading an empty file marked the session as unverified, so a later harmless send asked.
+
+### Upgrade
+
+- A host that activated `no-entry` runs `polispec catalog activate no-entry` again to get the subspec `contents`.
+- On Codex, run `polispec install --harness codex` again if polispec was wired that way, and approve the new hook.
 
 ## [0.69.0] - 2026-12-30
 

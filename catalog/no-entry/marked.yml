@@ -1,9 +1,9 @@
 schema: polispec.module/v1
 name: no-entry-marked
 summary: Denies agents every access to a folder marked with a .no-agents file or listed by the operator; the rule cannot be overridden.
-description: "This module closes folders to agents. A folder is closed when it, or a folder above it, holds a file named .no-agents, or when it is listed under no_entry.paths in global.yml or in a shelf module. G-NO-ENTRY denies reading, writing, listing, entering, or running anything in a closed folder, and it denies a search, walk, copy, archive, delete, or move that starts above one. An agent may create the marker in an open folder, and only the operator can open a closed folder again. A search from far above a marked folder can reach its scan limit before it finds the marker, so list a folder that must hold against such a search."
+description: "This module closes folders to agents. A folder is closed when it, or a folder above it, holds a file named .no-agents, or when it is listed under no_entry.paths in global.yml or in a shelf module. G-NO-ENTRY denies reading, writing, listing, entering, or running anything in a closed folder, and it denies a search, walk, copy, archive, delete, or move that starts above one. An agent may create the marker in an open folder. A marked folder that was met once stays closed even if the marker goes, until the operator runs polispec no-entry open. A search from far above a marked folder can reach its scan limit before it finds the marker, so list a folder that must hold against such a search."
 no_entry:
   marker: .no-agents
   paths: []
 rules:
-  - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, overridable: false, reason: "this folder is closed to agents; ask the operator, who can open it by removing the marker or the listed path" }
+  - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, overridable: false, reason: "this folder is closed to agents; ask the operator, who can open it with polispec no-entry open, after removing the marker or the listed path" }

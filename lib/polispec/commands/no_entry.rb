@@ -10,8 +10,8 @@ require_relative "../operator/tty"
 
 module Polispec
   module Commands
-    class ShieldCommand
-      USAGE = "usage: polispec shield index [ID] | status [ID] [--json] | clear SESSION"
+    class NoEntryCommand
+      USAGE = "usage: polispec no-entry index [ID] | status [ID] [--json] | open PATH | clear SESSION"
 
       def run(args)
         verb, *rest = args
@@ -19,6 +19,7 @@ module Polispec
         when "index" then index(rest)
         when "status" then status(rest)
         when "clear" then clear(rest)
+        when "open" then open_folder(rest)
         else usage
         end
       end
@@ -39,7 +40,7 @@ module Polispec
       end
 
       def missing(id)
-        warn "polispec: #{id ? "no live path entry #{id} with a path.touch or data.leak rule" : 'no live path entry has a path.touch or data.leak rule'}"
+        warn "polispec: #{id ? "no closed folder #{id}" : 'no folder is closed by a path entry, a list, or a marker met so far'}"
         1
       end
 
@@ -90,6 +91,29 @@ module Polispec
         lines.join("\n")
       end
 
+      def open_folder(args)
+        return usage unless args.length == 1
+
+        path = File.expand_path(args.first)
+        real = File.exist?(path) ? File.realpath(path) : path
+        found = NoEntry.remembered.keys & [path, real]
+        if found.empty?
+          warn "polispec: #{path} is not remembered from a marker; a listed path or a path entry is opened by editing the list or the ledger"
+          return 1
+        end
+        marker = NoEntry.settings["markers"].find { |name| File.exist?(File.join(real, name)) || File.symlink?(File.join(real, name)) }
+        if marker
+          warn "polispec: #{real} still holds #{marker}; remove the marker first, then run polispec no-entry open #{real}"
+          return 1
+        end
+        Operator::Tty.confirm!("open #{real}", prompt: "This lets agents read, list, and change #{real} again.")
+        found.each { |dir| NoEntry.forget(dir) }
+        ledger = Ledger.load
+        Polispec::Shield.mark(*Polispec::Shield.load(ledger))
+        puts "opened #{real}"
+        0
+      end
+
       def clear(args)
         return usage unless args.length == 1
 
@@ -102,4 +126,4 @@ module Polispec
   end
 end
 
-Polispec::CLI.register("shield", Polispec::Commands::ShieldCommand, summary: "protected folders: index, status, and clearing a session")
+Polispec::CLI.register("no-entry", Polispec::Commands::NoEntryCommand, summary: "closed folders: index, status, opening a marked folder, and clearing a session")

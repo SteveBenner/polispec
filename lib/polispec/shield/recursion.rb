@@ -41,8 +41,14 @@ module Polispec
         when "find" then find(args)
         when *GREPS then grep(args)
         when "rg" then ripgrep(args)
-        when "ag" then simple(args, excludes: %w[--ignore --ignore-dir], values: %w[-G --ignore --ignore-dir --depth], skip: 1)
+        when "ag", "ack", "pt" then simple(args, excludes: %w[--ignore --ignore-dir], values: %w[-G --ignore --ignore-dir --depth], skip: 1)
         when "fd", "fdfind" then simple(args, excludes: %w[-E --exclude], values: FD_VALUES, skip: 1)
+        when "eza", "exa", "lsd" then recursive_flag?(args, %w[R T], true) || args.map(&:to_s).include?("--tree") ? built(positionals(args), []) : nil
+        when "ncdu" then built(positionals(args), [])
+        when "diff" then recursive_flag?(args, %w[r], true) ? bare(positionals(args)) : nil
+        when "setfacl" then recursive_flag?(args, %w[R], true) ? bare(positionals(args, %w[-m -x -M -X])) : nil
+        when "lsattr" then recursive_flag?(args, %w[R], false) ? built(positionals(args), []) : nil
+        when "rclone" then rclone(positionals(args))
         when "tree" then simple(args, excludes: %w[-I], values: %w[-I -L -P -o], split: "|")
         when "ls" then listing(args)
         when "du" then simple(args, excludes: %w[--exclude], values: %w[--exclude -d --max-depth --threshold])
@@ -62,6 +68,13 @@ module Polispec
 
       def bare(roots)
         Plan.new(roots: roots.map(&:to_s), patterns: [], words: [], spans: [])
+      end
+
+      def rclone(words)
+        verb = words.first.to_s
+        return bare(words[1...-1].to_a) if %w[copy sync move check].include?(verb)
+
+        %w[ls lsl lsf lsd tree size md5sum delete purge].include?(verb) ? bare(words.drop(1)) : nil
       end
 
       def positionals(args, values = [])
@@ -221,9 +234,8 @@ module Polispec
         verb = rest.shift.to_s
         flags = rest.map(&:to_s).select { |arg| arg.start_with?("-") }
         wanted = case verb
-                 when "add", "clean" then true
+                 when "add", "clean", "grep", "archive" then true
                  when "stash" then flags.any? { |flag| flag.match?(/\A-[A-Za-z]*[ua]|\A--(?:include-untracked|all)/) }
-                 when "grep" then !(flags & %w[--no-index --untracked]).empty?
                  else false
                  end
         return nil unless wanted

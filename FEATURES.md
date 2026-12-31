@@ -1,6 +1,6 @@
 # Features
 
-The 0.70.0 candidate adds protected folders: a live path entry whose module holds `path.touch` and `data.leak` rules keeps agents out of a folder and keeps its text from leaving (`docs/protected-folder.md`).
+The 0.70.0 candidate joins the two folder guards into one: an agent cannot get into a closed folder, and its text is withheld from tool results and refused in sends (`docs/closed-folders.md`). A folder is closed by a `.no-agents` marker or a listed path under the catalog spec `no-entry`, or by a path entry whose module has the key `no_entry`. A git push that was inspected in full no longer asks. Verified by the scenarios `exfil`, `no-entry`, and the three `protected-folder` scenarios on Linux.
 
 The 0.69.0 candidate adds two guards. The data-loss guard is on by default: it fingerprints sensitive data in what an agent reads on Claude Code and Codex, denies a send that carries it in plain or encoded form, and asks about other sends from that session. A second classifier can be chosen at install. The catalog spec `no-entry` closes a folder to agents by a `.no-agents` marker or a listed path, and is off until activated. Verified by the scenarios `exfil` and `no-entry` on Linux with generated tokens and keys. Not observed: a live harness session, Ruby 2.6, macOS, and a classifier served by an rplugin extension.
 

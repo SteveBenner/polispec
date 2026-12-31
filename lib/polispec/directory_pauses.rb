@@ -13,7 +13,7 @@ module Polispec
     SCHEMA = "polispec.directory-pause/v1"
     MAX_BYTES = 1_048_576
     LOCAL = %w[fs.write fs.delete fs.walk git.commit git.branch git.merge git.rewrite git.tag tool.read].freeze
-    PROTECTED = %w[G-DELETE-PROTECTED G-DELETE-PROTECTED-FILE G-DELETE-XARGS G-WEB-AGENT G-NO-ENTRY].freeze
+    PROTECTED = %w[G-DELETE-PROTECTED G-DELETE-PROTECTED-FILE G-DELETE-XARGS G-WEB-AGENT G-NO-ENTRY G-CLOSED-FOLDER-LEAK].freeze
 
     module_function
 

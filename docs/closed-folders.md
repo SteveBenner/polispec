@@ -1,0 +1,100 @@
+# Close a folder to agents
+
+An agent cannot get into a closed folder. Text from a closed folder is withheld from tool results and refused in calls that would send it on. A host that closes no folder sees no change in any verdict.
+
+## Set it up on a fresh host
+
+1. Install polispec and its hooks for Claude Code or Codex. Refusing a call needs the PreToolUse hook. Withholding a result needs the PostToolUse hook. Codex asks you to approve a new hook (`/hooks`) before it runs.
+2. Turn the guard on once: `polispec catalog activate no-entry`. This activates two subspecs. `marked` refuses access (`G-NO-ENTRY`). `contents` keeps the folder's text from leaving (`G-CLOSED-FOLDER-LEAK`). On a sealed host, add both entries to `catalog/active.yml` in the seal source and seal again. A host that activated `no-entry` before 0.70.0 activates it once more to get `contents`.
+3. Close a folder, in either of two ways:
+   - Put an empty file named `.no-agents` in it: `touch ~/private/.no-agents`. The folder and everything below it is closed.
+   - List it in `global.yml`, then apply the change with `polispec plan global` and `polispec apply global --confirm <plan-id>`:
+
+     ```yaml
+     no_entry:
+       paths:
+         - ~/private
+         - /srv/records
+     ```
+
+4. For a listed folder, build the text index at once with `polispec no-entry index`. A marked folder is met, remembered, and indexed the first time a call names it or searches above it.
+5. Check with `polispec no-entry status` and `polispec doctor`. `polispec explain Bash 'cd ~/private'` shows a verdict without running anything.
+
+The marker is quick and travels with the folder. The list is stronger: a search for markers below a large tree stops after 4,000 folders or 150 ms and then lets the call through, with the finding `no_entry_scan_truncated`. A listed path is always compared.
+
+### One folder without the catalog spec
+
+A live path entry in the ledger whose module has the key `no_entry` closes the folder of that entry, whether or not `no-entry` is activated. Copy `examples/modules/protected-folder.yml` into the global shelf as `paths/protected-folder.yml`, and add the entry:
+
+```yaml
+paths:
+  - id: client-records
+    kind: directory
+    path: /srv/client-records
+    status: live
+    policy: paths/protected-folder.yml
+```
+
+Plan and apply both with `polispec plan` and `polispec apply`, then run `polispec no-entry index client-records`.
+
+## What is refused
+
+A call is refused when it:
+
+- names the folder or a path in it, as a working folder, an argument, a redirect, an assignment, or a value of a tool's input,
+- runs from a session inside the folder,
+- reaches it through a symlink, a hard link, a glob, a brace expansion, a variable, or a text substitution made of `echo`, `printf`, `tr`, `rev`, `base64 -d`, or `xxd -r`,
+- mentions it in the command text, also quoted, joined, percent encoded, base64 encoded, or hex encoded,
+- runs a script, a Makefile, or a local program that mentions it,
+- walks a folder above it without leaving it out: `find`, `grep -r`, `rg`, `tree`, `tar`, `cp -r`, `rsync`, `mv`, `rm -r`, `git add`, `git grep`, the Grep and Glob tools, search and delete tools of MCP servers, directory walks written in Python, Ruby, or Node, code indexers,
+- follows links from such a walk into the folder, for example `find -L` or `grep -R`,
+- lists a folder above it and feeds the names on, for example `ls $(ls)` or `ls | xargs cat`, or reads a list of paths with `xargs -a`,
+- mounts the folder, or a folder above it, into a container.
+
+To search around the folder, leave it out with the program's own option: `grep --exclude-dir=NAME`, `rg -g '!NAME'`, `fd -E NAME`, `tar --exclude=NAME`, or `find <dir> -path PATH -prune -o -print`.
+
+A plain listing of the folder above stays allowed. Writing the folder's name into a file's content, a commit message, a web search, or a helper agent's prompt is not a touch. A helper agent may be started with a prompt that names the folder, and each of its calls is judged like any other.
+
+## What is withheld
+
+polispec keeps keyed hashes of the folder's text, never the text itself: each run of five words, each token of eight or more characters with four or more digits, and each whole file. It reads text files, `docx`, `xlsx`, `pptx`, `odt`, and PDFs whose text is stored plainly. Limits are 20,000 files, 8 MB each, and 256 MB together.
+
+- A result that holds the folder's text is withheld from the model, also when reversed, rot13, hex, base64, percent encoded, gzip, or zlib compressed. The session is recorded.
+- A call is refused when it can send data out, or writes a file outside the folder, and holds the text; when it can send data out and names or runs a local file that holds it; or when the session already met the text. A helper agent whose prompt holds the text and names an outside address counts as a send.
+- A file that cannot be checked to its end refuses the call that sends it: more than 2 MB in one file, more than 4 MB or 1000 files in one call, or a scan longer than four seconds.
+- A result that cannot be checked is withheld: the check crashes, runs out of time, cannot start, or the result is larger than 8 MB. When a module, the shelf, or the ledger cannot be read and the saved index is complete, the result is checked against it. When Ruby cannot start, this holds for Bash and Read results only; another result stays visible with a note not to use it.
+
+The separate data-loss guard (`polispec.exfil`) runs in the same hook. The stricter verdict wins and both reasons are recorded.
+
+## Opening a folder again
+
+No pause, directory pause, exception, allow-once, or development mode lifts these two rules.
+
+- A marked folder: delete the marker yourself, then run `polispec no-entry open PATH` at a terminal. A folder that was met once stays closed until you do, so deleting the marker alone opens nothing.
+- A listed folder or a path entry: remove it from `global.yml` or the ledger.
+- A session that met protected text stays blocked from sending for seven days: `polispec no-entry clear <session>`.
+
+An MCP server that never sends data off the machine can be declared with a rule above `G-CLOSED-FOLDER-LEAK`: `{ id: G-LOCAL, match: { class: [data.leak], server: <name> }, verdict: allow, reason: "local server" }`, on a path entry module.
+
+## When something is broken
+
+- If `global.yml` or a shelf module has a mistake but still parses, its listed folders stay closed and polispec records `no_entry_list_invalid`.
+- If a file that mentions `no_entry` or `includes` no longer parses, or the memory of marked folders is damaged, every agent call is denied until you fix it.
+- If a path entry's module stops loading, the folder stays closed from the saved record and `polispec doctor` reports it.
+
+## What gets past
+
+A hook judges a call before it runs and reads its result afterwards. It is not a wall. A separate user account that cannot read the folder, or an operating system sandbox, is the stronger wall. Use one when the content matters.
+
+- A path that a program builds while it runs: a script file that computes it, a name read from another file, or a substitution made with a program not listed above.
+- A walk started by a program polispec does not know as recursive, or a mount or a server that was started earlier.
+- A marker below a tree too large to search within the bound, until the folder has been met once.
+- `git status`, `git diff`, and `git commit -a` run above a closed folder that git tracks.
+- Reworded, summarized, translated, or retyped text. A number written with other separators than in the file, encryption, and any encoding not listed above.
+- A copy inside a `.zip`, `.tar.gz`, or other archive sent as one file.
+- A short secret without four digits, a word or name shorter than five words, and text in an image.
+- In a session that has not met the text, a program that opens an already leaked copy and sends it.
+- A result is withheld only after the call ran. Its effects, and anything it sent, have already happened.
+- Claude Code replaces a withheld result. Codex is given a block decision, which has not been proven to hide it. Other harnesses get the checks before a call only.
+- Under `polispec.enforce: advise` nothing is refused or withheld.
+- An agent that can edit the ledger, the global shelf, or polispec's state folder can remove the protection. Keep them sealed.

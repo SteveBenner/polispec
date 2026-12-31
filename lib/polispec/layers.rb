@@ -10,7 +10,7 @@ module Polispec
   module Layers
     PROFILES = %w[personal service live].freeze
     MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
-    SHIELD_CLASSES = %w[path.touch data.leak].freeze
+    CLOSED_SUBSPECS = %w[marked contents].freeze
     SEVERITY = { "allow" => 0, "warn" => 1, "deny" => 2 }.freeze
     GIT_ENV = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil, "GIT_OPTIONAL_LOCKS" => "0" }.merge(GitSafe::CONFIG_ENV).freeze
     MODULE_NAME = /\A[a-z0-9][a-z0-9-]{0,40}\z/
@@ -484,11 +484,27 @@ module Polispec
 
         Layer.new(
           name: "path:#{entry.id}", source: "#{shelf.source.describe}:#{entry.policy}", digest: sha("#{entry.path}\n#{mod.instance_text}"),
-          rules: Array(mod.doc["rules"]).flat_map { |rule| scope_rule(rule, entry) }, modules: [mod.label], extras: extras_of([mod.doc])
+          rules: closing_rules(data, Array(mod.doc["rules"])).flat_map { |rule| scope_rule(rule, entry) }, modules: [mod.label], extras: extras_of([mod.doc])
         )
       rescue Schema::Document::ParseError => e
         note(errors, "path #{entry.id}: #{e.message}")
         nil
+      end
+
+      def closing_rules(data, rules)
+        rules += shipped_closed_rules if data.key?("no_entry") && rules.none? { |rule| closing?(rule) }
+        rules.map { |rule| closing?(rule) ? rule.merge("overridable" => false) : rule }
+      end
+
+      def closing?(rule)
+        rule.is_a?(Hash) && rule["match"].is_a?(Hash) && rule["match"]["no_entry"] == true
+      end
+
+      def shipped_closed_rules
+        CLOSED_SUBSPECS.flat_map do |name|
+          file = File.join(Polispec::ROOT, "catalog", "no-entry", "#{name}.yml")
+          Array(Schema::Document.parse(File.read(file), file)["rules"])
+        end
       end
 
       def scope_rule(rule, entry)
@@ -570,7 +586,7 @@ module Polispec
 
       def shield_layer?(chain)
         chain.layers.any? do |layer|
-          layer.name.to_s.start_with?("path:") && Array(layer.rules).any? { |rule| !(Array(rule.dig("match", "class")) & SHIELD_CLASSES).empty? }
+          layer.name.to_s.start_with?("path:") && Array(layer.rules).any? { |rule| closing?(rule) }
         end
       end
 

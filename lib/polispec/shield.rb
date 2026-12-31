@@ -6,13 +6,14 @@ require "json"
 require "digest"
 require "fileutils"
 require_relative "layers"
+require_relative "no_entry"
 require_relative "state"
 require_relative "shield/unchecked"
 
 module Polispec
   module Shield
-    TOUCH = "path.touch"
-    LEAK = "data.leak"
+    TOUCH = NoEntry::ACTION_CLASS
+    LEAK = NoEntry::LEAK_CLASS
     CLASSES = [TOUCH, LEAK].freeze
     MIN_NAME = 8
     ENTRIES_LIMIT = 1_048_576
@@ -30,7 +31,7 @@ module Polispec
       leak_session: "this session met protected text"
     }.freeze
 
-    Folder = Struct.new(:id, :path, :real, :dev, :ino, :kinds, :nocase, :stray) do
+    Folder = Struct.new(:id, :path, :real, :dev, :ino, :kinds, :nocase, :stray, :origin) do
       def roots
         [path, real].compact.uniq
       end
@@ -79,6 +80,14 @@ module Polispec
       end
     end
 
+    CatalogSource = Struct.new(:folders, :finder, :error)
+    REASONS = {
+      listed: "%s is on the closed list",
+      marked: "%s lies in a folder marked as closed",
+      entry: "%s is a closed folder"
+    }.freeze
+    LINK_HOPS = 8
+
     Result = Struct.new(:actions, :folders, :failure, :findings, :standing)
 
     module_function
@@ -116,7 +125,7 @@ module Polispec
       File.join(base.to_s, "./#{text}")
     end
 
-    def physical(path)
+    def physical(path, hops = 0)
       head = path.to_s
       tail = []
       PARENT_LIMIT.times do
@@ -124,6 +133,7 @@ module Polispec
           real = File.realpath(head)
           return tail.empty? ? real : File.expand_path(File.join(real, *tail))
         rescue SystemCallError
+          return physical(File.join(File.expand_path(File.readlink(head), File.dirname(head)), *tail), hops + 1) if hops < LINK_HOPS && File.symlink?(head)
           break if head == "/" || head == "."
 
           tail.unshift(File.basename(head))
@@ -139,9 +149,10 @@ module Polispec
       other != name && File.identical?(File.join(File.dirname(path), other), path)
     end
 
-    def load(ledger)
+    def load(ledger, source = catalog_source)
       read = !ledger.nil? && !ledger.digest.nil?
       folders, failed, store = loaded(ledger, read)
+      folders = joined(folders, source.folders)
       kept = records
       marker = File.exist?(marker_path)
       known = kept ? kept.keys : []
@@ -149,7 +160,8 @@ module Polispec
       broken = read ? failed & known : known
       broken |= failed if unsure
       broken = [UNREAD] if broken.empty? && folders.empty? && marker && (!read || (unsure && !store))
-      settled = read && store && (failed & known).empty? && !(unsure && !failed.empty?)
+      settled = read && store && source.error.nil? && (failed & known).empty? && !(unsure && !failed.empty?)
+      broken |= known.grep(/\A(?:listed|marked)-/) if source.error
       [folders, broken, settled]
     end
 
@@ -192,16 +204,41 @@ module Polispec
     end
 
     def folder_of(entry, layer)
-      rules = Array(layer.rules).select { |rule| !(Array(rule.dig("match", "class")) & CLASSES).empty? }
+      rules = Array(layer.rules).select { |rule| rule.dig("match", "no_entry") == true }
       return nil if rules.empty?
 
-      path = File.expand_path(entry.path.sub(%r{(?<=.)/+\z}, ""))
+      scoped = File.expand_path(entry.path.sub(%r{(?<=.)/+\z}, ""))
+      stray = rules.reject { |rule| rule.dig("match", "path").nil? || [scoped, "#{scoped}/**/*"].include?(rule.dig("match", "path")) }.map { |rule| rule["id"] }
+      built(entry.id, scoped, rules.flat_map { |rule| Array(rule.dig("match", "class")) }.uniq & CLASSES, :entry, stray.uniq)
+    end
+
+    def built(id, path, kinds, origin, stray = [])
       real = File.exist?(path) ? File.realpath(path) : nil
-      stat = self.stat(path)
-      scoped = [path, "#{path}/**/*"]
-      stray = rules.reject { |rule| rule.dig("match", "path").nil? || scoped.include?(rule.dig("match", "path")) }.map { |rule| rule["id"] }
-      Folder.new(entry.id, path, real, stat&.dev, stat&.ino, rules.flat_map { |rule| Array(rule.dig("match", "class")) }.uniq & CLASSES,
-                 real ? case_blind?(real) : false, stray.uniq)
+      found = stat(path)
+      Folder.new(id, path, real, found&.dev, found&.ino, kinds, real ? case_blind?(real) : false, stray, origin)
+    end
+
+    def catalog_folder(path, origin, kinds)
+      built("#{origin}-#{Digest::SHA256.hexdigest(path)[0, 10]}", path, kinds, origin)
+    end
+
+    def catalog_source
+      return CatalogSource.new([], nil, nil) unless NoEntry.active?
+
+      held = NoEntry.settings
+      kinds = NoEntry.kinds
+      listed = held["paths"].map { |path| File.expand_path(path.sub(%r{(?<=.)/+\z}, "")) }.uniq
+      marked = NoEntry.remembered.keys - listed
+      folders = listed.map { |path| catalog_folder(path, :listed, kinds) } + marked.map { |path| catalog_folder(path, :marked, kinds) }
+      CatalogSource.new(folders, NoEntry::Finder.new(held["markers"]), nil)
+    rescue StandardError, SystemStackError => error
+      NoEntry.finding("no_entry_error", "the no-entry check failed (#{error.class}: #{error.message.to_s[0, 200]}); the call is denied")
+      CatalogSource.new([], nil, error)
+    end
+
+    def joined(entries, catalog)
+      held = entries.to_h { |folder| [folder.real || folder.path, folder.kinds] }
+      entries + catalog.reject { |folder| (folder.kinds - held.fetch(folder.real || folder.path, [])).empty? }
     end
 
     def records
@@ -341,9 +378,15 @@ module Polispec
     end
 
     def action(folder, klass, digest, note = nil, extra = {})
-      text = "entry #{folder.id}, call #{digest.to_s.sub('sha256:', '')[0, 12]}"
+      text = "#{folder.origin == :entry ? 'entry' : 'folder'} #{folder.id}, call #{digest.to_s.sub('sha256:', '')[0, 12]}"
       text = "#{text}; #{NOTES[note]}" if note && NOTES[note]
-      Action.new(class: klass, env_hint: { "path" => folder.path, "shield" => folder.id }.merge(extra), raw: text)
+      why = format(REASONS.fetch(folder.origin), folder.path)
+      Action.new(class: klass, env_hint: { "path" => folder.path, "shield" => folder.id, "barred" => why, "entry" => folder.origin == :entry }.merge(extra), raw: text)
+    end
+
+    def unchecked_action(cwd, error)
+      why = "the no-entry check failed: #{error.message.to_s[0, 200]}"
+      Action.new(class: TOUCH, env_hint: { "path" => cwd.to_s, "barred" => why }, raw: "#{TOUCH} #{cwd}")
     end
 
     def shield_action?(action)
@@ -363,21 +406,27 @@ module Polispec
     end
 
     def pretool(input, calls, cwd, ledger, explain: false)
-      folders, broken, settled = load(ledger)
-      unwritten = explain ? nil : mark_failure(folders, broken, settled)
+      source = catalog_source
+      folders, broken, settled = load(ledger, source)
       partial = broken_result(input, cwd, ledger, broken, folders)
-      partial.standing |= [unwritten] if unwritten
-      return partial if folders.empty?
-
       digest = Judgments.call_digest(input.tool_name, input.tool_input, cwd)
-      actions = []
+      actions = source.error ? [unchecked_action(cwd, source.error)] : []
       crashes = []
       detect(crashes) do
+        next if folders.empty? && source.finder.nil?
+
         require_relative "shield/touch"
-        Touch.new(folders, calls, cwd, input.tool_name).run.each do |folder, note|
+        touch = Touch.new(folders, calls, cwd, input.tool_name, finder: source.finder, kinds: source.finder ? NoEntry.kinds : [])
+        touch.run.each do |folder, note|
           actions << action(folder, TOUCH, digest, note == :touch ? nil : note) if folder.kinds.include?(TOUCH)
         end
+        folders = touch.folders
+        NoEntry.remember(touch.discovered) unless explain || touch.discovered.empty?
       end
+      unwritten = explain ? nil : mark_failure(folders, broken, settled)
+      partial.standing |= [unwritten] if unwritten
+      return Result.new(actions, folders, partial.failure, [], partial.standing) if folders.empty? && crashes.empty?
+
       detect(crashes) do
         require_relative "shield/leak"
         Leak.new(folders, calls, cwd, input.session_id).run.each { |folder, note| actions << action(folder, LEAK, digest, note, mcp_hint(input.tool_name)) }
@@ -415,11 +464,19 @@ module Polispec
     end
 
     def grouped(groups, action)
-      return false unless shield_action?(action)
+      return false unless entry_action?(action)
 
       id = action.env_hint["shield"]
       (groups[[:shield, id]] ||= [:baseline, id, []])[2] << action
       true
+    end
+
+    def split(actions)
+      actions.partition { |action| entry_action?(action) }
+    end
+
+    def entry_action?(action)
+      shield_action?(action) && action.env_hint["entry"] == true
     end
 
     def mcp_hint(tool)

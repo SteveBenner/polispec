@@ -1428,7 +1428,7 @@ module Polispec
       end
 
       def through_pause(paused, actions, target, context)
-        closed = actions.select { |action| action.action_class == "fs.access" }
+        closed = actions.select { |action| action.action_class == "fs.access" || (action.action_class == "data.leak" && action.env_hint.to_h["barred"]) }
         return paused if closed.empty?
 
         outcome = settle(closed.map { |action| judge(action, target, context) }, target, context)

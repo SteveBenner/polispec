@@ -8,7 +8,7 @@ A guard that judges every tool call an agent makes against a versioned rulebook,
 
 - **Positioning.** It is a seatbelt and a ledger for agentic work, not a sandbox. It judges what the classifier can read; an opaque program is judged conservatively.
 - **Reach.** Claude Code and Codex natively through hooks. Hermes through a native pre-tool backend. Pi, DeepSeek TUI and Antigravity receive skills only. A skills-only harness has no judgments, no proposals and no enforcement; the guidance still applies as discipline.
-- **What it governs.** Shell, file, MCP, web, agent and delegation calls, by class (`fs.write`, `fs.delete`, `fs.walk`, `secrets.read`, `mcp.call`, `policy.edit`, `tool.internal`, `web.fetch`, `agent.spawn`, `path.touch` and `data.leak` for protected folders, and others) in a project's environments: dev on `main`, test on `test`, prod on `stable`.
+- **What it governs.** Shell, file, MCP, web, agent and delegation calls, by class (`fs.write`, `fs.delete`, `fs.walk`, `secrets.read`, `mcp.call`, `policy.edit`, `tool.internal`, `web.fetch`, `agent.spawn`, `fs.access` and `data.leak` for closed folders, and others) in a project's environments: dev on `main`, test on `test`, prod on `stable`.
 - **What it does not do.** It does not run a model to decide a verdict. It does not certify enforcement from generated files.
 
 ## Layers, abstract to minutiae

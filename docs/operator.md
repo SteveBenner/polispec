@@ -571,6 +571,7 @@ Since 0.45.0 polispec ships a catalog of optional specs under `catalog/`, and no
 | `mcp` | `declared` | Declares the operations of the MCP servers the host configures; needs a provisioned file. |
 | `harness` | `hook-files` | Since 0.52.0. Warns on an agent write or delete of a Claude Code, Codex, Hermes or Antigravity hook, skill or agent definition file (settings, skills, agents and hooks under `.claude/`, `.codex/config.toml` and `hooks.json`, `.hermes/config.yaml`, `.gemini/config/hooks.json`, `.agents/hooks.json`), in any environment. Without it those writes are allowed in a project's development environment and ungoverned in the home directory, and Claude Code applies them to the running session. |
 | `no-entry` | `marked` | Since 0.69.0. Denies agents every access to a closed folder (`G-NO-ENTRY`). See [Closing a folder to agents](#closing-a-folder-to-agents). |
+| `no-entry` | `contents` | Since 0.70.0. Withholds the text of a closed folder from tool results and refuses calls that would send it on (`G-CLOSED-FOLDER-LEAK`). |
 
 Commands:
 
@@ -588,27 +589,7 @@ Upgrading from 0.44.x: the release no longer applies the tool declarations, the 
 
 ### Closing a folder to agents
 
-Turn the guard on once with `polispec catalog activate no-entry`. On a sealed host, add the entry to `catalog/active.yml` in the seal source and seal again. Then close folders in either of two ways:
-
-- Put an empty file named `.no-agents` in the folder: `touch ~/private/.no-agents`. The folder and everything below it is closed from the next call on.
-- List the folder in `global.yml`:
-
-  ```yaml
-  no_entry:
-    paths:
-      - ~/private
-      - /srv/records
-  ```
-
-In a closed folder an agent cannot read, write, list, enter, or run anything. A search, copy, archive, move or delete that starts above the folder is denied too, so a recursive `rg` from your home directory is refused while a folder below it is closed. Name the folders to search instead.
-
-To open a folder again, delete the marker or the listed path yourself. No pause, exception, or allow-once opens it, and an agent's call to delete the marker is denied.
-
-Which one to use: the marker is quick and travels with the folder. The list is stronger. A search for markers below a very large tree stops after 4,000 folders or 150 ms and then lets the call through, with the finding `no_entry_scan_truncated`; a listed path is always compared.
-
-If `global.yml` or a shelf module has a mistake but still parses, its listed folders stay closed and polispec records `no_entry_list_invalid`. If a file that mentions `no_entry` or `includes` no longer parses, every agent call is denied until you fix it, because polispec cannot tell which folders are closed.
-
-What it does not see: a path that a program builds while it runs, paths fed through `xargs`, a linked folder met during a downward search, and `git add -A`, `git status`, `git diff` and `git stash -u` run from the repository root above a closed folder. `git stash -u` can also remove a marker that git does not track, so commit the marker or list the folder. For a boundary against a hostile process, use file permissions or a separate user as well.
+Turn the guard on with `polispec catalog activate no-entry`, then put an empty `.no-agents` file in a folder or list it under `no_entry.paths` in `global.yml`. An agent cannot get into a closed folder, and text from it is withheld from tool results and refused in sends. The setup, what is refused and withheld, how to open a folder again, and what gets past are in [closed-folders.md](closed-folders.md).
 
 ## Data-loss guard
 

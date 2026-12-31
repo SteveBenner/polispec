@@ -18,7 +18,10 @@ module Polispec
       def shield_posttool(harness)
         @deadline = clock + HookCommand::HOOK_BUDGET
         raw = $stdin.read(POST_LIMIT + 1).to_s
-        return 1 if raw.bytesize > POST_LIMIT
+        if raw.bytesize > POST_LIMIT
+          unverified_read(raw.byteslice(0, HookCommand::INPUT_LIMIT))
+          return 1
+        end
 
         oversize = raw.bytesize > HookCommand::INPUT_LIMIT
         output = Timeout.timeout(HookCommand::HOOK_BUDGET - 1) do
@@ -31,6 +34,7 @@ module Polispec
         0
       rescue StandardError, ScriptError => error
         warn "polispec: the result could not be checked (#{error.class})"
+        unverified_read(raw) if raw
         1
       end
 

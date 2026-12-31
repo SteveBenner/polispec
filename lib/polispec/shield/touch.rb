@@ -9,10 +9,13 @@ require_relative "decode"
 require_relative "command"
 require_relative "recursion"
 require_relative "index"
+require_relative "reach"
 
 module Polispec
   module Shield
     class Touch
+      include Reach
+
       DEPTH_LIMIT = 8
       STRING_LIMIT = 4096
       GLOB_LIMIT = 2000
@@ -30,15 +33,21 @@ module Polispec
       GREP_TOOLS = %w[grep search_file_content search_files].freeze
       GLOB_TOOLS = %w[glob read_many_files].freeze
 
-      def initialize(folders, calls, cwd, tool_name)
-        @folders = folders
+      attr_reader :folders, :discovered
+
+      def initialize(folders, calls, cwd, tool_name, finder: nil, kinds: [])
+        @folders = folders.dup
+        @finder = finder
+        @walker = finder || NoEntry::Finder.new([])
+        @kinds = kinds
+        @discovered = []
         @calls = calls
         @cwd = cwd
         @tool_name = tool_name.to_s
         @found = {}
         @read_seconds = 0.0
         @read_bytes = 0
-        @patterns = folders.to_h { |folder| [folder, Decode.patterns(folder)] }
+        @patterns = Hash.new { |held, folder| held[folder] = Decode.patterns(folder) }.compare_by_identity
       end
 
       def run
@@ -64,6 +73,7 @@ module Polispec
 
       def path(value, base)
         absolute = Shield.absolute(value, base)
+        meet(absolute)
         @folders.each { |folder| hit(folder) if folder.inside?(absolute) || protected_state?(absolute) }
         linked(absolute)
       end
@@ -100,7 +110,9 @@ module Polispec
         command.cwds.each { |dir| path(dir, "/") }
         command.words.each { |word, base| word_path(word, base) unless skip[word] }
         command.sourced.each { |file| path(file, workdir) }
-        mention(spans.reduce(command.text) { |text, span| text.gsub(span) { " " } })
+        plain = spans.reduce(command.text) { |text, span| text.gsub(span) { " " } }
+        reach(command, plain, workdir)
+        mention(plain)
         local_code(command, skip)
       end
 
@@ -115,14 +127,18 @@ module Polispec
 
         used = []
         plan.roots.each do |root|
-          absolute = Shield.absolute(Command.plain(root, cmd.cwd), cmd.cwd)
-          @folders.each do |folder|
-            next unless folder.above?(absolute)
+          spread(Command.plain(root, cmd.cwd), cmd.cwd).each do |absolute|
+            meet(absolute)
+            under(absolute)
+            linked_below(absolute) if follows?(cmd)
+            @folders.each do |folder|
+              next unless folder.above?(absolute)
 
-            if plan.excluded?(folder, root, absolute)
-              used.concat(plan.arguments)
-            else
-              hit(folder, :recursive)
+              if plan.excluded?(folder, root, absolute)
+                used.concat(plan.arguments)
+              else
+                hit(folder, :recursive)
+              end
             end
           end
         end
@@ -161,9 +177,13 @@ module Polispec
 
       def other(tool, data, workdir)
         name = tool.downcase
-        return mcp(data, workdir) if name.start_with?("mcp")
+        if name.start_with?("mcp")
+          tree(name, data, workdir)
+          return mcp(data, workdir)
+        end
 
         search(name, data, workdir)
+        tree(name, data, workdir)
         each_string(data) do |value, key|
           next if skipped?(name, key)
 
@@ -218,6 +238,8 @@ module Polispec
 
       def grep_search(data, root)
         globs = [data["glob"], data["exclude"]].grep(String)
+        meet(root)
+        under(root)
         @folders.each do |folder|
           next unless folder.above?(root)
 
@@ -232,6 +254,9 @@ module Polispec
         list.each do |item|
           anchored = item.start_with?("/", "~") || item.include?("/")
           absolute = File.expand_path(Shield.absolute(item, root))
+          start = anchored ? Command.literal_dir(absolute) : root
+          meet(start)
+          under(start) if item.match?(/[*?\[{]/) || !anchored
           @folders.each do |folder|
             if anchored
               hit(folder) if Command.reaches?(absolute, folder)

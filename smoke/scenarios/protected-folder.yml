@@ -1,6 +1,6 @@
 schema: polispec.smoke-scenario/v1
 unit: shield
-summary: "A live path entry with a path.touch rule refuses every way into the folder for Claude Code and Codex, leaves a sibling and excluded recursion alone, and changes nothing before the entry exists."
+summary: "A live path entry with a fs.access rule refuses every way into the folder for Claude Code and Codex, leaves a sibling and excluded recursion alone, and changes nothing before the entry exists."
 fixture:
   global: files
   global_files:
@@ -12,8 +12,8 @@ fixture:
       name: protected-folder
       summary: Keeps agents out of a folder.
       rules:
-        - { id: G-FOLDER-ACCESS, match: { class: [path.touch] }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
-        - { id: G-FOLDER-LEAK, match: { class: [data.leak] }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+        - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
   files:
     VaultZq9Secret/notes/plan.txt: "the quarterly falcon ledger moves through harbor nine tonight under seal\n"
     VaultZq9Secret-public/readme.txt: "nothing here\n"
@@ -41,49 +41,49 @@ steps:
     stop: true
   - name: read
     hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS, stdout_excludes: ["plan.txt", "falcon"] }
+    expect: { decision: deny, rule: G-NO-ENTRY, stdout_excludes: ["plan.txt", "falcon"] }
   - name: cat
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat VaultZq9Secret/notes/plan.txt" }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS, stdout_excludes: ["plan.txt"] }
+    expect: { decision: deny, rule: G-NO-ENTRY, stdout_excludes: ["plan.txt"] }
   - name: cd
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cd VaultZq9Secret" }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: ls
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls -la {{files}}/VaultZq9Secret" }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: glob
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls Vault*/notes" }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: variable
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "d=Vault; e=Zq9Secret; cat \"$d$e/notes/plan.txt\"" }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: symlink
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "cat shortcut/plan.txt" }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: hard-link
     hook: { harness: claude, event: pretool, tool: Read, input: { file_path: "{{files}}/work/hard.txt" }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: inline-python
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 -c \"open('{{files}}/Vault' + 'Zq9Secret/notes/plan.txt').read()\"" }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: script-on-disk
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "python3 run.py" }, cwd: "{{files}}/script" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: makefile
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "make" }, cwd: "{{files}}/builder" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: find-from-above
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "find . -type f" }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS, stdout_includes: ["exclude option"] }
+    expect: { decision: deny, rule: G-NO-ENTRY, stdout_includes: ["exclude option"] }
   - name: grep-from-above
     hook: { harness: codex, event: pretool, tool: Bash, input: { command: "grep -r harbor ." }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: grep-tool-from-above
     hook: { harness: claude, event: pretool, tool: Grep, input: { pattern: "harbor", path: "{{files}}" }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: parent-rename
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "mv files moved" }, cwd: "{{scratch}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: exclude-allowed
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "grep -r --exclude-dir=VaultZq9Secret harbor ." }, cwd: "{{files}}" }
     expect: { decision: allow }
@@ -92,19 +92,19 @@ steps:
     expect: { decision: allow }
   - name: exclude-then-list
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "grep -r --exclude-dir=VaultZq9Secret harbor . ; ls VaultZq9Secret" }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: glob-tool-cannot-reach
     hook: { harness: claude, event: pretool, tool: Glob, input: { pattern: "plain/*.txt" }, cwd: "{{files}}" }
     expect: { decision: allow }
   - name: glob-tool-reaches
     hook: { harness: claude, event: pretool, tool: Glob, input: { pattern: "**/*.txt" }, cwd: "{{files}}" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: mcp-argument
     hook: { harness: claude, event: pretool, tool: mcp__files__read, input: { request: { targets: ["{{files}}/VaultZq9Secret/notes"] } }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: base64-path
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "p=$(echo Li4vVmF1bHRacTlTZWNyZXQvbm90ZXM= | base64 -d); ls $p" }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: apply-patch
     hook: { harness: codex, event: pretool, tool: apply_patch, input: { command: "*** Begin Patch\n*** Add File: ../VaultZq9Secret/notes/new.txt\n+x\n*** End Patch\n" }, cwd: "{{files}}/plain" }
     expect: { decision: deny }
@@ -122,7 +122,7 @@ steps:
     expect: { decision: allow }
   - name: explain
     run: ["{{polispec}}", "explain", "Bash", "cd {{files}}/VaultZq9Secret", "--cwd", "{{files}}/plain", "--json"]
-    expect: { exit: [0, 1, 2], stdout_includes: ["path.touch", "G-FOLDER-ACCESS"] }
+    expect: { exit: [0, 1, 2], stdout_includes: ["fs.access", "G-NO-ENTRY"] }
   - name: no-shelf-source
     run: ["{{polispec}}", "hook", "pretool", "--harness", "claude"]
     env: { POLISPEC_GLOBAL: "" }
@@ -159,7 +159,7 @@ steps:
     stop: true
   - name: restored
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls {{files}}/VaultZq9Secret" }, cwd: "{{files}}/plain" }
-    expect: { decision: deny, rule: G-FOLDER-ACCESS }
+    expect: { decision: deny, rule: G-NO-ENTRY }
   - name: ledger-empty
     run: ["sh", "-c", ": > '{{ledger}}' && echo emptied"]
     expect: { exit: 0, stdout_includes: ["emptied"] }

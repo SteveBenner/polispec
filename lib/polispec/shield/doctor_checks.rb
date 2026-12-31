@@ -41,9 +41,9 @@ module Polispec
         folder.stray.each { |id| findings << finding(folder.id, "shield_rule_scoped", "rule #{id} carries match.path and never applies; a shield rule covers the whole folder") }
         report = Shield::Index.new(folder).status
         if !report["built"]
-          findings << finding(folder.id, "shield_index_missing", "no index; run polispec shield index #{folder.id}").merge("severity" => "warn")
+          findings << finding(folder.id, "shield_index_missing", "no index; run polispec no-entry index #{folder.id}").merge("severity" => "warn")
         elsif !report["complete"]
-          findings << finding(folder.id, "shield_index_incomplete", "the index is incomplete; run polispec shield index #{folder.id}").merge("severity" => "warn")
+          findings << finding(folder.id, "shield_index_incomplete", "the index is incomplete; run polispec no-entry index #{folder.id}").merge("severity" => "warn")
         end
         report["left_out"].each { |item| findings << finding(folder.id, "shield_file_left_out", "#{item['file']}: #{item['why']}; its text is not recognized").merge("severity" => "warn") }
         extra = report["left_out_count"] - report["left_out"].length

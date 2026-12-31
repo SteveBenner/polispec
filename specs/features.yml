@@ -1876,7 +1876,7 @@ features:
   paths:
   - lib/polispec/shield.rb
   - lib/polispec/shield/**/*
-  - lib/polispec/commands/shield.rb
+  - lib/polispec/commands/no_entry.rb
   - examples/modules/protected-folder.yml
   - smoke/scenarios/protected-folder.yml
   - smoke/scenarios/protected-folder-leak.yml
