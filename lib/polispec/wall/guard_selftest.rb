@@ -55,6 +55,7 @@ module Polispec
         guarded
         codex
         posttool
+        timed
         git_programs
         start_files
         unindexed
@@ -383,6 +384,37 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
 
         result = hook("posttool", shell_result(@wrapped, "hello there\n"))
         row(result.code == 0 && result.out.strip.empty?, "a clean result of a walled command passes", result)
+      end
+
+      def timed
+        require_relative "../../polispec"
+        require_relative "../commands/hook"
+        limit = HookCommand::HOOK_BUDGET - 1
+        puts format("-- time to check a clean result; the hook stops the check at %.1f s", limit)
+        [100_000, 500_000].each do |size|
+          %w[source blob].each do |kind|
+            report = { "tool_name" => "mcp__ci__report", "tool_input" => { "kind" => kind },
+                       "tool_response" => { "content" => [{ "type" => "text", "text" => clean_text(kind, size) }] } }
+            result = hook("posttool", report)
+            passed = result.code == 0 && result.out.strip.empty?
+            said = format("%.2f s of %.1f s%s", result.ms / 1000.0, limit, passed ? "" : ", not passed: #{result.out[0, 160]}")
+            row(passed, "a clean #{size / 1000} KB #{kind} result passes", result, said)
+          end
+        end
+      end
+
+      def clean_text(kind, size)
+        out = +""
+        index = 0
+        while out.bytesize < size
+          index += 1
+          out << if kind == "blob"
+                   [Digest::SHA256.digest("zq#{index}") * 8].pack("m0") + "\n"
+                 else
+                   "def handle_request_#{index}(payload, context_value)  # lib/service/handlers/request_#{index}.rb:#{index}\n  result = payload.fetch(:account_identifier_#{index % 97}) { context_value.default_for(#{index}) }\nend\n"
+                 end
+        end
+        out
       end
 
       def unindexed

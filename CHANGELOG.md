@@ -53,6 +53,7 @@ Read this before you update a host that closes a folder. On Linux, every agent s
 - Codex code-mode source and text typed with `write_stdin` are judged as command text, so a path into a closed folder in them is refused.
 - Three false refusals are gone: `find .. -maxdepth 1` above a closed folder, a `'..'` used only in a membership test beside a directory walk, and a folder name in the query or pattern of an MCP search tool.
 - Ordinary results of 100 KB to 2 MB are no longer withheld as unchecked so often: the check's time grows with the size of the result, and reading words and tokens costs less. A result of 2 MB made mostly of base64 or hashes can still be withheld because it could not be checked in time.
+- A large result that is mostly encoded text, such as 500 KB of base64 lines, is checked in less time. The check finds the same text as before.
 - A file or folder that cannot be read no longer counts as clean: a send that uses it, or a script that cannot be read, is refused because the check could not finish.
 - While a folder is closed, an agent cannot stop or start the judge of the guard. When the check itself fails, a glob that could reach a closed folder is refused without listing the folder.
 - Git commands that read the content of a repository which tracks files of a closed folder are refused, including `git show REV:path`, `log -p`, `diff`, `cat-file`, `grep REV`, `archive REV`, `clone`, `worktree add`, `bundle`, and `format-patch`.

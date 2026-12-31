@@ -73,7 +73,7 @@ polispec no-entry selftest
 polispec no-entry selftest --guard
 ```
 
-`selftest` tries to get into a closed folder behind the wall, first without it and then with it. `selftest --guard` asks the real hooks to refuse and to withhold, also when they are broken on purpose. In the first one, a row marked `LIMIT` shows something that is known to get through, `UNPROVEN` shows a name of the folder that does not work even without the wall, and `SKIP` shows a program that your Mac does not have.
+`selftest` tries to get into a closed folder behind the wall, first without it and then with it. `selftest --guard` asks the real hooks to refuse and to withhold, also when they are broken on purpose. Its rows under `time to check a clean result` show how many seconds your Mac needs for a result of 100 KB and of 500 KB, next to the time after which the check stops and the result is withheld. In the first one, a row marked `LIMIT` shows something that is known to get through, `UNPROVEN` shows a name of the folder that does not work even without the wall, and `SKIP` shows a program that your Mac does not have.
 
 ## Open the folder again
 
