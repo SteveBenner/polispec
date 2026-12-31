@@ -20,8 +20,6 @@ module Polispec
       TOKEN = /[^\s;|&<>()'"`=]+/.freeze
       ECHOES = (%w[echo printf test :] + ["["]).freeze
       NARROWING = %w[grep head tail sort].freeze
-      WALKS = /os\.walk|\.rglob\(|\.glob\(\s*['"]\*\*|Find\.find|Dir\.glob\([^)]*\*\*|Dir\[[^\]]*\*\*|walkdir|readdir(?:Sync)?\([^)]*recursive|(?:cp|rm)Sync\([^)]*recursive|shutil\.(?:copytree|rmtree|make_archive)|FileUtils\.(?:cp_r|rm_r|rm_rf)/.freeze
-      HERE_WORDS = /getcwd|Dir\.pwd|process\.cwd|os\.curdir/.freeze
       CONTAINERS = %w[docker podman nerdctl].freeze
       FOLLOW = {
         "find" => %w[-L -follow], "du" => %w[L --dereference], "ls" => %w[L --dereference], "grep" => %w[R --dereference-recursive],
@@ -106,9 +104,10 @@ module Polispec
 
       def reach(command, text, workdir)
         substitutions(command, text, workdir)
+        roots = Walks.roots(command, text).first(ROOT_LIMIT)
         command.cwds.first(8).each do |dir|
           literals(text, dir)
-          walks(text, dir)
+          roots.each { |root| walked(root, dir) unless root.empty? || root.bytesize > 4096 || root.include?("\0") }
         end
         command.commands.each do |cmd|
           volumes(cmd) if CONTAINERS.include?(cmd.name)
@@ -184,18 +183,6 @@ module Polispec
 
         named = first.args.map(&:to_s).reject { |arg| arg.start_with?("-") }
         (named.empty? ? ["."] : named).each { |start| wide(start, workdir) }
-      end
-
-      def walks(text, workdir)
-        return unless text.match?(WALKS)
-
-        roots = quoted(text)
-        roots << "." if text.match?(HERE_WORDS)
-        roots.uniq.first(ROOT_LIMIT).each do |root|
-          next if root.empty? || root.bytesize > 4096 || root.include?("\0")
-
-          walked(root, workdir)
-        end
       end
 
       def walked(root, base)

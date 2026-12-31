@@ -242,6 +242,7 @@ module Polispec
       FILE_BYTES = 2 * 1024 * 1024
       TOTAL_BYTES = 4 * 1024 * 1024
       FILE_SECONDS = 4.0
+      SEND_SECONDS = 5.0
       WALK_LIMIT = 20_000
       TRANSFERS = %w[tar zip 7z scp rsync rclone aws gsutil].freeze
       DEPTH_LIMIT = 8
@@ -293,6 +294,7 @@ module Polispec
 
       def shell(command, workdir)
         sends = command.commands.any? { |cmd| Leak.sends?(cmd) } || command.text.match?(SOCKET_DEVICE)
+        @sent = sends ? [command.text, workdir] : nil
         programs = command.commands.any? { |cmd| Command.runs_code?(cmd) }
         session(sends || programs)
         writes = command.commands.any? { |cmd| WRITING_PROGRAMS.include?(cmd.name) || cmd.redirects.any? { |redirect| writing?(redirect, cmd.cwd) } }
@@ -301,6 +303,21 @@ module Polispec
         words = command.commands.flat_map { |cmd| [cmd.argv.map(&:to_s).join(" "), *cmd.redirects.select(&:here?).map { |redirect| redirect.body.to_s }] }
         input([command.text, words.join("\n")], @folders, sends)
         files(*named(command, workdir)) if sends
+      end
+
+      def remote?
+        return @sent == true unless @sent.is_a?(Array)
+
+        require_relative "../exfil/sinks"
+        sends = Exfil::Sinks.of([["Bash", { "command" => @sent[0] }]], @sent[1], trusted: [])
+        @sent = sends.empty? || sends.any? { |send| Array(send.hosts).empty? || !Array(send.hosts).all? { |host| Exfil::Sinks.loopback?(host) } }
+      rescue StandardError, ScriptError => error
+        warn "polispec: where a command sends could not be told (#{error.class})"
+        @sent = true
+      end
+
+      def unfinished(folders, note)
+        folders.each { |folder| hit(folder, note) } if remote?
       end
 
       def writing?(redirect, cwd)
@@ -319,6 +336,7 @@ module Polispec
         session(sends)
         return unless sends || writes
 
+        @sent = sends ? true : nil
         outside = writes ? @folders.reject { |folder| inside_target?(folder, data, workdir) } : @folders
         input([strings.join("\n")], outside, sends)
         return unless sends
@@ -356,12 +374,13 @@ module Polispec
         return if remaining.empty?
 
         scanner = Scanner.new(remaining)
+        scanner.restart(left(Scanner::SECONDS))
         total = {}
         texts.each { |text| Scanner.merge(total, scanner.scan(text)) }
         total.each { |folder, row| hit(folder, :leak_text) if Scanner.matched?(row) }
-        remaining.each { |folder| hit(folder, :unfinished) } if sends && scanner.partial?
+        unfinished(remaining, :unfinished) if sends && scanner.partial?
       rescue Unfinished
-        remaining.each { |folder| hit(folder, :unfinished) }
+        unfinished(remaining, :unfinished)
       end
 
       def named(command, workdir)
@@ -460,14 +479,19 @@ module Polispec
         @scanned = 0
         @total = 0
         scanner = Scanner.new(remaining)
-        scanner.restart(FILE_SECONDS)
+        scanner.restart(left(FILE_SECONDS))
         short = list.uniq.filter_map { |path| checked(scanner, remaining, path) }.first
         short ||= :too_many unless whole
         short ||= :too_large if scanner.partial?
         nearby.uniq.each { |path| checked(scanner, remaining, path) }
-        remaining.each { |folder| hit(folder, short) } if short
+        unfinished(remaining, short) if short
       rescue Unfinished
-        remaining.each { |folder| hit(folder, :too_large) }
+        unfinished(remaining, short || :too_large)
+      end
+
+      def left(most)
+        @until ||= Index.clock + SEND_SECONDS
+        [most, @until - Index.clock].min
       end
 
       def attached(path, size)

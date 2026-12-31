@@ -10,6 +10,7 @@ require_relative "command"
 require_relative "recursion"
 require_relative "index"
 require_relative "reach"
+require_relative "walks"
 
 module Polispec
   module Shield
@@ -26,6 +27,7 @@ module Polispec
       TOTAL_BYTES = 4 * 1024 * 1024
       ENTRY_LIMIT = 5000
       RANK = { touch: 3, recursive: 2, unfinished: 1 }.freeze
+      CODE_WORD = /;\s|\)\{|->|=>|\s=\s/.freeze
       CONTENT_KEYS = %w[content new_string old_string new_source new_str old_str file_text text contents newText oldText new_text old_text].freeze
       WRITERS = (Classify::Tool::WRITE_TOOLS + %w[apply_patch applypatch patch delete delete_file remove_file]).freeze
       AGENT_TOOLS = /\A(?:agent|task|.*spawn_?agent|sendmessage|delegate.*|subagent)\z/i.freeze
@@ -150,7 +152,7 @@ module Polispec
 
         Command.candidates(word).each do |candidate|
           Command.expansions(candidate, base).each do |value|
-            value.match?(/[*?\[]/) ? glob(value, base) : path(value, base)
+            value.match?(/[*?\[]/) && !value.include?("\n") ? glob(value, base) : path(value, base)
           end
         end
       end
@@ -158,6 +160,8 @@ module Polispec
       def glob(value, base)
         absolute = File.expand_path(Shield.absolute(value, base))
         @folders.each { |folder| hit(folder) if Command.reaches?(absolute, folder) }
+        return if value.match?(CODE_WORD)
+
         matches = []
         Timeout.timeout(GLOB_SECONDS) do
           Dir.glob(absolute.gsub(/\*{2,}/, "*")) do |found|
