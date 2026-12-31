@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: MIT
 
-if ENV["GEM_HOME"] || ENV["GEM_PATH"]
+if defined?(Gem) && (ENV["GEM_HOME"] || ENV["GEM_PATH"])
   Gem.paths = { "GEM_HOME" => Gem.default_dir, "GEM_PATH" => Gem.default_dir }
 end
 
