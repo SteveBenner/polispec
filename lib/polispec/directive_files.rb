@@ -141,7 +141,7 @@ module Polispec
         raise Error, "duplicate hook block" if matches.size > 1
         current = matches.flatten.first.to_s.split(",")
         outside = text.sub(pattern, "")
-        if outside.scan(/^# (?:>>>|<<<) directive ([A-Z0-9_,]+)/).flatten.any? { |names| names.split(",").intersect?(ids) }
+        if outside.scan(/^# (?:>>>|<<<) directive ([A-Z0-9_,]+)/).flatten.any? { |names| names.split(",").any? { |name| ids.include?(name) } }
           raise Error, "managed hook changed, review config.toml"
         end
         if !@removing && (outside.include?(command_line) || native_duplicate?(outside, command))
@@ -184,7 +184,7 @@ module Polispec
               raise Error, "duplicate hook registration" if existing
               existing = item
               current = match[1].split(",")
-            elsif match && match[1].split(",").intersect?(ids)
+            elsif match && match[1].split(",").any? { |name| ids.include?(name) }
               raise Error, "managed hook changed, review settings.json"
             elsif !@removing && !match && (cmd == command || native_duplicate?(cmd, command))
               raise Error, "hook is already configured outside this installer"
