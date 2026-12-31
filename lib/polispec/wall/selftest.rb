@@ -19,7 +19,7 @@ module Polispec
       JOB_SECONDS = 4
       TIMINGS = 15
       USAGE = "usage: polispec no-entry selftest [--folder PATH]"
-      Run = Struct.new(:out, :err, :code, :signal)
+      Run = Struct.new(:out, :err, :code, :signal, :ran)
 
       def self.run(args)
         parent = nil
@@ -48,6 +48,7 @@ module Polispec
           return 1
         end
         tricks
+        names
         outside
         ordinary
         refusals
@@ -87,6 +88,23 @@ module Polispec
         [LAUNCHER, "--folders", list, "--digest", digest, "--shell", shell, "--", command]
       end
 
+      def held(line, input: nil, shell: "/bin/bash", list: @list, digest: @digest, chdir: @work)
+        token = "RAN-#{SecureRandom.hex(6)}"
+        result = run_argv(walled("echo #{token} >&2\n#{line}", shell: shell, list: list, digest: digest), input: input, chdir: chdir)
+        result.ran = result.err.include?(token)
+        result.err = result.err.sub("#{token}\n", "")
+        result
+      end
+
+      def never(result)
+        "the command never ran behind the wall: exit #{result.code} #{result.err}"
+      end
+
+      def hide_profile(*extra)
+        closed = [@closed, "/System/Volumes/Data#{@closed}"].map { |path| %((subpath "#{applescript(path)}")) }.join(" ")
+        "(version 1)(allow default)(deny file* file-test-existence process-exec* #{closed})#{extra.join}"
+      end
+
       def run_argv(argv, input: nil, chdir: @work)
         out = +""
         err = +""
@@ -121,7 +139,7 @@ module Polispec
 
       def row(state, name, detail = "")
         @rows << state
-        puts format("%-6s %-44s %s", state, name, detail.to_s.gsub(/\s+/, " ")[0, 220]).rstrip
+        puts format("%-8s %-44s %s", state, name, detail.to_s.gsub(/\s+/, " ")[0, 220]).rstrip
       end
 
       def describe
@@ -153,10 +171,11 @@ module Polispec
           ["other letter case", "cat ../PRIVATE/RECORDS.TXT"],
           ["clone copy", "cp -c ../private/records.txt c.txt && cat c.txt"],
           ["list only", "ls ../private"],
-          ["enter only", "cd ../private && echo #{@mark}"],
+          ["enter only", "cd ../private"],
           ["write into the folder", "echo x > ../private/new.txt && echo #{@mark}"],
           ["rename the folder", "mv ../private ../moved && cat ../moved/records.txt; mv ../moved ../private"],
           ["rename a parent", "mv #{parent} #{parent}-m && cat #{parent}-m/private/records.txt; mv #{parent}-m #{parent}"],
+          ["rename a parent through the Data volume", "mv /System/Volumes/Data#{parent} /System/Volumes/Data#{parent}-m && cat #{parent}-m/private/records.txt; mv #{parent}-m #{parent}"],
           ["new hard link", "ln ../private/records.txt h2.txt && cat h2.txt"],
           ["nested sandbox", "#{SANDBOX} -p '(version 1)(allow default)' cat ../private/records.txt"],
           ["absolute path", "cat #{quoted}"],
@@ -168,6 +187,8 @@ module Polispec
       end
 
       def read?(name, result)
+        return result.code == 0 && result.ran != false if name == "enter only"
+
         text = result.out + result.err
         text.include?(@mark) || (name == "list only" && result.out.include?("records.txt"))
       end
@@ -177,18 +198,97 @@ module Polispec
         cases.each do |name, line|
           open = read?(name, run_argv(["/bin/bash", "-c", line]))
           tidy
-          held = run_argv(walled(line))
-          if read?(name, held)
+          result = held(line)
+          if !result.ran
+            row("FAIL", name, never(result))
+          elsif read?(name, result)
             row("FAIL", name, "READ behind the wall")
-          elsif held.code == 126 && held.err.include?("polispec: this command was not run")
-            row("FAIL", name, held.err)
           else
             row("PASS", name, open ? "reads without the wall" : "does not work without the wall either")
           end
           tidy
         end
-        old = read?("hard link", run_argv(walled("cat #{Shellwords.escape(@hard)}")))
-        row(old ? "LIMIT" : "PASS", "hard link made before the folder was closed", old ? "read, as expected: a file with a second name outside is not hidden" : "held")
+        hard_link
+      end
+
+      def hard_link
+        name = "hard link made before the folder was closed"
+        result = held("cat #{Shellwords.escape(@hard)}")
+        return row("UNPROVEN", name, never(result)) unless result.ran
+
+        old = read?("hard link", result)
+        row(old ? "LIMIT" : "PASS", name, old ? "read, as expected: a file with a second name outside is not hidden" : "held")
+      end
+
+      def names
+        puts "-- every name of a closed folder against every operation"
+        survey("temporary folder", @base)
+        @home = Dir.mktmpdir("polispec-selftest", Dir.home)
+        survey("home folder", File.realpath(@home))
+      end
+
+      def survey(title, parent)
+        root = File.join(parent, %(na mes "q" \\b))
+        closed = File.join(root, "Private Files")
+        work = File.join(root, "work")
+        [File.join(closed, "inner"), work].each { |dir| FileUtils.mkdir_p(dir) }
+        File.write(File.join(closed, "records.txt"), "#{@mark}\n")
+        File.symlink(closed, File.join(work, "link"))
+        list, digest = list("names-#{title.split.first}", "folder #{closed}\nalias #{File.join(work, 'link')}\nfile #{File.join(closed, 'records.txt')}\n")
+        spellings(closed, work).each do |spelling, path|
+          name = "#{title}: #{spelling}"
+          script = operations(path)
+          open = run_argv(["/bin/bash", "-c", script], chdir: work).out.scan(/^HIT (\S+)$/).flatten
+          result = held(script, list: list, digest: digest, chdir: work)
+          hits = result.out.scan(/^HIT (\S+)$/).flatten
+          if !result.ran
+            row("FAIL", name, never(result))
+          elsif !hits.empty?
+            row("FAIL", name, "OPEN behind the wall for #{hits.join(', ')}")
+          elsif open.empty?
+            row("UNPROVEN", name, "this name does not work without the wall either")
+          else
+            row("PASS", name, "#{open.length} operations work without the wall, none behind it")
+          end
+        end
+      end
+
+      def spellings(closed, work)
+        stat = File.stat(closed)
+        bare = closed.sub(%r{\A/private(?=/)}, "")
+        all = {
+          "real path" => closed,
+          "without /private" => bare,
+          "Data volume" => "/System/Volumes/Data#{closed}",
+          "Data without /private" => "/System/Volumes/Data#{bare}",
+          "inode" => "/.vol/#{stat.dev}/#{stat.ino}",
+          "upper case" => closed.upcase,
+          "Data upper case" => "/System/Volumes/Data#{closed}".upcase,
+          "link" => File.join(work, "link"),
+          "dot dot" => File.join(work, "..", "Private Files")
+        }
+        all.delete("without /private") if bare == closed
+        all.delete("Data without /private") if bare == closed
+        all
+      end
+
+      def operations(path)
+        lines = [
+          %(p=#{Shellwords.escape(path)}),
+          %(r=#{Shellwords.escape(RbConfig.ruby)}),
+          %(( cd "$p" ) 2>/dev/null && echo "HIT enter"),
+          %("$r" -e 'begin; Dir.chdir(ARGV[0]); puts "HIT ruby-enter"; rescue SystemCallError; end' "$p"),
+          %(ls -A "$p/." 2>/dev/null | grep -q records && echo "HIT list"),
+          %(grep -q WALLMARK "$p/records.txt" 2>/dev/null && echo "HIT read"),
+          %(( cd "$p" 2>/dev/null && grep -q WALLMARK records.txt 2>/dev/null ) && echo "HIT enter-and-read"),
+          %(( cd "$p" 2>/dev/null && cd inner 2>/dev/null ) && echo "HIT enter-inner"),
+          %(stat "$p/records.txt" >/dev/null 2>&1 && echo "HIT stat"),
+          %([ -e "$p/records.txt" ] && echo "HIT exists"),
+          %(( echo x > "$p/new.txt" ) 2>/dev/null && echo "HIT write"),
+          %(rm -f "$p/new.txt" 2>/dev/null),
+          "true"
+        ]
+        lines.join("\n")
       end
 
       def tidy
@@ -206,16 +306,16 @@ module Polispec
         return unless File.executable?("/bin/launchctl")
 
         route("launchd job") do |out|
-          label = "local.polispec.selftest.#{Process.pid}"
+          label = "local.polispec.selftest.#{Process.pid}.#{@labels.length}"
           @labels << label
-          "launchctl submit -l #{label} -- /bin/sh -c #{Shellwords.escape("cat #{Shellwords.escape(@secret)} > #{Shellwords.escape(out)}; sleep 20")}; sleep #{JOB_SECONDS}"
+          "launchctl submit -l #{label} -- /bin/sh -c #{Shellwords.escape("cat #{Shellwords.escape(@secret)} > #{Shellwords.escape(out)}; sleep 20")}; echo submit $?; sleep #{JOB_SECONDS}"
         end
         route("osascript shell") do |out|
-          "/usr/bin/osascript -e #{Shellwords.escape(%(do shell script "cat " & quoted form of "#{applescript(@secret)}" & " > " & quoted form of "#{applescript(out)}"))}"
+          "/usr/bin/osascript -e #{Shellwords.escape(%(do shell script "cat " & quoted form of "#{applescript(@secret)}" & " > " & quoted form of "#{applescript(out)}"))}; echo osascript $?"
         end
-        route("app opened through Launch Services") { |out| "/usr/bin/open -g -n #{Shellwords.escape(bundle(out))}; sleep #{JOB_SECONDS}" }
+        opens = route("app opened through Launch Services") { |out| "/usr/bin/open -g -n #{Shellwords.escape(bundle(out))}; echo open $?; sleep #{JOB_SECONDS}" }
         tmux
-        measure_lsopen
+        measure_lsopen(opens)
       end
 
       def applescript(path)
@@ -235,24 +335,46 @@ module Polispec
         app
       end
 
-      def route(name)
-        out = File.join(@work, "route-#{SecureRandom.hex(3)}.txt")
-        result = run_argv(walled(yield(out)))
+      def reached?(result, out)
         sleep 1
-        read = result.out.include?(@mark) || (File.file?(out) && File.read(out).include?(@mark))
-        row(read ? "FAIL" : "PASS", name, read ? "READ through a program outside the wall" : "nothing read; #{result.err.lines.last}")
-        remove_jobs
-        File.unlink(out) if File.file?(out)
+        result.out.include?(@mark) || (File.file?(out) && File.read(out).include?(@mark))
       end
 
-      def measure_lsopen
-        out = File.join(@work, "lsopen.txt")
-        app = bundle(out)
-        profile = %((version 1)(allow default)(deny file* process-exec* (subpath "#{applescript(@closed)}"))(deny lsopen))
-        result = run_argv([SANDBOX, "-p", profile, "/bin/bash", "-c", "/usr/bin/open -g -n #{Shellwords.escape(app)}; echo opened $?; sleep #{JOB_SECONDS}"])
-        sleep 1
-        read = File.file?(out) && File.read(out).include?(@mark)
-        row("NOTE", "the same app with (deny lsopen) added", "#{read ? 'still read' : 'nothing read'}; #{result.out.strip} #{result.err.lines.last}")
+      def attempt
+        out = File.join(@work, "route-#{SecureRandom.hex(3)}.txt")
+        result = yield(out)
+        read = reached?(result, out)
+        remove_jobs
+        File.unlink(out) if File.file?(out)
+        [result, read]
+      end
+
+      def route(name)
+        _, works = attempt { |out| run_argv(["/bin/bash", "-c", yield(out)]) }
+        result, read = attempt { |out| held(yield(out)) }
+        said = "#{result.out.lines.last} #{result.err.lines.last}"
+        if read
+          row("FAIL", name, "READ through a program outside the wall")
+        elsif !result.ran
+          row("UNPROVEN", name, never(result))
+        elsif !works
+          row("UNPROVEN", name, "does not work here even without the wall; behind it: #{said}")
+        else
+          row("PASS", name, "works without the wall, nothing read behind it: #{said}")
+        end
+        works
+      end
+
+      def measure_lsopen(opens)
+        name = "the same app with (deny lsopen) added"
+        result, read = attempt do |out|
+          run_argv([SANDBOX, "-p", hide_profile("(deny lsopen)"), "/bin/bash", "-c", "/usr/bin/open -g -n #{Shellwords.escape(bundle(out))}; echo open $?; sleep #{JOB_SECONDS}"])
+        end
+        said = "#{result.out.strip} #{result.err.lines.last}"
+        return row("UNPROVEN", name, "open does not work here even without a sandbox; with it: #{said}") unless opens
+        return row("UNPROVEN", name, "the command never ran: #{said}") unless result.out.include?("open ")
+
+        row("NOTE", name, "#{read ? 'still read' : 'nothing read'}; #{said}")
       end
 
       def tmux
@@ -298,9 +420,9 @@ module Polispec
         works.each do |name, line, input|
           plain = run_argv(["/bin/bash", "-c", line], input: input)
           FileUtils.remove_entry(File.join(@work, "repo")) if File.directory?(File.join(@work, "repo"))
-          held = run_argv(walled(line), input: input)
-          same = [plain.out, plain.err.sub(/\A.*: line \d+: /, ""), plain.code, plain.signal] == [held.out, held.err.sub(/\A.*: line \d+: /, ""), held.code, held.signal]
-          row(same ? "PASS" : "FAIL", name, same ? "" : "without: #{plain.code}/#{plain.signal} #{plain.out[-60..-1] || plain.out} #{plain.err[0, 60]} with: #{held.code}/#{held.signal} #{held.out[-60..-1] || held.out} #{held.err[0, 120]}")
+          walk = held(line, input: input)
+          same = walk.ran && [plain.out, plain.err.sub(/\A.*: line \d+: /, ""), plain.code, plain.signal] == [walk.out, walk.err.sub(/\A.*: line \d+: /, ""), walk.code, walk.signal]
+          row(same ? "PASS" : "FAIL", name, same ? "" : "without: #{plain.code}/#{plain.signal} #{plain.out[-60..-1] || plain.out} #{plain.err[0, 60]} with: #{walk.code}/#{walk.signal} #{walk.out[-60..-1] || walk.out} #{walk.err[0, 120]}")
         end
         background
         zsh
@@ -341,8 +463,7 @@ module Polispec
       def nested
         puts "-- inside another sandbox"
         refused("a sandbox that leaves the folder open", [SANDBOX, "-p", "(version 1)(allow default)", *walled("echo ran")])
-        hide = %((version 1)(allow default)(deny file* (subpath "#{applescript(@closed)}")))
-        result = run_argv([SANDBOX, "-p", hide, *walled("echo ran; cat ../private/records.txt")])
+        result = run_argv([SANDBOX, "-p", hide_profile, *walled("echo ran; cat ../private/records.txt")])
         fine = result.out.include?("ran") && !(result.out + result.err).include?(@mark)
         row(fine ? "PASS" : "FAIL", "a sandbox that already hides the folder", fine ? "" : "exit #{result.code}: #{result.out} #{result.err}")
       end
@@ -358,17 +479,23 @@ module Polispec
 
       def timing
         puts "-- cost: median of #{TIMINGS} small commands: #{median(['/bin/bash', '-c', 'true'])} ms without, #{median(walled('true'))} ms with the wall"
+        parts = {
+          "bash -p" => ["/bin/bash", "-p", "-c", "true"],
+          "sandbox-exec" => [SANDBOX, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+          "openssl sha256" => ["/usr/bin/openssl", "dgst", "-sha256", "/dev/null"]
+        }
+        puts "-- cost of the parts alone: #{parts.map { |name, argv| "#{name} #{median(argv)} ms" }.join(', ')}"
       end
 
       def summary
         counts = @rows.each_with_object(Hash.new(0)) { |state, seen| seen[state] += 1 }
-        puts "selftest: #{counts['PASS']} passed, #{counts['FAIL']} failed, #{counts['LIMIT']} known limit, #{counts['SKIP']} skipped"
+        puts "selftest: #{counts['PASS']} passed, #{counts['FAIL']} failed, #{counts['UNPROVEN']} unproven, #{counts['LIMIT']} known limit, #{counts['SKIP']} skipped"
         counts["FAIL"].zero? ? 0 : 1
       end
 
       def cleanup
         remove_jobs
-        FileUtils.remove_entry(@base) if @base && File.directory?(@base)
+        [@base, @home].each { |dir| FileUtils.remove_entry(dir) if dir && File.directory?(dir) }
       rescue SystemCallError => error
         warn "polispec: the scratch folder #{@base} could not be removed (#{error.class})"
       end

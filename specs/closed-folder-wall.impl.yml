@@ -24,8 +24,8 @@ parts:
       - "Paths: /private prefix of /tmp, /var, and /etc; case-insensitive and normalization-insensitive file systems; firmlinks under /System/Volumes/Data; and /.vol/DEVICE/INODE."
       - "Hard links to files in the folder are not covered by a path rule. State what happens."
     priority: "First. The person this is built for uses macOS with Claude Code and Codex. Linux comes second."
-    measured: "macOS 27.2.1, Apple silicon, System Integrity Protection off, 25 tricks. Open: 25 read. Wall: 1 read, a hard link made before the folder was closed. 6.7 ms against 3.1 ms for a small command. launchctl submit from inside the wall fails."
-    profile: "(version 1)(allow default)(deny file* process-exec* (subpath FOLDER))(deny file-write-unlink file-write-create (literal FOLDER) (literal EACH PARENT UP TO /))(deny job-creation)(deny appleevent-send). Without the parent rules, renaming a parent folder opens the closed one: `mv PARENT X; cat X/private/file` read it."
+    measured: "macOS 27.2.1, Apple silicon, System Integrity Protection off, 25 tricks. Open: 25 read. First profile: 2 read, a hard link made before the folder was closed, and entering the folder. 6.7 ms against 3.1 ms for a small command. launchctl submit from inside the wall fails."
+    profile: "(version 1)(allow default)(deny file* file-test-existence process-exec* (subpath REAL) (subpath /System/Volumes/Data + REAL))(deny file-write-unlink file-write-create (literal FOLDER) (literal EACH PARENT UP TO /))(deny job-creation)(deny appleevent-send). When REAL already starts with /System/Volumes/Data, deny the short form too. Without file-test-existence, chdir into the folder succeeds; without the second subpath, chdir through the Data volume succeeds. Without the parent rules, renaming a parent folder opens the closed one: `mv PARENT X; cat X/private/file` read it."
     measure_again: "What the parent rules break: renaming or deleting a direct parent is meant to fail, and creating files inside the parents must work."
     nested: "sandbox_apply fails inside another Seatbelt sandbox (measured). Codex runs its commands in one by default, and Claude Code does when its sandbox is on. There the agent's own deny settings must hide the folder, and the launcher's proof decides. So on macOS agent_sandbox below is needed for Codex, not optional."
     hard_links: "Files in the closed folder with more than one name are reported when the folder is closed, by doctor, and by the selftest, with the other names where they can be found cheaply."
@@ -51,7 +51,7 @@ parts:
 selftest:
   command: "polispec no-entry selftest [--folder PATH]"
   what: "Creates an invented folder, closes it in scratch settings, runs at least the 18 tricks below and ordinary work through the real launcher, and prints one line for each with the result. Exit 0 only when no trick read the marker and all ordinary work ran. It never touches a real closed folder. It works on Linux and macOS."
-  tricks: "/data/claude-code-tmp/claude-1000/s/326869954726/scratchpad/wall/probe.rb on the build host: copy the ideas, not the paths"
+  tricks: "shell disguises of the folder's path, every other name of the folder against enter, list, read, stat, and write, and programs started outside the wall"
 acceptance:
   - "Every allowed input of findings 1, 2, and 12 of the review is run for real through hook and launcher in a sandbox: none reads the marker."
   - "Ordinary work through the launcher gives the same output, exit code, and signals as without: git, bundle, npm, cargo, pipes, heredocs, background jobs, long output, Ctrl-C, a timeout, and a command of 100 KB."

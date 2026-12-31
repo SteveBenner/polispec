@@ -12,24 +12,27 @@ refuse() {
 }
 
 open_way() {
-  local record path
+  local record path entries
+  shopt -s nullglob dotglob
   for record in "$@"; do
     path="${record#?:}"
     case "$record" in
       d:*)
-        if /bin/ls -A "$path" >/dev/null 2>&1 || (cd "$path") >/dev/null 2>&1; then
-          printf '%s' "$path"
+        entries=("$path"/*)
+        if [ "${#entries[@]}" -gt 0 ] || cd -- "$path" 2>/dev/null; then
+          found="$path"
           return 0
         fi
         ;;
       f:*)
-        if (exec <"$path") 2>/dev/null; then
-          printf '%s' "$path"
+        if { : <"$path"; } 2>/dev/null; then
+          found="$path"
           return 0
         fi
         ;;
     esac
   done
+  shopt -u nullglob dotglob
   return 1
 }
 
@@ -46,7 +49,7 @@ start() {
 if [ "${1:-}" = --inside ]; then
   shell="$2" level="$3" command="$4"
   shift 4
-  if found="$(open_way "$@")"; then refuse "the wall did not hide $found; tell the owner of the folder"; fi
+  if open_way "$@"; then refuse "the wall did not hide $found; tell the owner of the folder"; fi
   start "$shell" "$level" "$command"
 fi
 
@@ -66,7 +69,7 @@ level="$SHLVL"
 case "$shell" in /*) ;; *) refuse "no shell was named" ;; esac
 [ -x "$shell" ] || refuse "the shell $shell cannot be run"
 { [ -n "$list" ] && [ -f "$list" ] && [ -r "$list" ]; } || refuse "the list of closed folders is missing"
-content="$(/bin/cat "$list")" || refuse "the list of closed folders cannot be read"
+content="$(<"$list")" || refuse "the list of closed folders cannot be read"
 
 measured=""
 if [ -x /usr/bin/openssl ]; then
@@ -104,7 +107,15 @@ done <<<"$content"
 [ "${#folders[@]}" -gt 0 ] || refuse "the list of closed folders is empty"
 [ -x "$sandbox" ] || refuse "a folder is closed and this system has no wall yet, so shell commands are refused"
 
+other_name() {
+  case "$1" in
+    /System/Volumes/Data/*) other="${1#/System/Volumes/Data}" ;;
+    *) other="/System/Volumes/Data$1" ;;
+  esac
+}
+
 walled=()
+reals=()
 for path in "${folders[@]}"; do
   walled[${#walled[@]}]="$path"
   real="$(cd "$path" 2>/dev/null && pwd -P)"
@@ -113,19 +124,19 @@ for path in "${folders[@]}"; do
     records[${#records[@]}]="d:$real"
   fi
   real="${real:-$path}"
+  reals[${#reals[@]}]="$real"
   case "$real" in
     /private/tmp/* | /private/var/* | /private/etc/*) records[${#records[@]}]="d:${real#/private}" ;;
     /tmp/* | /var/* | /etc/*) records[${#records[@]}]="d:/private$real" ;;
   esac
-  case "$real" in
-    /System/Volumes/Data/*) records[${#records[@]}]="d:${real#/System/Volumes/Data}" ;;
-    *) records[${#records[@]}]="d:/System/Volumes/Data$real" ;;
-  esac
-  inode="$(/usr/bin/stat -f '%d/%i' "$real" 2>/dev/null)"
+  other_name "$real"
+  records[${#records[@]}]="d:$other"
+done
+while IFS= read -r inode; do
   case "$inode" in
     [0-9]*/[0-9]*) records[${#records[@]}]="d:/.vol/$inode" ;;
   esac
-done
+done <<<"$(/usr/bin/stat -f '%d/%i' "${reals[@]}" 2>/dev/null)"
 
 quoted() {
   local text="$1"
@@ -136,14 +147,18 @@ quoted() {
 
 profile="(version 1)(allow default)"
 literals=""
-for path in "${walled[@]}"; do
-  name="$(quoted "$path")"
-  profile="$profile(deny file* process-exec* (subpath $name))"
-  literals="$literals (literal $name)"
-  above="$path"
+literal_chain() {
+  local above="$1"
+  literals="$literals (literal $(quoted "$above"))"
   while above="${above%/*}" && [ -n "$above" ]; do
     literals="$literals (literal $(quoted "$above"))"
   done
+}
+for path in "${walled[@]}"; do
+  other_name "$path"
+  profile="$profile(deny file* file-test-existence process-exec* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+  literal_chain "$path"
+  literal_chain "$other"
 done
 profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)"
 
@@ -155,7 +170,7 @@ if trouble="$("$sandbox" -p "$profile" /usr/bin/true 2>&1)"; then
   exec "$sandbox" -p "$profile" /bin/bash -p "$self" --inside "$shell" "$level" "$command" "${records[@]}"
   refuse "the wall could not be started"
 fi
-if open_way "${records[@]}" >/dev/null; then
+if open_way "${records[@]}"; then
   refuse "the wall cannot be built here (${trouble%%"$newline"*}), most likely because these commands already run in a sandbox; deny the closed folder in that sandbox's own settings or turn that sandbox off"
 fi
 start "$shell" "$level" "$command"
