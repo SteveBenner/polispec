@@ -193,12 +193,18 @@ module Polispec
             next if item.quiet
 
             if marked?
+              next if item.complete && result.inspectable && item.inspectable && verified?
+
               unclear ||= unclear_verdict(item, result)
             elsif !(result.inspectable && item.inspectable)
               Exfil.note("exfil_scan_truncated", "route #{item.route}: part of a send could not be inspected")
             end
           end
           unclear
+        end
+
+        def verified?
+          !@view.broken && !@view.unverified? && !(@view.data && @view.data["tampered"] == true)
         end
 
         def match(hits, route, destination)

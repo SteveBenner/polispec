@@ -48,22 +48,26 @@ module Polispec
           words = args.dup
           dir = cmd.cwd
           routes = []
+          plain = true
           until words.empty? || !words.first.to_s.start_with?("-")
             option = words.shift.to_s
             if option == "-C"
               dir = expand(words.shift.to_s, dir)
-            elsif %w[-c --git-dir --work-tree --namespace --config-env --exec-path].include?(option)
+              next
+            end
+            plain = false unless %w[--no-pager --no-optional-locks --literal-pathspecs].include?(option)
+            if %w[-c --git-dir --work-tree --namespace --config-env --exec-path].include?(option)
               value = words.shift.to_s
               routes.concat(git_routes(value)) if option == "-c"
             end
           end
           verb = words.shift.to_s
-          carrying(routes) { git_verb(cmd, verb, dir, words, line, via) }
+          carrying(routes) { git_verb(cmd, verb, dir, words, line, via, plain) }
         end
 
-        def git_verb(cmd, verb, dir, words, line, via)
+        def git_verb(cmd, verb, dir, words, line, via, plain)
           case verb
-          when "push" then git_push(cmd, dir, words, via)
+          when "push" then git_push(cmd, dir, words, via, plain)
           when "commit", "tag" then git_message(cmd, dir, words, line, via)
           when "fetch", "pull", "clone"
             urls = literal(words).grep(%r{://|\A[^/\s]+@[^/\s]+:})
@@ -72,7 +76,7 @@ module Polispec
           end
         end
 
-        def git_push(cmd, dir, words, via)
+        def git_push(cmd, dir, words, via, plain)
           positionals, values = options(words, %w[-o --push-option --repo --receive-pack --exec])
           return if flag?(values, "--dry-run", "-n")
 
@@ -84,8 +88,11 @@ module Polispec
           spec = { "dir" => dir, "remote" => (remote || Visibility.remote_name(dir, nil)).to_s, "refs" => literal(refs),
                    "all" => flag?(values, "--all", "--mirror"), "tags" => flag?(values, "--tags", "--mirror") }
           clear = words.none? { |word| Classify::Support.dynamic?(word) }
+          named = remote && remote.to_s
+          complete = plain && clear && !via && !@unsettled && values_of(values, "--repo").empty? &&
+                     PushCheck.covered?(cmd, dir, named: named, refs: literal(refs), values: values, url: url)
           add("git push", [url && Sinks.host_of(url)], [Part.new(type: :git, value: spec), text(literal(words).join("\n"))], clear,
-              destination: url ? nil : "an unresolved remote", via: via)
+              destination: url ? nil : "an unresolved remote", via: via, complete: complete)
         end
 
         def git_message(cmd, dir, words, line, via)

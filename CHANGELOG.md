@@ -21,6 +21,7 @@ No verdict changes on a host without a `path.touch` or `data.leak` rule.
 - While a shield rule is in force, the launcher's fast path skips no tool and `posttool` runs for Claude Code and Codex and passes its output on.
 - `polispec install --harness codex` registers a PostToolUse hook. Install again to add it to an existing Codex setup, and approve the new hook in Codex.
 - With a `data.leak` rule in force, a result that cannot be checked is withheld: the check crashes, runs out of time, cannot start, or cannot read what it protects.
+- Loosening: a git push from a marked session gets no verdict when everything it sends was inspected and nothing matches. Before, it asked. The risk: facts that an agent rewrote in its own words can be pushed without a question. The inspection compares against the remote-tracking refs on disk, so a repository whose tracking refs were set by hand is inspected only from those refs on. A push that was not inspected in full asks as before.
 
 ### Fixed
 

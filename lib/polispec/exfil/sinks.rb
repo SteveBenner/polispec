@@ -16,7 +16,7 @@ module Polispec
   module Exfil
     module Sinks
       Part = Struct.new(:type, :value, keyword_init: true)
-      Send = Struct.new(:route, :destination, :hosts, :parts, :inspectable, :trusted, :quiet, :gate, keyword_init: true)
+      Send = Struct.new(:route, :destination, :hosts, :parts, :inspectable, :trusted, :quiet, :gate, :complete, keyword_init: true)
       Write = Struct.new(:target, :parts, :sources, :mode_from, keyword_init: true)
       Analysis = Struct.new(:sends, :writes, :reads, keyword_init: true)
 

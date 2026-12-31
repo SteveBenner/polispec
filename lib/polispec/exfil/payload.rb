@@ -20,6 +20,7 @@ module Polispec
       LOOSE_KINDS = (Patterns::ALL.select(&:generic).map(&:kind) + %w[url_password email_address]).uniq.freeze
       MESSAGE_OPEN = "polispec-message-open"
       MESSAGE_CLOSE = "polispec-message-close"
+      LFS_POINTER = "version https://git-lfs.github.com/spec/"
 
       Result = Struct.new(:hits, :findings, :inspectable, :truncated, keyword_init: true) do
         def match?
@@ -212,6 +213,7 @@ module Polispec
         def added(top, output, state)
           lines = []
           message = false
+          hunk = false
           output.dup.force_encoding(Encoding::UTF_8).scrub("?").each_line(chomp: true) do |line|
             if line == MESSAGE_OPEN
               message = true
@@ -219,13 +221,20 @@ module Polispec
               message = false
             elsif message
               lines << line
+            elsif line.start_with?("@@")
+              hunk = true
+            elsif hunk && line.start_with?("+++ ")
+              state[:inspectable] = false
+              lines << line[1..]
             elsif line.start_with?("+++ b/", "diff --git ")
+              hunk = false
               path = File.join(top, line.sub(%r{\A(?:\+\+\+ b/|diff --git a/.* b/)}, ""))
               row = @tainted[key_of(path)]
               state[:hits] << file_mark(path) if row
             elsif line.start_with?("Binary files ")
               state[:inspectable] = false
             elsif line.start_with?("+", " +") && !line.start_with?("+++ ")
+              state[:inspectable] = false if line.include?(LFS_POINTER)
               lines << line.sub(/\A[ +]{1,2}/, "")
             end
           end

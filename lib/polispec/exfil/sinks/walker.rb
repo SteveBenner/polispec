@@ -5,6 +5,7 @@
 require_relative "routing"
 require_relative "web"
 require_relative "network"
+require_relative "push_check"
 require_relative "services"
 require_relative "runners"
 require_relative "writes"
@@ -27,6 +28,7 @@ module Polispec
           @writes = []
           @reads = []
           @extra = []
+          @unsettled = false
         end
 
         def run(calls)
@@ -42,6 +44,7 @@ module Polispec
           if Classify::Support::BASH_TOOLS.include?(name) || name == "monitor"
             shell(input)
           elsif Classify::Tool::WRITE_TOOLS.include?(name) || Classify::Tool::PATCH_TOOLS.include?(name)
+            @unsettled = true
             tool_write(input)
           elsif Exfil::LOCAL_READ_TOOLS.include?(name)
             Classify::Tool.read_paths(input).each { |path| read(path, @cwd) }
@@ -107,14 +110,14 @@ module Polispec
           found.first(64)
         end
 
-        def add(route, hosts, parts, inspectable, quiet: false, destination: nil, gate: nil, via: nil, reroute: [])
+        def add(route, hosts, parts, inspectable, quiet: false, destination: nil, gate: nil, via: nil, reroute: [], complete: false)
           names = hosts.compact.map(&:to_s).reject(&:empty?)
           extra = @extra + reroute.compact
           through = extra.map(&:first).compact.map(&:to_s).reject(&:empty?)
           trusted = !names.empty? && (names + through).all? { |host| Sinks.loopback?(host) || Sinks.trusted_host?(host, @trusted) }
           carried = extra.map(&:last).reject { |value| value.to_s.empty? }.uniq.map { |value| text(value) }
           @sends << Send.new(route: via ? "#{via}: #{route}" : route, destination: destination || Sinks.display_host(names.first), hosts: names + through,
-                             parts: parts + carried, inspectable: inspectable, trusted: trusted, quiet: quiet, gate: gate)
+                             parts: parts + carried, inspectable: inspectable, trusted: trusted, quiet: quiet, gate: gate, complete: complete)
         end
 
         def carrying(extra)
@@ -159,7 +162,11 @@ module Polispec
           script = Classify::Shell.parse(line, cwd)
           before = @sends.length
           carrying(assigned_routes(line)) do
-            script.commands.each { |cmd| command(cmd, line, 0, nil) }
+            @unsettled ||= script.opaque || !script.unparsed.empty?
+            script.commands.each do |cmd|
+              command(cmd, line, 0, nil)
+              @unsettled ||= !PushCheck.inert?(cmd)
+            end
             Array(script.sourced).each { |path| read(path, cwd) }
             next unless @sends.length == before && (script.opaque || !script.unparsed.empty?) && line.match?(SEND_HINT)
 
