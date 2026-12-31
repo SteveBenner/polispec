@@ -164,9 +164,7 @@ withhold_unchecked() {
 deny_unavailable() {
   decision=deny
   if [ "$mode" != pretool ] || [ "$read_call" = 1 ]; then decision=pass; fi
-  if [ "$decision" = pass ] && [ "$mode" = pretool ] && [ "$shielded" = 1 ]; then
-    if printf '%s' "$input" | grep -qiF -f "$state/shield.active"; then decision=deny; fi
-  fi
+  if [ "$mode" = pretool ] && [ "$shielded" = 1 ]; then decision=deny; fi
   session=""
   if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi
   if [ "$shield_post" = 1 ]; then

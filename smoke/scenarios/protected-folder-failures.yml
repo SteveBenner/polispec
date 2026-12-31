@@ -72,6 +72,12 @@ steps:
     run: ["{{scratch}}/noload/bin/polispec", "hook", "posttool", "--harness", "claude"]
     stdin: '{"hook_event_name":"PostToolUse","session_id":"noload","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"x"},"tool_response":{"stdout":"x","stderr":""}}'
     expect: { exit: 1, stderr_includes: ["could not be checked (LoadError)"] }
+  - name: crashed-check-refuses-a-read
+    run: ["{{tree}}/bin/polispec-guard", "pretool", "--harness", "claude"]
+    env: { PATH: "/usr/bin:/bin", POLISPEC_BIN: "{{files}}/bin/crashes", POLISPEC_JUDGE: "off" }
+    home: true
+    stdin: '{"hook_event_name":"PreToolUse","session_id":"crashread","cwd":"{{files}}/plain","tool_name":"Read","tool_input":{"file_path":"{{files}}/plain/shortcut/notes.txt"}}'
+    expect: { exit: 0, stdout_includes: ["\"permissionDecision\":\"deny\"", "guard unavailable"] }
   - name: ruby-gone-bash
     run: ["{{scratch}}/bare/bin/polispec-guard", "posttool", "--harness", "claude"]
     env: { PATH: "/usr/bin:/bin", POLISPEC_BIN: "{{files}}/bin/crashes" }

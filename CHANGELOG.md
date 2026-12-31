@@ -30,6 +30,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 - An empty file no longer stops the data-loss check. Before, copying a folder that held a secret and an empty file asked instead of being refused, and reading an empty file marked the session as unverified, so a later harmless send asked.
 - A warm judge started with other settings no longer answers for a caller. The launcher sends the settings the verdict depends on, and a judge whose own differ answers stale, so the call is checked cold. Before, a judge started with `advise` turned the guard off for every later call. Code hooks are not covered by this check.
+- With a folder closed, a read tool is refused when the guard is unavailable. Before, a read passed unless its input named a closed folder.
 
 ### Upgrade
 
