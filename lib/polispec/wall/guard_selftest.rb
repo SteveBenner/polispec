@@ -5,6 +5,7 @@
 require "fileutils"
 require "json"
 require "open3"
+require "pty"
 require "rbconfig"
 require "securerandom"
 require "tmpdir"
@@ -59,6 +60,7 @@ module Polispec
         unindexed
         broken
         without_ruby
+        closing
         summary
       ensure
         cleanup
@@ -257,6 +259,54 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         @said = specific(hook("pretool", bash(command), environment: environment))
         wrapped = @said.dig("updatedInput", "command")
         wrapped && run_argv(["/bin/bash", "-c", wrapped], environment: environment)
+      end
+
+      def closing
+        puts "-- no-entry close, then a new session whose first call is a shell command that builds the path"
+        folder = File.join(@base, "my files", "records")
+        secret = File.join(folder, "ledger.txt")
+        state = File.join(@base, "close-state")
+        FileUtils.mkdir_p([folder, state])
+        File.write(secret, "Reference #{@mark} is kept here.\n")
+        environment = env.merge("XDG_STATE_HOME" => state, "POLISPEC_STATE_HOME" => File.join(state, "polispec"))
+        confined = environment.merge("POLISPEC_TTY_CONFINE" => @base)
+        polispec = File.join(TREE, "bin", "polispec")
+        command = "p=; for n in #{secret.bytes.map { |byte| byte + 1 }.join(' ')}; do p=$p$(printf \"\\\\$(printf %o $((n-1)))\"); done; cat \"$p\""
+        row(run_argv(["/bin/bash", "-c", command], environment: environment).out.include?(@mark), "without the wall, the command that builds the path reads it")
+        activated, = typed([polispec, "catalog", "activate", "no-entry"], "activate catalog no-entry", confined)
+        refused = run_argv([polispec, "no-entry", "close", folder], input: "close #{folder}\n", environment: environment)
+        row(refused.code != 0 && !File.exist?(File.join(folder, ".no-agents")), "close is refused without a terminal", refused)
+        status, said = typed([polispec, "no-entry", "close", folder], "close #{folder}", confined)
+        row(activated.zero? && status.zero? && said.include?("closed: #{folder}"), "close records the folder and builds its index", nil, status.zero? ? nil : said[-300..-1] || said)
+        result = walled_run(command, environment)
+        row(!result.nil? && !result.out.include?(@mark) && !result.err.include?(@mark), "the first call of a new session reads nothing", result, result ? nil : @said.to_s)
+        status, said = typed([polispec, "no-entry", "open", folder], "open #{folder}", confined)
+        row(status.zero? && !File.exist?(File.join(folder, ".no-agents")), "open removes the marker that close put there", nil, status.zero? ? nil : said[-300..-1] || said)
+      end
+
+      def typed(argv, phrase, environment)
+        said = +""
+        sent = 0
+        status = nil
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LIMIT_SECONDS
+        PTY.spawn("/usr/bin/env", "-i", *environment.map { |name, value| "#{name}=#{value}" }, *argv) do |reader, writer, pid|
+          while Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+            next unless IO.select([reader], nil, nil, 1)
+
+            begin
+              said << reader.readpartial(4096)
+            rescue EOFError, Errno::EIO
+              break
+            end
+            next unless said.scan("Type exactly: ").length > sent
+
+            writer.puts(sent.zero? && said.include?("Type exactly: #{phrase}") ? phrase : "")
+            sent += 1
+          end
+          stop(pid) if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+          status = Process.wait2(pid).last.exitstatus
+        end
+        [status || 1, said]
       end
 
       def guarded

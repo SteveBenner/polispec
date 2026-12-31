@@ -30,6 +30,7 @@ Read-only means no file, ledger, shelf or state write. `--json` is accepted wher
 | `asks report [--since 60d] [--json]` | Asks against the `polispec.asks.budget_per_1000` budget, then per rule, tier and project the share that ran, the median and 90th percentile latency and the share settled inside 10 seconds, then the rules to convert (20 or more asks, 95 percent or more ran) and to retire (in the composed layers, no hit in the window). Reads `judgments.jsonl` and `asks.jsonl`; an ask with no settled row after 30 minutes counts as not run. | agent | appends one line to `asks_reports.jsonl` |
 | `no-entry index [ID]` | Build the text index of each closed folder | agent | writes keyed hashes in the state home |
 | `no-entry status [ID] [--json]` | Files, fingerprints, age, files left out, and sessions that met protected text | agent | reads |
+| `no-entry close PATH` | Close a folder to agents at once: put the `.no-agents` marker in it, record it, and build its index | operator, typed phrase | writes the marker, the remembered folder, and the index |
 | `no-entry open PATH` | Open a folder that stays closed after its marker was removed | operator, typed phrase | removes the remembered folder |
 | `no-entry clear SESSION` | Let a session that met protected text send data out again | operator, typed phrase | removes the session record |
 | `judgments list\|show\|verify` | The chained record of every judged call | agent | reads |

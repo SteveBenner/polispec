@@ -64,6 +64,19 @@ module Polispec
       write_memory(kept)
     end
 
+    def record(dir, marker)
+      kept = remembered
+      raise Polispec::Error, "#{memory_path} holds #{MEMORY_ENTRIES} folders and takes no more" if !kept.key?(dir) && kept.length >= MEMORY_ENTRIES
+
+      row = kept[dir] || { "found" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ") }
+      kept[dir] = marker ? row.merge("marker" => marker) : row
+      write_memory(kept)
+    end
+
+    def placed_marker(dirs)
+      remembered.values_at(*dirs).grep(Hash).map { |row| row["marker"] }.grep(String).first
+    end
+
     def forget(dir)
       kept = remembered
       return false unless kept.delete(dir)

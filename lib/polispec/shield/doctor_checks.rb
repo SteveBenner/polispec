@@ -28,6 +28,9 @@ module Polispec
         end
         findings << finding(nil, "shield_records_damaged", "#{Shield.entries_path} is damaged or over its size limit") unless Shield.records
         findings << finding(nil, "shield_unread", "the ledger cannot be read while #{Shield.marker_path} exists; calls that name a known protected path are refused") if Shield.marked? && (ledger.digest.nil? || broken.include?(Shield::UNREAD))
+        if NoEntry.active?
+          findings << finding(nil, "shield_marker_unrecorded", "a folder that you mark by hand with .no-agents is hidden from shell commands only after a call has named it; record it at once with polispec no-entry close PATH (polispec no-entry status lists what is recorded)").merge("severity" => "warn")
+        end
         return if folders.empty?
 
         require_relative "index"
