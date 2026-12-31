@@ -237,9 +237,8 @@ module Polispec
 
           sleep WORKER_POLL
         end
-        Process.kill("KILL", -pid)
-        Process.wait(pid)
-        raise Polispec::Error, "the index builder did not finish in time"
+        Process.detach(pid)
+        raise Polispec::Error, "the index builder did not finish in time and goes on in the background"
       end
 
       def held_key
