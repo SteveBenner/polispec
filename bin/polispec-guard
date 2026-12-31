@@ -1,14 +1,142 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 set -u
+unset GEM_HOME GEM_PATH RUBYOPT RUBYLIB
+tool_re='"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)"'
+concluded=0
+in_child=0
+guard_mark="__polispec_decided_${RANDOM}${RANDOM}__"
+mode="${1:-pretool}"
+harness="${POLISPEC_HARNESS:-claude}"
+state=""
+input=""
+input_read=0
+tool=""
+read_call=0
+shielded=""
+shield_post=0
+self_dir=""
+deadline=8
+UNCHECKED="[POLISPEC] This output was withheld: it could not be checked for protected text. Only the owner of the folder decides. Do not look for another way."
+DOWN="[POLISPEC internal] guard unavailable; call denied. Run polispec doctor"
+if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
+  stamp_iso() { TZ=UTC printf -v stamped '%(%Y-%m-%dT%H:%M:%SZ)T' -1; }
+  stamp_seconds() { printf -v stamped '%(%s)T' -1; }
+else
+  stamp_iso() { stamped="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" || stamped=""; }
+  stamp_seconds() { stamped="$(date +%s 2>/dev/null)" || stamped=""; }
+fi
+if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+  lower() { lowered="${1,,}"; }
+else
+  lower() { lowered="$(printf '%s' "$1" | LC_ALL=C tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz' 2>/dev/null)" || lowered=""; }
+fi
+finish() {
+  if [ "$in_child" = 1 ]; then printf '\n%s %s\n' "$guard_mark" "$1"; else concluded=1; fi
+  exit "$1"
+}
+shield_seen() {
+  local LC_ALL=C name
+  name="${1//[^A-Za-z0-9._-]/_}"
+  name="${name:0:128}"
+  [ -n "$name" ] || name=unknown
+  case "$name" in .*) name="_$name" ;; esac
+  umask 077
+  if [ ! -d "$state/shield/seen" ]; then mkdir -p "$state/shield/seen" || return 1; fi
+  stamp_seconds
+  printf '{"entry":"*","at":%s,"tool":"posttool","count":0}\n' "${stamped:-0}" >> "$state/shield/seen/$name"
+}
+withhold_static() {
+  local event=PostToolUse
+  if [ "$harness" = codex ]; then
+    printf '{"decision":"block","reason":"%s"}\n' "$UNCHECKED"
+    return 0
+  fi
+  if [[ $input =~ \"hook_event_name\"[[:space:]]*:[[:space:]]*\"PostToolUseFailure\" ]]; then event=PostToolUseFailure; fi
+  if [ "$event" = PostToolUse ] && [ "$tool" = bash ]; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"stdout":"%s","stderr":"","interrupted":false,"isImage":false}}}\n' "$UNCHECKED"
+  elif [ "$event" = PostToolUse ] && [ "$tool" = read ]; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"type":"text","file":{"filePath":"withheld","content":"%s","numLines":1,"startLine":1,"totalLines":1}}}}\n' "$UNCHECKED"
+  else
+    printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$event" "$UNCHECKED"
+  fi
+}
+withhold_unchecked() {
+  [ -e "$state/shield.leak" ] || return 0
+  [ ! -e "$state/shield.advise" ] || return 0
+  local script="$self_dir/../lib/polispec/shield/unchecked.rb" text="" status=1
+  if command -v ruby >/dev/null 2>&1 && [ -f "$script" ]; then
+    if command -v timeout >/dev/null 2>&1; then
+      text="$(printf '%s' "$input" | timeout -k 1 2 ruby "$script" "$harness" 2>/dev/null)"
+      status=$?
+    else
+      text="$(printf '%s' "$input" | ruby "$script" "$harness" 2>/dev/null)"
+      status=$?
+    fi
+  fi
+  if [ "$status" = 0 ] && [ -n "$text" ]; then printf '%s\n' "$text"; return 0; fi
+  withhold_static
+}
+record_launcher() {
+  local session="" safe_tool safe_session safe_harness
+  [ -n "$state" ] || return 0
+  if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi
+  safe_tool="${tool//[\\\"]/_}"
+  safe_session="${session//[\\\"]/_}"
+  safe_harness="${harness//[\\\"]/_}"
+  umask 077
+  stamp_iso
+  { printf '{"ts":"%s","tool":"%s","session":"%s","harness":"%s","mode":"%s","cause":"%s","decision":"%s"}\n' "$stamped" "$safe_tool" "$safe_session" "$safe_harness" "$mode" "$1" "$2" >> "$state/launcher.jsonl"; } 2>/dev/null
+}
+deny_unavailable() {
+  local decision=deny session=""
+  if [ "$mode" != pretool ] || [ "$read_call" = 1 ]; then decision=pass; fi
+  if [ "$mode" = pretool ] && [ "${shielded:-1}" = 1 ]; then decision=deny; fi
+  if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi
+  if [ "$shield_post" = 1 ]; then
+    decision=seen
+    shield_seen "$session" || echo "[POLISPEC internal] the session could not be recorded as having met protected text" >&2
+    withhold_unchecked
+  elif [ "$mode" = posttool ] && [ -z "$shielded" ]; then
+    case "$harness" in claude | claude-code | codex) decision=seen; withhold_static ;; esac
+  fi
+  record_launcher "$1" "$decision"
+  if [ "$decision" = pass ] || [ "$decision" = seen ]; then finish 0; fi
+  case "$harness" in
+    claude | claude-code | codex)
+      printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$DOWN"
+      finish 0 ;;
+    hermes)
+      printf '{"action":"block","message":"%s"}\n' "$DOWN"
+      finish 2 ;;
+    antigravity)
+      printf '{"decision":"deny","reason":"%s"}\n' "$DOWN"
+      finish 0 ;;
+    pi | deepseek | deepseek-tui)
+      printf '{"decision":"block","reason":"%s"}\n' "$DOWN"
+      finish 0 ;;
+  esac
+  echo "$DOWN" >&2
+  finish 2
+}
+guard_last() {
+  [ "$concluded" = 1 ] && return 0
+  [ "$in_child" = 0 ] || return 0
+  set +u
+  concluded=1
+  trap - EXIT
+  if [ "$input_read" = 0 ]; then IFS= read -r -d '' input || true; fi
+  if [ -z "$tool" ] && [[ $input =~ $tool_re ]]; then lower "${BASH_REMATCH[1]}"; tool="$lowered"; fi
+  deny_unavailable guard_died
+}
+trap guard_last EXIT
+trap 'exit 1' HUP INT TERM QUIT PIPE
 CODE_WAIT=55
 CODE_WAIT_MIN=1
 CODE_WAIT_MAX=60
 read_tools=(read notebookread read_file view grep search_file_content read_many_files view_image)
-if [ "${1:-}" = "--read-tools" ]; then printf '%s\n' "${read_tools[@]}"; exit 0; fi
-mode="${1:-pretool}"
+if [ "${1:-}" = "--read-tools" ]; then printf '%s\n' "${read_tools[@]}"; finish 0; fi
 [ "$#" -gt 0 ] && shift
-harness="${POLISPEC_HARNESS:-claude}"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --harness) [ "$#" -ge 2 ] && harness="$2"; shift 2 || shift ;;
@@ -23,12 +151,16 @@ if [ -n "${POLISPEC_STATE_HOME:-}" ] && [ ! -e /etc/polispec/active.json ]; then
 export POLISPEC_GUARD_PATH="$self_dir/polispec-guard"
 shielded=0
 if [ -e "$state/shield.active" ]; then shielded=1; fi
-shield_post=0
 input_limit=8388609
 if [ "$mode" = posttool ] && [ "$shielded" = 1 ]; then
   case "$harness" in claude | codex) shield_post=1; input_limit=33554433 ;; esac
 fi
-input="$(head -c "$input_limit" 2>/dev/null || true)"
+if command -v head >/dev/null 2>&1; then
+  input="$(head -c "$input_limit" 2>/dev/null || true)"
+else
+  IFS= read -r -d '' input || true
+fi
+input_read=1
 silent_tools=(todowrite todoread taskcreate taskupdate tasklist taskget taskstop exitplanmode enterplanmode askuserquestion toolsearch enterworktree exitworktree killshell killbash update_plan write edit multiedit notebookedit)
 open_ask_answered() {
   [ "$harness" = claude ] || return 1
@@ -42,11 +174,12 @@ open_ask_answered() {
   return 1
 }
 if [ "$mode" = posttool ] && [ "$shield_post" = 0 ]; then
-  case "$harness" in claude | codex) ;; *) exit 0 ;; esac
+  case "$harness" in claude | codex) ;; *) finish 0 ;; esac
   if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
-    returned_tool="${BASH_REMATCH[1],,}"
+    lower "${BASH_REMATCH[1]}"
+    returned_tool="$lowered"
     for name in "${silent_tools[@]}"; do
-      if [ "$returned_tool" = "$name" ]; then open_ask_answered || exit 0; break; fi
+      if [ "$returned_tool" = "$name" ]; then open_ask_answered || finish 0; break; fi
     done
   fi
 fi
@@ -56,10 +189,11 @@ skip() {
   session=""
   if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi
   umask 077
-  TZ=UTC printf '{"ts":"%(%Y-%m-%dT%H:%M:%SZ)T","tool":"%s","session":"%s","key":"%s","skip":"%s"}\n' -1 "$1" "$session" "$key" "$2" >> "$state/skips.jsonl" 2>/dev/null
-  exit 0
+  stamp_iso
+  { printf '{"ts":"%s","tool":"%s","session":"%s","key":"%s","skip":"%s"}\n' "$stamped" "$1" "$session" "$key" "$2" >> "$state/skips.jsonl"; } 2>/dev/null
+  finish 0
 }
-if [ "$mode" = pretool ] && [ "$shielded" = 0 ] && [ -f "$state/fastpath.txt" ] && [ -f "$state/fastpath.watch" ]; then
+if [ "$mode" = pretool ] && [ "$shielded" = 0 ] && [ -f "$state/fastpath.txt" ] && [ -r "$state/fastpath.txt" ] && [ -f "$state/fastpath.watch" ] && [ -r "$state/fastpath.watch" ]; then
   fresh=1
   while IFS= read -r watched; do
     [ -n "$watched" ] || continue
@@ -67,7 +201,7 @@ if [ "$mode" = pretool ] && [ "$shielded" = 0 ] && [ -f "$state/fastpath.txt" ] 
   done < "$state/fastpath.watch"
   [ -f "$state/fastpath.tools" ] || fresh=0
   tool=""
-  if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then tool="${BASH_REMATCH[1],,}"; fi
+  if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then lower "${BASH_REMATCH[1]}"; tool="$lowered"; fi
   first_tool=""
   if [ "$fresh" = 1 ]; then { IFS= read -r first_tool || true; } < "$state/fastpath.tools"; fi
   if [ "$fresh" = 1 ] && [ "$first_tool" != "*" ]; then
@@ -88,7 +222,11 @@ if [ "$mode" = pretool ] && [ "$shielded" = 0 ] && [ -f "$state/fastpath.txt" ] 
     second=""
     { IFS= read -r _first && IFS= read -r second || true; } < "$state/fastpath.txt"
     [ -n "$second" ] || skip "$tool" no_needles
-    printf '%s' "$input" | grep -qiF -f <(tail -n +2 "$state/fastpath.txt") || skip "$tool" no_match
+    needles="$(tail -n +2 "$state/fastpath.txt" 2>/dev/null)" || needles=""
+    if [ -n "$needles" ]; then
+      printf '%s' "$input" | grep -qiF -f <(printf '%s\n' "$needles")
+      [ "$?" != 1 ] || skip "$tool" no_match
+    fi
   fi
 fi
 usable() {
@@ -116,85 +254,15 @@ deadline="${POLISPEC_GUARD_DEADLINE:-8}"
 case "$deadline" in [1-9]) ;; *) deadline=8 ;; esac
 if [ "$shield_post" = 1 ] && [ "$deadline" -gt 6 ]; then deadline=6; fi
 tool=""
-if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then tool="${BASH_REMATCH[1],,}"; fi
-read_call=0
+if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then lower "${BASH_REMATCH[1]}"; tool="$lowered"; fi
 if [ "$mode" = pretool ]; then
   for name in "${read_tools[@]}"; do
     if [ "$tool" = "$name" ]; then read_call=1; break; fi
   done
 fi
-shield_seen() {
-  local LC_ALL=C name
-  name="${1//[^A-Za-z0-9._-]/_}"
-  name="${name:0:128}"
-  [ -n "$name" ] || name=unknown
-  case "$name" in .*) name="_$name" ;; esac
-  umask 077
-  if [ ! -d "$state/shield/seen" ]; then mkdir -p "$state/shield/seen" || return 1; fi
-  TZ=UTC printf '{"entry":"*","at":%(%s)T,"tool":"posttool","count":0}\n' -1 >> "$state/shield/seen/$name"
-}
-withhold_unchecked() {
-  [ -e "$state/shield.leak" ] || return 0
-  [ ! -e "$state/shield.advise" ] || return 0
-  local script="$self_dir/../lib/polispec/shield/unchecked.rb" text="" status=1 why event=PostToolUse
-  if command -v ruby >/dev/null 2>&1 && [ -f "$script" ]; then
-    if command -v timeout >/dev/null 2>&1; then
-      text="$(printf '%s' "$input" | timeout -k 1 2 ruby "$script" "$harness" 2>/dev/null)"
-      status=$?
-    else
-      text="$(printf '%s' "$input" | ruby "$script" "$harness" 2>/dev/null)"
-      status=$?
-    fi
-  fi
-  if [ "$status" = 0 ] && [ -n "$text" ]; then printf '%s\n' "$text"; return 0; fi
-  why="[POLISPEC] This output was withheld: it could not be checked for protected text. Only the owner of the folder decides. Do not look for another way."
-  if [ "$harness" = codex ]; then
-    printf '{"decision":"block","reason":"%s"}\n' "$why"
-    return 0
-  fi
-  if [[ $input =~ \"hook_event_name\"[[:space:]]*:[[:space:]]*\"PostToolUseFailure\" ]]; then event=PostToolUseFailure; fi
-  if [ "$event" = PostToolUse ] && [ "$tool" = bash ]; then
-    printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"stdout":"%s","stderr":"","interrupted":false,"isImage":false}}}\n' "$why"
-  elif [ "$event" = PostToolUse ] && [ "$tool" = read ]; then
-    printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"type":"text","file":{"filePath":"withheld","content":"%s","numLines":1,"startLine":1,"totalLines":1}}}}\n' "$why"
-  else
-    printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$event" "$why"
-  fi
-}
-deny_unavailable() {
-  decision=deny
-  if [ "$mode" != pretool ] || [ "$read_call" = 1 ]; then decision=pass; fi
-  if [ "$mode" = pretool ] && [ "$shielded" = 1 ]; then decision=deny; fi
-  session=""
-  if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi
-  if [ "$shield_post" = 1 ]; then
-    decision=seen
-    shield_seen "$session" || echo "[POLISPEC internal] the session could not be recorded as having met protected text" >&2
-    withhold_unchecked
-  fi
-  safe_tool="${tool//[\\\"]/_}"
-  safe_session="${session//[\\\"]/_}"
-  safe_harness="${harness//[\\\"]/_}"
-  umask 077
-  TZ=UTC printf '{"ts":"%(%Y-%m-%dT%H:%M:%SZ)T","tool":"%s","session":"%s","harness":"%s","mode":"%s","cause":"%s","decision":"%s"}\n' -1 "$safe_tool" "$safe_session" "$safe_harness" "$mode" "$1" "$decision" >> "$state/launcher.jsonl" 2>/dev/null
-  if [ "$decision" = pass ] || [ "$decision" = seen ]; then exit 0; fi
-  case "$harness" in
-    claude | codex)
-      printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor"}}'
-      exit 0 ;;
-    hermes)
-      printf '%s\n' '{"action":"block","message":"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor"}'
-      exit 2 ;;
-    antigravity)
-      printf '%s\n' '{"decision":"deny","reason":"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor"}'
-      exit 0 ;;
-    pi | deepseek)
-      printf '%s\n' '{"decision":"block","reason":"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor"}'
-      exit 0 ;;
-  esac
-  echo "[POLISPEC internal] guard unavailable; call denied. Run polispec doctor" >&2
-  exit 2
-}
+guard_child() {
+in_child=1
+trap - EXIT HUP INT TERM QUIT PIPE
 if [ -z "$bin" ]; then deny_unavailable no_binary; fi
 code_phase=""
 code_env_re=$'(^|\n)(POLISPEC_CODE_[^\n]*|RPLUGIN_POLISPEC_POLISPEC_CODE_[^\n]*|POLISPEC_SPECS_[^\n]*|POLISPEC_HOME)(\n|$)'
@@ -202,16 +270,10 @@ code_cwd_re='"cwd"[[:space:]]*:[[:space:]]*"[^"]+"'
 case "$mode" in
   pretool | session | posttool) ;;
   code-pre | code-post | code-session | code-stop) code_phase="${mode#code-}" ;;
-  *) exit 0 ;;
+  *) finish 0 ;;
 esac
 launcher_note() {
-  session=""
-  if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi
-  safe_tool="${tool//[\\\"]/_}"
-  safe_session="${session//[\\\"]/_}"
-  safe_harness="${harness//[\\\"]/_}"
-  umask 077
-  TZ=UTC printf '{"ts":"%(%Y-%m-%dT%H:%M:%SZ)T","tool":"%s","session":"%s","harness":"%s","mode":"%s","cause":"%s","decision":"pass"}\n' -1 "$safe_tool" "$safe_session" "$safe_harness" "$mode" "$1" >> "$state/launcher.jsonl" 2>/dev/null
+  record_launcher "$1" pass
 }
 code_env_set() {
   exported="$(compgen -e)"
@@ -273,8 +335,8 @@ closed_answer() {
   mark="checked $version $closed_digest "
   if [ -n "$version" ] && [ "${#jbody}" = "$jlen" ]; then
     case "$jbody" in
-      "${mark}clean"$'\n') exit 0 ;;
-      "${mark}withheld"$'\n{'*'}') printf '%s\n' "${jbody#*$'\n'}"; exit 0 ;;
+      "${mark}clean"$'\n') finish 0 ;;
+      "${mark}withheld"$'\n{'*'}') printf '%s\n' "${jbody#*$'\n'}"; finish 0 ;;
     esac
   fi
   judge_cause=judge_malformed
@@ -362,7 +424,7 @@ judge_attempt() {
     esac
     if [ "$judge_extended" = 1 ]; then launcher_note judge_slow; fi
     printf '%s' "$jbody"
-    exit "$jstatus"
+    finish "$jstatus"
   fi
   if [ "$shield_post" = 1 ]; then
     closed_answer
@@ -372,16 +434,18 @@ judge_attempt() {
   if [ "$jstatus" = 0 ]; then
     if [ "$judge_extended" = 1 ]; then launcher_note judge_slow; fi
     [ -n "$jbody" ] && printf '%s\n' "$jbody"
-    exit 0
+    finish 0
   fi
   if [ "$jstatus" = 2 ] && [ "$mode" = pretool ] && [ "${jbody:0:1}" = "{" ]; then
     if [ "$judge_extended" = 1 ]; then launcher_note judge_slow; fi
     printf '%s\n' "$jbody"
-    exit 2
+    finish 2
   fi
   judge_cause="judge_exit_$jstatus"
   return 1
 }
+warm=0
+if [ "${POLISPEC_JUDGE:-on}" != off ] && [ "${BASH_VERSINFO[0]}" -ge 5 ]; then warm=1; fi
 code_cold=""
 if [ -n "$code_phase" ]; then
   if code_env_set; then
@@ -391,8 +455,8 @@ if [ -n "$code_phase" ]; then
   fi
   if [ -n "$code_cold" ]; then launcher_note "$code_cold"; fi
 fi
-if [ "$shield_post" = 1 ] && [ "${POLISPEC_JUDGE:-on}" != off ]; then closed_digest_of_input; fi
-if [ -z "$code_cold" ] && { [ "$shield_post" = 0 ] || [ -n "$closed_digest" ]; } && [ "${POLISPEC_JUDGE:-on}" != off ]; then
+if [ "$shield_post" = 1 ] && [ "$warm" = 1 ]; then closed_digest_of_input; fi
+if [ -z "$code_cold" ] && { [ "$shield_post" = 0 ] || [ -n "$closed_digest" ]; } && [ "$warm" = 1 ]; then
   resolved="$(readlink -f -- "$bin" 2>/dev/null)" || resolved=""
   [ -n "$resolved" ] || resolved="$bin"
   bindir="$(cd "$(dirname "$resolved")" 2>/dev/null && pwd -P)"
@@ -412,8 +476,8 @@ if [ -z "$code_cold" ] && { [ "$shield_post" = 0 ] || [ -n "$closed_digest" ]; }
     trap - PIPE
     if [ -n "$code_phase" ] && [ "$judge_written" = 1 ]; then
       case "$judge_cause" in
-        judge_timeout) launcher_note code_judge_timeout; exit 0 ;;
-        judge_malformed) launcher_note code_judge_malformed; exit 0 ;;
+        judge_timeout) launcher_note code_judge_timeout; finish 0 ;;
+        judge_malformed) launcher_note code_judge_malformed; finish 0 ;;
       esac
     fi
     launcher_note "$judge_cause"
@@ -422,7 +486,8 @@ if [ -z "$code_cold" ] && { [ "$shield_post" = 0 ] || [ -n "$closed_digest" ]; }
   fi
 fi
 if [ -n "$code_phase" ]; then
-  exec "$bin" code-hook "$code_phase" --harness "$harness" < <(printf '%s' "$input")
+  "$bin" code-hook "$code_phase" --harness "$harness" < <(printf '%s' "$input")
+  finish "$?"
 fi
 if command -v timeout >/dev/null 2>&1; then
   out="$(printf '%s' "$input" | timeout -k 1 "$deadline" "$bin" hook "$mode" --harness "$harness" 2>/dev/null)"
@@ -443,7 +508,7 @@ else
 fi
 if [ "$rc" -eq 2 ] && [ "$mode" = pretool ] && [ "${out:0:1}" = "{" ]; then
   printf '%s\n' "$out"
-  exit 2
+  finish 2
 fi
 case "$rc" in
   0) ;;
@@ -451,4 +516,25 @@ case "$rc" in
   *) deny_unavailable "exit_$rc" ;;
 esac
 [ -n "$out" ] && printf '%s\n' "$out"
-exit 0
+finish 0
+}
+case "$mode" in
+  code-*) limit=62 ;;
+  *) limit=9 ;;
+esac
+answer="$(
+  set -m
+  guard_child &
+  child=$!
+  { sleep "$limit"; kill -9 -- "-$child" "$child"; } >/dev/null 2>&1 &
+  watch=$!
+  wait "$child" 2>/dev/null
+  kill -- "-$watch" "$watch" >/dev/null 2>&1
+)"
+last="${answer##*$'\n'}"
+case "$last" in
+  "$guard_mark "[0-9] | "$guard_mark "[0-9][0-9] | "$guard_mark "[0-9][0-9][0-9]) ;;
+  *) deny_unavailable guard_child_died ;;
+esac
+if [ "$last" != "$answer" ]; then printf '%s' "${answer%$'\n'*}"; fi
+finish "${last##* }"
