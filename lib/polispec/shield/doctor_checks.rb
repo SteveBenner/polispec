@@ -32,6 +32,8 @@ module Polispec
         require_relative "index"
         folders.each { |folder| check_shield_folder(folder, findings) }
         check_shield_hooks(findings)
+        require_relative "../wall"
+        findings << finding(nil, "shield_wall_missing", Wall::INSTALL_HINT) unless Wall.available? || Wall.closed(folders).empty?
       rescue StandardError => error
         findings << finding(nil, "shield_unreadable", "#{error.class}: #{error.message}")
       end

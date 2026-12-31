@@ -108,7 +108,7 @@ module Polispec
         data = JSON.parse(text)
         specific = data.is_a?(Hash) && data["hookSpecificOutput"].is_a?(Hash) ? data["hookSpecificOutput"] : {}
         reason = specific["permissionDecisionReason"] || data["reason"] || data["message"]
-        decision = specific["permissionDecision"] || (specific["additionalContext"] ? "context" : nil) || data["decision"] || data["action"]
+        decision = specific["permissionDecision"] || (specific["additionalContext"] ? "context" : nil) || (specific["updatedInput"] ? "allow" : nil) || data["decision"] || data["action"]
         decision = { "block" => "deny" }.fetch(decision, decision)
         rule = reason.to_s[RULE, 1]
         { "decision" => decision || "unrecognised", "rule" => rule }

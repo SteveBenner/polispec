@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 sandbox=/usr/bin/sandbox-exec
+bubblewrap="/usr/bin/bwrap /bin/bwrap"
 header=polispec-wall/1
 digest_form='[0-9a-f]{64}'
 newline=$'\n'
@@ -34,6 +35,92 @@ open_way() {
   done
   shopt -u nullglob dotglob
   return 1
+}
+
+wall_tool() {
+  local candidate
+  tool=""
+  [ -x "$sandbox" ] && return 0
+  for candidate in $bubblewrap; do
+    if [ -x "$candidate" ]; then
+      tool="$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+bind_places() {
+  local id parent device root point rest best="" best_device="" best_root="" inner
+  local -a lines=()
+  places=()
+  [ -r /proc/self/mountinfo ] || return 0
+  while IFS=' ' read -r id parent device root point rest; do
+    printf -v root '%b' "$root"
+    printf -v point '%b' "$point"
+    lines[${#lines[@]}]="$device$newline$root$newline$point"
+    case "$1/" in
+      "${point%/}/"*)
+        if [ "${#point}" -ge "${#best}" ]; then best="$point" best_device="$device" best_root="$root"; fi
+        ;;
+    esac
+  done </proc/self/mountinfo
+  [ -n "$best" ] || return 0
+  inner="${1#"${best%/}"}"
+  inner="${best_root%/}$inner"
+  for rest in "${lines[@]}"; do
+    device="${rest%%"$newline"*}"
+    rest="${rest#*"$newline"}"
+    root="${rest%%"$newline"*}"
+    point="${rest#*"$newline"}"
+    [ "$device" = "$best_device" ] || continue
+    case "$inner/" in
+      "${root%/}/"*) places[${#places[@]}]="${point%/}${inner#"${root%/}"}" ;;
+      *)
+        case "$root/" in
+          "${inner%/}/"*) places[${#places[@]}]="$point" ;;
+        esac
+        ;;
+    esac
+  done
+}
+
+bubble() {
+  local path above chain covered="$newline" bound="$newline"
+  wall=("$tool" --die-with-parent --dev-bind / /)
+  local -a wanted=() tops=() chain_list=()
+  for path in "$@"; do
+    [ -d "$path" ] || continue
+    path="$(cd "$path" 2>/dev/null && pwd -P)" || continue
+    wanted[${#wanted[@]}]="$path"
+    bind_places "$path"
+    for above in "${places[@]+"${places[@]}"}"; do
+      [ -d "$above" ] && wanted[${#wanted[@]}]="$above"
+    done
+  done
+  for path in "${wanted[@]+"${wanted[@]}"}"; do
+    case "$covered" in *"$newline$path$newline"*) continue ;; esac
+    above="$path"
+    for chain in "${wanted[@]}"; do
+      case "$path" in "$chain"/*) above="" ;; esac
+    done
+    [ -n "$above" ] || continue
+    covered="$covered$path$newline"
+    tops[${#tops[@]}]="$path"
+  done
+  for path in "${tops[@]+"${tops[@]}"}"; do
+    chain_list=()
+    above="$path"
+    while above="${above%/*}" && [ -n "$above" ]; do chain_list=("$above" "${chain_list[@]+"${chain_list[@]}"}"); done
+    for above in "${chain_list[@]+"${chain_list[@]}"}"; do
+      case "$bound" in *"$newline$above$newline"*) continue ;; esac
+      bound="$bound$above$newline"
+      wall=("${wall[@]}" --dev-bind "$above" "$above")
+    done
+  done
+  for path in "${tops[@]+"${tops[@]}"}"; do
+    wall=("${wall[@]}" --perms 0000 --tmpfs "$path" --remount-ro "$path")
+  done
 }
 
 start() {
@@ -116,7 +203,8 @@ while IFS= read -r line; do
   esac
 done <<<"$content"
 [ "${#folders[@]}" -gt 0 ] || refuse "the list of closed folders is empty"
-[ -x "$sandbox" ] || refuse "a folder is closed and this system has no wall yet, so shell commands are refused"
+case "$OSTYPE" in darwin* | linux*) ;; *) refuse "a folder is closed and this system has no wall, so shell commands are refused" ;; esac
+wall_tool || refuse "a folder is closed and bubblewrap is not installed; the owner of this computer installs it, for example with: sudo apt install bubblewrap"
 
 other_name() {
   case "$1" in
@@ -125,53 +213,69 @@ other_name() {
   esac
 }
 
-walled=()
 reals=()
-for path in "${folders[@]}"; do
-  walled[${#walled[@]}]="$path"
-  real="$(cd "$path" 2>/dev/null && pwd -P)"
-  if [ -n "$real" ] && [ "$real" != "$path" ]; then
-    walled[${#walled[@]}]="$real"
-    records[${#records[@]}]="d:$real"
-  fi
-  real="${real:-$path}"
-  reals[${#reals[@]}]="$real"
-  case "$real" in
-    /private/tmp/* | /private/var/* | /private/etc/*) records[${#records[@]}]="d:${real#/private}" ;;
-    /tmp/* | /var/* | /etc/*) records[${#records[@]}]="d:/private$real" ;;
-  esac
-  other_name "$real"
-  records[${#records[@]}]="d:$other"
-done
-while IFS= read -r inode; do
-  case "$inode" in
-    [0-9]*/[0-9]*) records[${#records[@]}]="d:/.vol/$inode" ;;
-  esac
-done <<<"$(/usr/bin/stat -f '%d/%i' "${reals[@]}" 2>/dev/null)"
-
-quoted() {
-  local text="$1"
-  text=${text//\\/\\\\}
-  text=${text//\"/\\\"}
-  printf '"%s"' "$text"
-}
-
-profile="(version 1)(allow default)"
-literals=""
-literal_chain() {
-  local above="$1"
-  literals="$literals (literal $(quoted "$above"))"
-  while above="${above%/*}" && [ -n "$above" ]; do
-    literals="$literals (literal $(quoted "$above"))"
+if [ -z "$tool" ]; then
+  walled=()
+  for path in "${folders[@]}"; do
+    walled[${#walled[@]}]="$path"
+    real="$(cd "$path" 2>/dev/null && pwd -P)"
+    if [ -n "$real" ] && [ "$real" != "$path" ]; then
+      walled[${#walled[@]}]="$real"
+      records[${#records[@]}]="d:$real"
+    fi
+    real="${real:-$path}"
+    reals[${#reals[@]}]="$real"
+    case "$real" in
+      /private/tmp/* | /private/var/* | /private/etc/*) records[${#records[@]}]="d:${real#/private}" ;;
+      /tmp/* | /var/* | /etc/*) records[${#records[@]}]="d:/private$real" ;;
+    esac
+    other_name "$real"
+    records[${#records[@]}]="d:$other"
   done
-}
-for path in "${walled[@]}"; do
-  other_name "$path"
-  profile="$profile(deny file* file-test-existence process-exec* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
-  literal_chain "$path"
-  literal_chain "$other"
-done
-profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)"
+  while IFS= read -r inode; do
+    case "$inode" in
+      [0-9]*/[0-9]*) records[${#records[@]}]="d:/.vol/$inode" ;;
+    esac
+  done <<<"$(/usr/bin/stat -f '%d/%i' "${reals[@]}" 2>/dev/null)"
+
+  quoted() {
+    local text="$1"
+    text=${text//\\/\\\\}
+    text=${text//\"/\\\"}
+    printf '"%s"' "$text"
+  }
+
+  profile="(version 1)(allow default)"
+  literals=""
+  literal_chain() {
+    local above="$1"
+    literals="$literals (literal $(quoted "$above"))"
+    while above="${above%/*}" && [ -n "$above" ]; do
+      literals="$literals (literal $(quoted "$above"))"
+    done
+  }
+  for path in "${walled[@]}"; do
+    other_name "$path"
+    profile="$profile(deny file* file-test-existence process-exec* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+    literal_chain "$path"
+    literal_chain "$other"
+  done
+  profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)"
+  wall=("$sandbox" -p "$profile")
+else
+  for path in "${folders[@]}"; do
+    real="$(cd "$path" 2>/dev/null && pwd -P)"
+    real="${real:-$path}"
+    reals[${#reals[@]}]="$real"
+    [ "$real" = "$path" ] || records[${#records[@]}]="d:$real"
+    records[${#records[@]}]="d:/proc/$PPID/root$real"
+    bind_places "$real"
+    for other in "${places[@]+"${places[@]}"}"; do
+      records[${#records[@]}]="d:$other"
+    done
+  done
+  bubble "${reals[@]}"
+fi
 
 case "$0" in
   /*) self="$0" ;;
@@ -190,14 +294,14 @@ if [ -n "$enterable" ]; then
   esac
   [ "$wanted" != "$(pwd -P)" ] || exit 1
   check='builtin cd -P -- "$1" 2>/dev/null && [ "$(pwd -P)" = "$1" ] && printf %s "$1"'
-  if "$sandbox" -p "$profile" /usr/bin/true >/dev/null 2>&1; then
-    exec "$sandbox" -p "$profile" /bin/bash -p -c "$check" polispec-wall "$wanted"
+  if "${wall[@]}" /usr/bin/true >/dev/null 2>&1; then
+    exec "${wall[@]}" /bin/bash -p -c "$check" polispec-wall "$wanted"
   fi
   if open_way "${records[@]}"; then exit 1; fi
   exec /bin/bash -p -c "$check" polispec-wall "$wanted"
 fi
-if trouble="$("$sandbox" -p "$profile" /usr/bin/true 2>&1)"; then
-  exec "$sandbox" -p "$profile" /bin/bash -p "$self" --inside "$shell" "$level" "$command" "${records[@]}"
+if trouble="$("${wall[@]}" /usr/bin/true 2>&1)"; then
+  exec "${wall[@]}" /bin/bash -p "$self" --inside "$shell" "$level" "$command" "${records[@]}"
   refuse "the wall could not be started"
 fi
 if open_way "${records[@]}"; then

@@ -23,7 +23,7 @@ fixture:
     bin/post: |
       #!/bin/sh
       files="$1" session="$2" text="$3"
-      printf '{"hook_event_name":"PostToolUse","session_id":"%s","cwd":"%s/plain","tool_name":"Bash","tool_use_id":"use-%s","tool_input":{"command":"x"},"tool_response":{"stdout":"%s","stderr":""}}' "$session" "$files" "$session" "$text" |
+      printf '{"hook_event_name":"PostToolUse","session_id":"%s","cwd":"%s/plain","tool_name":"Bash","tool_use_id":"use-%s","tool_input":{"command":"%s"},"tool_response":{"stdout":"%s","stderr":""}}' "$session" "$files" "$session" "'${4%-guard}-wall' --folders '$POLISPEC_STATE_HOME/wall/list' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell '/bin/bash' -- 'x'" "$text" |
         "$4" posttool --harness claude
     bin/stand-in: |
       require "socket"

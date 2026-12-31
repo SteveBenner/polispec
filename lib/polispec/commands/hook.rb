@@ -422,7 +422,7 @@ module Polispec
 
       require_relative "../wall/hook"
       folders = Wall.closed(@closed)
-      return output if folders.empty? || !(Wall.available? || RUBY_PLATFORM.include?("darwin"))
+      return output if folders.empty?
 
       decision = Wall::Hook.apply(adapter.name.to_s, input, output, folders)
       return decision.output unless decision.denial

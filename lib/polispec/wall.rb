@@ -13,7 +13,8 @@ require_relative "shield/command"
 
 module Polispec
   module Wall
-    SANDBOX = "/usr/bin/sandbox-exec"
+    TOOLS = ["/usr/bin/sandbox-exec", "/usr/bin/bwrap", "/bin/bwrap"].freeze
+    INSTALL_HINT = "a folder is closed and this computer has no wall, so shell commands are refused; on Linux the owner installs bubblewrap, for example with: sudo apt install bubblewrap"
     LAUNCHER = File.join(Polispec::ROOT, "bin", "polispec-wall")
     RULE_ID = "POLISPEC-WALL"
     HARNESSES = %w[claude codex].freeze
@@ -31,7 +32,7 @@ module Polispec
     module_function
 
     def available?
-      File.executable?(SANDBOX)
+      TOOLS.any? { |tool| File.executable?(tool) }
     end
 
     def closed(folders)

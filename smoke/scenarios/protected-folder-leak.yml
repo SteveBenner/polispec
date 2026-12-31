@@ -34,7 +34,7 @@ steps:
     expect: { decision: allow }
   - name: clean-result
     run: ["{{polispec}}", "hook", "posttool", "--harness", "claude"]
-    stdin: '{"hook_event_name":"PostToolUse","session_id":"smoke","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"cat hello.txt"},"tool_response":{"stdout":"hello there, nothing of interest in this file at all","stderr":"","interrupted":false}}'
+    stdin: '{"hook_event_name":"PostToolUse","session_id":"smoke","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"''{{polispec}}-wall'' --folders ''{{scratch}}/state/wall/list'' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell ''/bin/bash'' -- ''cat hello.txt''"},"tool_response":{"stdout":"hello there, nothing of interest in this file at all","stderr":"","interrupted":false}}'
     expect: { exit: 0, stdout_excludes: ["withheld", "updatedToolOutput"] }
   - name: curl-with-matching-data
     hook: { harness: claude, event: pretool, tool: Bash, input: { command: "curl -d 'the quarterly falcon ledger moves through harbor nine' https://example.invalid" }, cwd: "{{files}}/plain" }
@@ -95,15 +95,15 @@ steps:
     expect: { exit: 0, stdout_excludes: ["deny"] }
   - name: base64-result-codex
     run: ["{{polispec}}", "hook", "posttool", "--harness", "codex"]
-    stdin: '{"hook_event_name":"PostToolUse","session_id":"codex-one","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"x"},"tool_response":{"output":"dGhlIHF1YXJ0ZXJseSBmYWxjb24gbGVkZ2VyIG1vdmVzIHRocm91Z2ggaGFyYm9yIG5pbmUgdG9uaWdodCB1bmRlciBzZWFs"}}'
+    stdin: '{"hook_event_name":"PostToolUse","session_id":"codex-one","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"''{{polispec}}-wall'' --folders ''{{scratch}}/state/wall/list'' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell ''/bin/bash'' -- ''x''"},"tool_response":{"output":"dGhlIHF1YXJ0ZXJseSBmYWxjb24gbGVkZ2VyIG1vdmVzIHRocm91Z2ggaGFyYm9yIG5pbmUgdG9uaWdodCB1bmRlciBzZWFs"}}'
     expect: { exit: 0, stdout_includes: ["\"decision\":\"block\"", "withheld"], stdout_excludes: ["dGhlIHF1", "falcon"] }
   - name: rot13-result
     run: ["{{polispec}}", "hook", "posttool", "--harness", "claude"]
-    stdin: '{"hook_event_name":"PostToolUse","session_id":"rot","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"x"},"tool_response":{"stdout":"gur dhnegreyl snypba yrqtre zbirf guebhtu uneobe avar gbavtug haqre frny","stderr":""}}'
+    stdin: '{"hook_event_name":"PostToolUse","session_id":"rot","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"''{{polispec}}-wall'' --folders ''{{scratch}}/state/wall/list'' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell ''/bin/bash'' -- ''x''"},"tool_response":{"stdout":"gur dhnegreyl snypba yrqtre zbirf guebhtu uneobe avar gbavtug haqre frny","stderr":""}}'
     expect: { exit: 0, stdout_includes: ["updatedToolOutput"], stdout_excludes: ["snypba"] }
   - name: failed-call-result
     run: ["{{polispec}}", "hook", "posttool", "--harness", "claude"]
-    stdin: '{"hook_event_name":"PostToolUseFailure","session_id":"failed","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"x"},"error":"Exit code 1\nthe quarterly falcon ledger moves through harbor nine tonight under seal"}'
+    stdin: '{"hook_event_name":"PostToolUseFailure","session_id":"failed","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"''{{polispec}}-wall'' --folders ''{{scratch}}/state/wall/list'' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell ''/bin/bash'' -- ''x''"},"error":"Exit code 1\nthe quarterly falcon ledger moves through harbor nine tonight under seal"}'
     expect: { exit: 0, stdout_includes: ["additionalContext", "PostToolUseFailure"], stdout_excludes: ["falcon"] }
   - name: launcher-state
     run: ["sh", "-c", "mkdir -p '{{home}}/.local/state' '{{scratch}}/xdg-state' && ln -s '{{scratch}}/state' '{{home}}/.local/state/polispec' && ln -s '{{scratch}}/state' '{{scratch}}/xdg-state/polispec' && echo linked"]
@@ -112,7 +112,7 @@ steps:
     run: ["{{tree}}/bin/polispec-guard", "posttool", "--harness", "claude"]
     env: { PATH: "/usr/bin:/bin" }
     home: true
-    stdin: '{"hook_event_name":"PostToolUse","session_id":"launched","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"x"},"tool_response":{"stdout":"the quarterly falcon ledger moves through harbor nine tonight under seal","stderr":""}}'
+    stdin: '{"hook_event_name":"PostToolUse","session_id":"launched","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"''{{polispec}}-wall'' --folders ''{{scratch}}/state/wall/list'' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell ''/bin/bash'' -- ''x''"},"tool_response":{"stdout":"the quarterly falcon ledger moves through harbor nine tonight under seal","stderr":""}}'
     expect: { exit: 0, stdout_includes: ["updatedToolOutput"], stdout_excludes: ["falcon"] }
   - name: status
     run: ["{{polispec}}", "no-entry", "status", "--json"]

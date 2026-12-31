@@ -54,7 +54,7 @@ module Polispec
 
       def as_written(harness, raw)
         require_relative "../wall/hook"
-        return [raw, true] unless Wall.available? && Wall::HARNESSES.include?(harness) && raw.bytesize <= HookCommand::INPUT_LIMIT
+        return [raw, true] unless Wall::HARNESSES.include?(harness) && raw.bytesize <= HookCommand::INPUT_LIMIT
 
         Wall::Hook.ran(readable_input(raw))
       end
@@ -118,10 +118,17 @@ module Polispec
         lines = Shield.unloaded(ledger).map do |id, known, why|
           "POLISPEC: path entry #{id} does not load (#{why.to_s[0, 160]}); #{Notices::STATES[known]}. Tell the user and run polispec doctor."
         end
-        lines = [failed, *lines].compact
+        lines = [failed, *lines, wall_warning(ledger)].compact
         lines.empty? ? nil : lines.first(WARNINGS).join(" ")
       rescue StandardError, ScriptError => error
         "POLISPEC: the protected folders could not be checked (#{error.class}). Tell the user and run polispec doctor."
+      end
+
+      def wall_warning(ledger)
+        require_relative "../wall"
+        return nil if Wall.available? || Wall.closed(Shield.load(ledger).first).empty?
+
+        "POLISPEC: #{Wall::INSTALL_HINT}. Tell the user."
       end
     end
   end

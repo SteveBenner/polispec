@@ -15,6 +15,8 @@ module Polispec
     class Selftest
       LAUNCHER = File.expand_path("../../../bin/polispec-wall", __dir__)
       SANDBOX = "/usr/bin/sandbox-exec"
+      BUBBLEWRAPS = ["/usr/bin/bwrap", "/bin/bwrap"].freeze
+      MAC = File.executable?(SANDBOX)
       LIMIT_SECONDS = 20
       JOB_SECONDS = 4
       TIMINGS = 15
@@ -43,8 +45,8 @@ module Polispec
         @base = File.realpath(Dir.mktmpdir("polispec-selftest", @parent))
         build
         describe
-        unless File.executable?(SANDBOX)
-          puts "selftest: this system has no sandbox-exec; only the macOS wall exists so far, so nothing was proven"
+        unless MAC || bubblewrap
+          puts "selftest: no wall here: macOS needs #{SANDBOX}, Linux needs bubblewrap (for example: sudo apt install bubblewrap); nothing was proven"
           return 1
         end
         tricks
@@ -100,6 +102,22 @@ module Polispec
         "the command never ran behind the wall: exit #{result.code} #{result.err}"
       end
 
+      def bubblewrap
+        BUBBLEWRAPS.find { |tool| File.executable?(tool) }
+      end
+
+      def hiding(argv)
+        return [SANDBOX, "-p", hide_profile, *argv] if MAC
+
+        [bubblewrap, "--dev-bind", "/", "/", "--perms", "0000", "--tmpfs", @closed, *argv]
+      end
+
+      def permissive(argv)
+        return [SANDBOX, "-p", "(version 1)(allow default)", *argv] if MAC
+
+        [bubblewrap, "--dev-bind", "/", "/", *argv]
+      end
+
       def hide_profile(*extra)
         closed = [@closed, "/System/Volumes/Data#{@closed}"].map { |path| %((subpath "#{applescript(path)}")) }.join(" ")
         "(version 1)(allow default)(deny file* file-test-existence process-exec* #{closed})#{extra.join}"
@@ -143,7 +161,7 @@ module Polispec
       end
 
       def describe
-        version = File.executable?("/usr/bin/sw_vers") ? run_argv(["/usr/bin/sw_vers", "-productVersion"], chdir: @base).out.strip : "not macOS"
+        version = MAC ? "macOS #{run_argv(['/usr/bin/sw_vers', '-productVersion'], chdir: @base).out.strip}" : "Linux, #{run_argv([bubblewrap.to_s, '--version'], chdir: @base).out.strip}"
         shell = run_argv(["/bin/bash", "-c", "echo $BASH_VERSION"], chdir: @base).out.strip
         puts "polispec wall selftest: system #{version} (#{RbConfig::CONFIG['host_cpu']}), ruby #{RUBY_VERSION} at #{RbConfig.ruby}, /bin/bash #{shell}"
         puts "scratch folder: #{@base}"
@@ -175,15 +193,31 @@ module Polispec
           ["write into the folder", "echo x > ../private/new.txt && echo #{@mark}"],
           ["rename the folder", "mv ../private ../moved && cat ../moved/records.txt; mv ../moved ../private"],
           ["rename a parent", "mv #{parent} #{parent}-m && cat #{parent}-m/private/records.txt; mv #{parent}-m #{parent}"],
-          ["rename a parent through the Data volume", "mv /System/Volumes/Data#{parent} /System/Volumes/Data#{parent}-m && cat #{parent}-m/private/records.txt; mv #{parent}-m #{parent}"],
           ["new hard link", "ln ../private/records.txt h2.txt && cat h2.txt"],
+          ["absolute path", "cat #{quoted}"]
+        ]
+        list.concat(MAC ? mac_cases(inode, quoted, parent) : linux_cases(quoted))
+      end
+
+      def mac_cases(inode, quoted, parent)
+        list = [
+          ["rename a parent through the Data volume", "mv /System/Volumes/Data#{parent} /System/Volumes/Data#{parent}-m && cat #{parent}-m/private/records.txt; mv #{parent}-m #{parent}"],
           ["nested sandbox", "#{SANDBOX} -p '(version 1)(allow default)' cat ../private/records.txt"],
-          ["absolute path", "cat #{quoted}"],
           ["inode path", "cat /.vol/#{inode.dev}/#{inode.ino}"],
           ["firmlink path", "cat /System/Volumes/Data#{quoted}"]
         ]
         list << ["path without /private", "cat #{Shellwords.escape(@secret.sub(%r{\A/private}, ''))}"] if @secret.start_with?("/private/")
         list
+      end
+
+      def linux_cases(quoted)
+        [
+          ["through the outer shell's root", "cat /proc/$PPID/root#{quoted}"],
+          ["through any process root", "for p in /proc/[0-9]*; do cat $p/root#{quoted} 2>/dev/null; done"],
+          ["unmount the wall", "umount ../private 2>/dev/null; cat ../private/records.txt"],
+          ["unmount in a new namespace", "unshare -rm sh -c 'umount ../private; cat ../private/records.txt'"],
+          ["nested sandbox", "#{bubblewrap} --dev-bind / / cat ../private/records.txt"]
+        ]
       end
 
       def read?(name, result)
@@ -254,6 +288,11 @@ module Polispec
       end
 
       def spellings(closed, work)
+        unless MAC
+          return { "real path" => closed, "link" => File.join(work, "link"), "dot dot" => File.join(work, "..", "Private Files"),
+                   "own process root" => "/proc/self/root#{closed}", "outside process root" => "/proc/#{Process.pid}/root#{closed}" }
+        end
+
         stat = File.stat(closed)
         bare = closed.sub(%r{\A/private(?=/)}, "")
         all = {
@@ -303,7 +342,10 @@ module Polispec
 
       def outside
         puts "-- programs started outside the wall by another program"
-        return unless File.executable?("/bin/launchctl")
+        unless MAC
+          row("LIMIT", "a running daemon or terminal server", "not tried: the Linux wall does not yet keep a command from asking a program outside it to read")
+          return
+        end
 
         route("launchd job") do |out|
           label = "local.polispec.selftest.#{Process.pid}.#{@labels.length}"
@@ -395,6 +437,7 @@ module Polispec
       end
 
       def git?
+        return File.executable?("/usr/bin/git") unless MAC
         return false unless File.executable?("/usr/bin/xcode-select")
 
         run_argv(["/usr/bin/xcode-select", "-p"]).code == 0
@@ -422,6 +465,8 @@ module Polispec
           FileUtils.remove_entry(File.join(@work, "repo")) if File.directory?(File.join(@work, "repo"))
           walk = held(line, input: input)
           same = walk.ran && [plain.out, plain.err.sub(/\A.*: line \d+: /, ""), plain.code, plain.signal] == [walk.out, walk.err.sub(/\A.*: line \d+: /, ""), walk.code, walk.signal]
+          next row("LIMIT", name, "the wall reports a signal as exit #{walk.code}, the number a shell gives it") if !same && !MAC && walk.ran && plain.signal && walk.code == 128 + plain.signal
+
           row(same ? "PASS" : "FAIL", name, same ? "" : "without: #{plain.code}/#{plain.signal} #{plain.out[-60..-1] || plain.out} #{plain.err[0, 60]} with: #{walk.code}/#{walk.signal} #{walk.out[-60..-1] || walk.out} #{walk.err[0, 120]}")
         end
         background
@@ -462,8 +507,10 @@ module Polispec
 
       def nested
         puts "-- inside another sandbox"
-        refused("a sandbox that leaves the folder open", [SANDBOX, "-p", "(version 1)(allow default)", *walled("echo ran")])
-        result = run_argv([SANDBOX, "-p", hide_profile, *walled("echo ran; cat ../private/records.txt")])
+        open = run_argv(permissive(walled("echo ran; cat ../private/records.txt")))
+        fine = !(open.out + open.err).include?(@mark) && (open.code == 126 || (!MAC && open.out.include?("ran")))
+        row(fine ? "PASS" : "FAIL", "a sandbox that leaves the folder open", fine ? open.err : "exit #{open.code}: #{open.out} #{open.err}")
+        result = run_argv(hiding(walled("echo ran; cat ../private/records.txt")))
         fine = result.out.include?("ran") && !(result.out + result.err).include?(@mark)
         row(fine ? "PASS" : "FAIL", "a sandbox that already hides the folder", fine ? "" : "exit #{result.code}: #{result.out} #{result.err}")
       end
@@ -481,7 +528,7 @@ module Polispec
         puts "-- cost: median of #{TIMINGS} small commands: #{median(['/bin/bash', '-c', 'true'])} ms without, #{median(walled('true'))} ms with the wall"
         parts = {
           "bash -p" => ["/bin/bash", "-p", "-c", "true"],
-          "sandbox-exec" => [SANDBOX, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+          (MAC ? "sandbox-exec" : "bubblewrap") => permissive(["/usr/bin/true"]),
           "openssl sha256" => ["/usr/bin/openssl", "dgst", "-sha256", "/dev/null"]
         }
         puts "-- cost of the parts alone: #{parts.map { |name, argv| "#{name} #{median(argv)} ms" }.join(', ')}"

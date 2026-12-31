@@ -33,7 +33,7 @@ steps:
     expect: { decision: allow }
   - name: without-entry-posttool
     run: ["{{polispec}}", "hook", "posttool", "--harness", "claude"]
-    stdin: '{"hook_event_name":"PostToolUse","session_id":"before","cwd":"{{files}}","tool_name":"Bash","tool_input":{"command":"cat x"},"tool_response":{"stdout":"the quarterly falcon ledger moves through harbor nine tonight under seal","stderr":""}}'
+    stdin: '{"hook_event_name":"PostToolUse","session_id":"before","cwd":"{{files}}","tool_name":"Bash","tool_input":{"command":"''{{polispec}}-wall'' --folders ''{{scratch}}/state/wall/list'' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell ''/bin/bash'' -- ''cat x''"},"tool_response":{"stdout":"the quarterly falcon ledger moves through harbor nine tonight under seal","stderr":""}}'
     expect: { exit: 0, stdout_excludes: ["updatedToolOutput", "withheld"] }
   - name: add-entry
     run: ["sh", "-c", "printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && echo added"]
