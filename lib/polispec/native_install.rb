@@ -18,7 +18,7 @@ module Polispec
     HARNESSES = %w[claude codex].freeze
     SCOPES = %w[user project].freeze
     RULE_NAMES = %w[polispec.md polispec-stewardship.md].freeze
-    CLAUDE_EVENTS = { "PreToolUse" => "pretool", "PostToolUse" => "posttool", "PostToolUseFailure" => "posttool", "SessionStart" => "session", "SubagentStart" => "session" }.freeze
+    CLAUDE_EVENTS = { "PreToolUse" => "pretool", "PostToolUse" => "posttool", "PostToolUseFailure" => "posttool", "SessionStart" => "session", "SubagentStart" => "session", "UserPromptSubmit" => "prompt" }.freeze
     CODEX_EVENTS = [
       ["PreToolUse", "*", "pretool"],
       ["PostToolUse", "*", "posttool"],

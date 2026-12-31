@@ -19,6 +19,7 @@ self_dir=""
 deadline=8
 UNCHECKED="[POLISPEC] This output was withheld: it could not be checked for protected text. Only the owner of the folder decides. Do not look for another way."
 DOWN="[POLISPEC internal] guard unavailable; call denied. Run polispec doctor"
+PROMPT_DOWN="[POLISPEC internal] guard unavailable, so the files named with @ cannot be checked against the closed folders; send the prompt without them or run polispec doctor"
 if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
   stamp_iso() { TZ=UTC printf -v stamped '%(%Y-%m-%dT%H:%M:%SZ)T' -1; }
   stamp_seconds() { printf -v stamped '%(%s)T' -1; }
@@ -91,6 +92,10 @@ record_launcher() {
 deny_unavailable() {
   local decision=deny session=""
   if [ "$mode" != pretool ] || [ "$read_call" = 1 ]; then decision=pass; fi
+  if [ "$mode" = prompt ]; then
+    decision=pass
+    case "$input" in *@*) [ "$shielded" = 0 ] || decision=deny ;; esac
+  fi
   if [ "$mode" = pretool ] && [ "${shielded:-1}" = 1 ]; then decision=deny; fi
   if [[ $input =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then session="${BASH_REMATCH[1]}"; fi
   if [ "$shield_post" = 1 ]; then
@@ -102,6 +107,10 @@ deny_unavailable() {
   fi
   record_launcher "$1" "$decision"
   if [ "$decision" = pass ] || [ "$decision" = seen ]; then finish 0; fi
+  if [ "$mode" = prompt ]; then
+    printf '{"decision":"block","reason":"%s"}\n' "$PROMPT_DOWN"
+    finish 0
+  fi
   case "$harness" in
     claude | claude-code | codex)
       printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$DOWN"
@@ -155,12 +164,18 @@ input_limit=8388609
 if [ "$mode" = posttool ] && [ "$shielded" = 1 ]; then
   case "$harness" in claude | codex) shield_post=1; input_limit=33554433 ;; esac
 fi
+if [ "$mode" = prompt ]; then
+  [ "$harness" = claude ] || finish 0
+fi
 if command -v head >/dev/null 2>&1; then
   input="$(head -c "$input_limit" 2>/dev/null || true)"
 else
   IFS= read -r -d '' input || true
 fi
 input_read=1
+if [ "$mode" = prompt ]; then
+  case "$input" in *@*) ;; *) finish 0 ;; esac
+fi
 silent_tools=(todowrite todoread taskcreate taskupdate tasklist taskget taskstop exitplanmode enterplanmode askuserquestion toolsearch enterworktree exitworktree killshell killbash update_plan write edit multiedit notebookedit)
 open_ask_answered() {
   [ "$harness" = claude ] || return 1
@@ -268,7 +283,7 @@ code_phase=""
 code_env_re=$'(^|\n)(POLISPEC_CODE_[^\n]*|RPLUGIN_POLISPEC_POLISPEC_CODE_[^\n]*|POLISPEC_SPECS_[^\n]*|POLISPEC_HOME)(\n|$)'
 code_cwd_re='"cwd"[[:space:]]*:[[:space:]]*"[^"]+"'
 case "$mode" in
-  pretool | session | posttool) ;;
+  pretool | session | posttool | prompt) ;;
   code-pre | code-post | code-session | code-stop) code_phase="${mode#code-}" ;;
   *) finish 0 ;;
 esac
@@ -445,7 +460,7 @@ judge_attempt() {
   return 1
 }
 warm=0
-if [ "${POLISPEC_JUDGE:-on}" != off ] && [ "${BASH_VERSINFO[0]}" -ge 5 ]; then warm=1; fi
+if [ "${POLISPEC_JUDGE:-on}" != off ] && [ "${BASH_VERSINFO[0]}" -ge 5 ] && [ "$mode" != prompt ]; then warm=1; fi
 code_cold=""
 if [ -n "$code_phase" ]; then
   if code_env_set; then

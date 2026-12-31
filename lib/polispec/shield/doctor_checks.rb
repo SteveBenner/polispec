@@ -11,6 +11,7 @@ module Polispec
   module Shield
     module DoctorChecks
       POSTTOOL_COMMAND = /\bposttool\b/.freeze
+      PROMPT_COMMAND = /\bpolispec-guard"?\s+prompt\b/.freeze
       GUARD_COMMAND = /polispec-guard['"]?\s+posttool\b/.freeze
 
       private
@@ -79,7 +80,13 @@ module Polispec
           elsif !wired
             findings << finding(nil, "shield_posttool_missing", "no PostToolUse hook of #{harness} reaches polispec, so text of a protected folder is not withheld there").merge("severity" => "warn")
           end
+          check_shield_prompt(File.join(home, "settings.json"), findings) if harness == "claude" && wired
         end
+      end
+
+      def check_shield_prompt(path, findings)
+        wired, = claude_posttool(path, "UserPromptSubmit")
+        findings << finding(nil, "shield_prompt_missing", "no UserPromptSubmit hook of claude reaches polispec, so a file attached with @ is not judged; run polispec install --harness claude").merge("severity" => "warn") unless wired
       end
 
       def bounded_settings(path)
@@ -104,7 +111,7 @@ module Polispec
         [wired || text.match?(/^\[plugins\."polispec@[^"]*"\]\s*\n\s*enabled\s*=\s*true/), nil]
       end
 
-      def claude_posttool(path)
+      def claude_posttool(path, event = "PostToolUse")
         bytes, problem = bounded_settings(path)
         return [false, problem] unless bytes
 
@@ -114,10 +121,10 @@ module Polispec
         hooks = data["hooks"]
         return [false, "hooks in #{path} is not an object"] unless hooks.nil? || hooks.is_a?(Hash)
 
-        groups = Array(hooks && hooks["PostToolUse"]).grep(Hash)
-        commands = groups.flat_map { |group| Array(group["hooks"]).grep(Hash).map { |hook| hook["command"].to_s } }
         plugin = data["enabledPlugins"].is_a?(Hash) && data["enabledPlugins"].any? { |name, on| name.start_with?("polispec@") && on == true }
-        [plugin || commands.any? { |command| command.match?(GUARD_COMMAND) }, nil]
+        groups = Array(hooks && hooks[event]).grep(Hash)
+        commands = groups.flat_map { |group| Array(group["hooks"]).grep(Hash).map { |hook| hook["command"].to_s } }
+        [plugin || commands.any? { |command| command.match?(event == "PostToolUse" ? GUARD_COMMAND : PROMPT_COMMAND) }, nil]
       rescue JSON::ParserError
         [false, "#{path} is not valid JSON"]
       end

@@ -90,6 +90,17 @@ What is different behind the wall:
 
 Codex works differently, as described below.
 
+### Files attached to a prompt
+
+Claude Code puts a file into the conversation when a prompt names it as `@path`, without a tool call. polispec reads the prompt first (`UserPromptSubmit` hook). A prompt that names a path into a closed folder is not sent. An attached file outside the folder that holds protected text is sent, and the session is recorded as having met that text. While the index of a folder is not usable, a prompt that attaches a file is not sent. `polispec doctor` reports a missing hook as `shield_prompt_missing`.
+
+What this cannot see:
+
+- A picture that you paste or drag into the prompt, a selection that your editor sends, and a resource of an MCP server.
+- A command that you run yourself with `!`. Its output enters the conversation unchecked.
+- A file imported with `@path` inside `CLAUDE.md`, which Claude Code loads when the session starts.
+- Codex: a path named with `@` stays text, so Codex has to read the file in its sandbox, which denies the folder. A picture from the folder that you attach with the `@` picker, by pasting, or with `--image` reaches the model, and no hook sees it.
+
 ### Codex
 
 With Codex on a Mac, an agent can enter the folder, but it cannot list or read it. With Codex on Linux, an agent cannot enter, list, or read the folder. This was measured with `codex sandbox` of Codex 0.173.0 on a Mac and 0.177.4 on Linux.

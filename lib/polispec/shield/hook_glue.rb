@@ -13,6 +13,7 @@ module Polispec
     module HookGlue
       POST_LIMIT = Unchecked::LIMIT
       WARNINGS = 3
+      PROMPT_LIMIT = 4_194_304
 
       private
 
@@ -34,6 +35,28 @@ module Polispec
         warn "polispec: the result could not be checked (#{error.class})"
         unverified_read(raw) if raw
         1
+      end
+
+      def shield_prompt(args)
+        _harness, = parse_options(args)
+        @deadline = clock + HookCommand::HOOK_BUDGET
+        raw = $stdin.read(PROMPT_LIMIT + 1).to_s
+        raise Polispec::Error, "the prompt is over #{PROMPT_LIMIT} bytes" if raw.bytesize > PROMPT_LIMIT
+
+        output = Timeout.timeout(HookCommand::HOOK_BUDGET - 1) do
+          require_relative "prompt"
+          Shield::Prompt.new(raw, enforce: enforce_mode == "enforce").output
+        end
+        $stdout.write(output) if output
+        $stdout.flush
+        0
+      rescue StandardError, ScriptError => error
+        warn "polispec: the files named in the prompt could not be checked (#{error.class}: #{error.message[0, 200]})"
+        require_relative "prompt"
+        $stdout.write(Shield::Prompt.refusal("[POLISPEC] This prompt was not sent: the files it names with @ could not be checked against the closed folders. #{OWNER_STEP}")) if Shield.marked? && enforce_mode == "enforce"
+        0
+      ensure
+        flush_events
       end
 
       def closed_after_call(harness, raw)

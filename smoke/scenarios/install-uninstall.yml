@@ -48,7 +48,7 @@ steps:
     home: true
     expect:
       exit: 0
-      stdout_includes: ["echo foreign-hook", '"Read"', "polispec-guard' pretool --harness claude-code", "polispec-guard' session --harness claude-code", '"SessionStart"', '"SubagentStart"']
+      stdout_includes: ["echo foreign-hook", '"Read"', "polispec-guard' pretool --harness claude-code", "polispec-guard' session --harness claude-code", '"SessionStart"', '"SubagentStart"', "polispec-guard' prompt --harness claude-code", '"UserPromptSubmit"']
   - name: the claude install made an in-place backup of the settings
     run: [sh, -c, 'ls "$1/.claude"', sh, "{{project.wired}}"]
     expect:
@@ -88,7 +88,7 @@ steps:
     run: [grep, -c, "polispec-guard", "{{project.wired}}/.claude/settings.json"]
     expect:
       exit: 0
-      stdout_includes: ["5"]
+      stdout_includes: ["6"]
   - name: the real claude uninstall removes the marked hooks and the links and keeps the foreign hook
     run: ["{{polispec}}", uninstall, --harness, claude, --scope, project, --project, "{{project.wired}}"]
     home: true

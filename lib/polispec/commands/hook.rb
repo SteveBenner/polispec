@@ -78,7 +78,7 @@ module Polispec
       "deepseek" => ["{\"decision\":\"block\",\"reason\":\"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor\"}\n", 0]
     }.freeze
     OVERSIZE_REASON = "hook input exceeds 8 MiB; call denied. Split the change into smaller calls."
-    USAGE = "usage: polispec hook pretool|session|posttool --harness <claude|codex|hermes|pi|deepseek|antigravity>\n       polispec hook git <pre-commit|pre-push|reference-transaction|install|uninstall> [args...]"
+    USAGE = "usage: polispec hook pretool|session|posttool|prompt --harness <claude|codex|hermes|pi|deepseek|antigravity>\n       polispec hook git <pre-commit|pre-push|reference-transaction|install|uninstall> [args...]"
 
     def self.run(args)
       new.run(args)
@@ -90,6 +90,7 @@ module Polispec
 
       @subcommand = sub
       return posttool(args) if sub == "posttool"
+      return shield_prompt(args) if sub == "prompt"
 
       indexes = args.each_index.select { |index| args[index] == "--harness" }
       named = indexes.map { |index| args[index + 1].to_s }.select { |name| HARNESSES.include?(name) }.uniq
