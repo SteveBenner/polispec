@@ -9,6 +9,7 @@ require_relative "index"
 require_relative "seen"
 require_relative "formats"
 require_relative "decode"
+require_relative "media"
 
 module Polispec
   module Shield
@@ -21,8 +22,10 @@ module Polispec
       NOISE_FLOOR = 512
       NOISE_SAMPLE = 2048
       CONTROL_BYTES = "\x01-\x08\x0B\x0C\x0E-\x1F\x7F".b.freeze
-      SECONDS = 1.0
+      SECONDS = 4.5
+      WORK_BYTES = 64 * 1024 * 1024
       RUNS = 200_000
+      SHORTEST = 8
       DECODABLE = 16
       BASE64_RUN = %r{[A-Za-z0-9+/_-]{16,}={0,2}}.freeze
       HEX_RUN = /(?:\h\h){8,}/.freeze
@@ -32,6 +35,7 @@ module Polispec
         @indexes = folders.to_h { |folder| [folder, Index.for(folder)] }
         @deadline = nil
         @partial = false
+        @live = {}
       end
 
       def self.matched?(found)
@@ -55,6 +59,18 @@ module Polispec
       def restart(seconds = SECONDS)
         @deadline = Index.clock + seconds
         @partial = false
+        @worked = 0
+      end
+
+      def media(item)
+        restart unless @deadline
+        found = {}
+        return found if @indexes.empty?
+
+        [item.bytes, item.bytes.byteslice(0, item.extent)].uniq.each { |bytes| wholes(bytes, found) }
+        item.texts.each { |text| Scanner.merge(found, scan(text)) }
+        @partial = true if item.unread
+        found
       end
 
       def partial?
@@ -72,6 +88,7 @@ module Polispec
         until queue.empty?
           text, level, turned = queue.shift
           next if text.empty? || seen[text]
+          next if text.bytesize < SHORTEST && !text.start_with?("x", "\x1F".b)
 
           seen[text] = true
           taken += text.bytesize
@@ -80,6 +97,7 @@ module Polispec
             break
           end
 
+          spend(text.bytesize)
           check(text, found)
           break if @indexes.keys.all? { |folder| Scanner.matched?(found[folder]) }
 
@@ -94,6 +112,11 @@ module Polispec
         raise Unfinished, "the text could not be checked in time" if Index.clock > @deadline
       end
 
+      def spend(bytes)
+        @worked += bytes
+        raise Unfinished, "the text is too large to check" if @worked > WORK_BYTES
+      end
+
       def row(found, folder)
         found[folder] ||= { tokens: {}, runs: {}, whole: false }
       end
@@ -103,7 +126,7 @@ module Polispec
         wholes(bytes, found)
         text = Decode.clean(bytes)
         probe(text, found, Prints::TOKEN_KIND, :tokens) { |emit| Prints.each_token(text, &emit) }
-        probe(text, found, Prints::RUN_KIND, :runs) { |emit| Prints.each_run(text, &emit) } unless noise?(bytes)
+        runs(text, found) unless noise?(bytes)
       end
 
       def noise?(bytes)
@@ -112,6 +135,10 @@ module Polispec
 
         sample = [0, size / 2, size - NOISE_SAMPLE].map { |offset| bytes.byteslice([offset, 0].max, NOISE_SAMPLE).to_s }.join.b
         sample.count(CONTROL_BYTES) * 25 > sample.bytesize
+      end
+
+      def live(kind)
+        @live[kind] ||= @indexes.reject { |_, index| index.empty?(kind) }
       end
 
       def wholes(bytes, found)
@@ -126,9 +153,9 @@ module Polispec
         end
       end
 
-      def probe(_text, found, kind, slot)
-        live = @indexes.reject { |_, index| index.empty?(kind) }
-        return if live.empty?
+      def probe(text, found, kind, slot)
+        live = live(kind)
+        return if live.empty? || text.count("0-9") < Prints::TOKEN_DIGITS
 
         prefix = live.values.first.prefix(kind)
         count = 0
@@ -138,6 +165,31 @@ module Polispec
           value = Prints.number(prefix, piece)
           live.each { |folder, index| row(found, folder)[slot][value] = true if index.hit?(kind, value) }
         end)
+      end
+
+      def runs(text, found)
+        live = live(Prints::RUN_KIND)
+        return if live.empty?
+
+        prefix = live.values.first.prefix(Prints::RUN_KIND)
+        word_prefix = live.values.first.prefix(Prints::WORD_KIND)
+        words = Prints.words(text)
+        return if words.length < Prints::RUN
+
+        known = {}
+        streak = 0
+        words.each_with_index do |word, at|
+          late! if (at % 5000).zero?
+          held = known.fetch(word) do
+            value = Prints.number(word_prefix, word)
+            known[word] = live.values.any? { |index| index.hit?(Prints::WORD_KIND, value) }
+          end
+          streak = held ? streak + 1 : 0
+          next if streak < Prints::RUN
+
+          value = Prints.number(prefix, words[at - Prints::RUN + 1, Prints::RUN].join(" "))
+          live.each { |folder, index| row(found, folder)[:runs][value] = true if index.hit?(Prints::RUN_KIND, value) }
+        end
       end
 
       def decode(bytes, level, turned)
@@ -418,12 +470,27 @@ module Polispec
         remaining.each { |folder| hit(folder, :too_large) }
       end
 
+      def attached(path, size)
+        return nil if size > Media::LIMIT || !Media.signature?(File.binread(path, Media::HEAD_BYTES).to_s)
+
+        Media.read(File.binread(path))
+      end
+
+      def attachment(scanner, item)
+        @scanned += 1
+        found = scanner.media(item)
+        found.each { |folder, row| hit(folder, :leak_file) if Scanner.matched?(row) }
+        item.unread ? :too_large : nil
+      end
+
       def checked(scanner, folders, path)
         return nil unless File.file?(path)
         return nil if folders.any? { |folder| folder.inside?(path) }
         return :too_many if @scanned >= FILE_COUNT
 
         size = File.size(path)
+        item = attached(path, size)
+        return attachment(scanner, item) if item
         return :too_large if size > FILE_BYTES
         return :too_many if @total + size > TOTAL_BYTES
 

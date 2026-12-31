@@ -45,7 +45,7 @@ module Polispec
       end
 
       def check(data, folders, response)
-        report = Withhold.check(folders, response)
+        report = Withhold.check(folders, response, data["tool_name"])
         return nil unless report
 
         report.folders.each { |folder| Seen.record(session(data), folder.id, data["tool_name"], report.count) }

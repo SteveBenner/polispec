@@ -21,6 +21,7 @@ module Polispec
       RUN_KIND = 1
       TOKEN_KIND = 2
       WHOLE_KIND = 3
+      WORD_KIND = 4
       KEY_BYTES = 32
       WHOLE_FLOOR = 16
 
@@ -54,9 +55,12 @@ module Polispec
         Digest::SHA256.digest(prefix + value.b).unpack1("Q>") >> 2
       end
 
+      def words(text)
+        text.downcase.scan(/[[:alnum:]]+/)
+      end
+
       def each_run(text)
-        words = text.downcase.scan(/[[:alnum:]]+/)
-        words.each_cons(RUN) { |group| yield group.join(" ") }
+        words(text).each_cons(RUN) { |group| yield group.join(" ") }
       end
 
       def each_token(text)
@@ -77,7 +81,7 @@ module Polispec
     end
 
     class Index
-      VERSION = 1
+      VERSION = 2
       FILE_LIMIT = 20_000
       FILE_BYTES = 8 * 1024 * 1024
       TOTAL_BYTES = 256 * 1024 * 1024
@@ -90,7 +94,7 @@ module Polispec
       TOO_LARGE = "larger than 8 MB"
       TOO_MUCH = "beyond 256 MB together"
       LIMITED = [TOO_LARGE, TOO_MUCH].freeze
-      KINDS = { Prints::RUN_KIND => "runs", Prints::TOKEN_KIND => "tokens", Prints::WHOLE_KIND => "wholes" }.freeze
+      KINDS = { Prints::RUN_KIND => "runs", Prints::TOKEN_KIND => "tokens", Prints::WHOLE_KIND => "wholes", Prints::WORD_KIND => "words" }.freeze
 
       attr_reader :folder
 
@@ -168,7 +172,7 @@ module Polispec
       def status
         files = meta["files"]
         left = files.reject { |_, entry| entry[5].nil? }.map { |name, entry| { "file" => name, "why" => entry[5] } }
-        prints = KINDS.values.sum { |name| size_of(merged_path(name)) / 8 }
+        prints = KINDS.except(Prints::WORD_KIND).values.sum { |name| size_of(merged_path(name)) / 8 }
         prints += files.values.reject { |entry| entry[6] }.sum { |entry| entry[4] ? size_of(part_path(entry[4])) / 9 : 0 }
         {
           "id" => folder.id, "built" => built?, "complete" => complete?, "files" => files.length, "fingerprints" => prints,
@@ -347,6 +351,7 @@ module Polispec
         text = Formats.text(path, bytes)
         if text
           Prints.each_run(text) { |run| add(prints, Prints::RUN_KIND, run, run.count("0-9")) }
+          Prints.words(text).uniq.each { |word| add(prints, Prints::WORD_KIND, word, 0) }
           Prints.each_token(text) { |token| add(prints, Prints::TOKEN_KIND, token, token.count("0-9")) }
         end
         part = Prints.number(prefix(Prints::WHOLE_KIND), path).to_s(16)
@@ -372,7 +377,7 @@ module Polispec
           end
         end
         KINDS.each do |kind, name|
-          kept = tables[kind].reject { |_, packed| kind != Prints::WHOLE_KIND && packed / 8 > 3 && packed % 8 < 6 }.keys.sort
+          kept = tables[kind].reject { |_, packed| (kind == Prints::RUN_KIND || kind == Prints::TOKEN_KIND) && packed / 8 > 3 && packed % 8 < 6 }.keys.sort
           Shield.replace(merged_path(name), kept.pack("Q>*"))
         end
         data["files"].each_value { |entry| entry[6] = true }

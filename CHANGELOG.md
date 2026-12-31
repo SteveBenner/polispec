@@ -22,6 +22,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 - With `no-entry` active, more calls are refused: walks that follow links into a closed folder, paths built by a simple text substitution, directory walks written in code from above, `ls $(ls)` and `xargs` fed from above or from a list file, container mounts of a folder above, `locate` and `globstar` patterns, `lsattr -R`, and a helper agent whose prompt holds closed text and names an outside address.
 - While a folder is closed, `posttool` passes its output on for Claude Code and Codex, and a result that cannot be checked is withheld. The warm judge checks results up to 64 KiB and keeps the closed folder index in memory; a result passes only on an answer that names that call and that version.
+- Pictures and PDFs in results and sends are compared by digest and readable parts, not scanned as text. The index holds the folder's words too, so a large text is checked faster; it is rebuilt once.
 - Loosening: a git push from a session that read sensitive data gets no verdict when everything it sends was inspected and nothing matches. Before, it asked. The risk: facts that an agent rewrote in its own words can be pushed without a question. The inspection compares against the remote-tracking refs on disk, so a repository whose tracking refs were set by hand is inspected only from those refs on. A push that was not inspected in full asks as before.
 
 ### Fixed

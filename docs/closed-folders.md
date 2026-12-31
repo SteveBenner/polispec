@@ -61,6 +61,7 @@ polispec keeps keyed hashes of the folder's text, never the text itself: each ru
 
 - A result that holds the folder's text is withheld from the model, also when reversed, rot13, hex, base64, percent encoded, gzip, or zlib compressed. The session is recorded.
 - A call is refused when it can send data out, or writes a file outside the folder, and holds the text; when it can send data out and names or runs a local file that holds it; or when the session already met the text. A helper agent whose prompt holds the text and names an outside address counts as a send.
+- A picture in a result or in a sent file is compared by the digest of its bytes, and only its text chunks, comments, and bytes behind its end are scanned as text. This holds for the picture blocks of Claude's Read, of MCP results, and of Codex's `view_image` when the bytes are a PNG, JPEG, GIF, WebP, or BMP. A PDF is checked by digest, extracted text, and readable parts.
 - A file that cannot be checked to its end refuses the call that sends it: more than 2 MB in one file, more than 4 MB or 1000 files in one call, or a scan longer than four seconds.
 - A result that cannot be checked is withheld: the check crashes, runs out of time, cannot start, or the result is larger than 8 MB. When a module, the shelf, or the ledger cannot be read and the saved index is complete, the result is checked against it. When Ruby cannot start, this holds for Bash and Read results only; another result stays visible with a note not to use it.
 
@@ -92,7 +93,9 @@ A hook judges a call before it runs and reads its result afterwards. It is not a
 - `git status`, `git diff`, and `git commit -a` run above a closed folder that git tracks.
 - Reworded, summarized, translated, or retyped text. A number written with other separators than in the file, encryption, and any encoding not listed above.
 - A copy inside a `.zip`, `.tar.gz`, or other archive sent as one file.
-- A short secret without four digits, a word or name shorter than five words, and text in an image.
+- A short secret without four digits, and a word or name shorter than five words.
+- A picture of closed text, such as a screenshot or a scan. Nothing reads the text in a picture. A copy of a closed picture that was resized or saved again, and a closed picture printed as base64 text, are not recognized either.
+- Text in a document whose text is not stored plainly or with plain compression.
 - In a session that has not met the text, a program that opens an already leaked copy and sends it.
 - A result is withheld only after the call ran. Its effects, and anything it sent, have already happened.
 - Claude Code replaces a withheld result. Codex is given a block decision, which has not been proven to hide it. Other harnesses get the checks before a call only.
