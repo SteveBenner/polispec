@@ -169,7 +169,7 @@ module Polispec
 
       def runs(text, found)
         live = live(Prints::RUN_KIND)
-        return if live.empty?
+        return if live.empty? || text.bytesize < (Prints::RUN * 2) - 1
 
         prefix = live.values.first.prefix(Prints::RUN_KIND)
         word_prefix = live.values.first.prefix(Prints::WORD_KIND)

@@ -267,7 +267,7 @@ fi
 if [ -z "$bin" ] && [ -f "$self_dir/polispec" ] && [ -x "$self_dir/polispec" ]; then bin="$self_dir/polispec"; fi
 deadline="${POLISPEC_GUARD_DEADLINE:-8}"
 case "$deadline" in [1-9]) ;; *) deadline=8 ;; esac
-if [ "$shield_post" = 1 ] && [ "$deadline" -gt 6 ]; then deadline=6; fi
+if [ "$shield_post" = 1 ] && [ "$deadline" -gt 8 ]; then deadline=8; fi
 tool=""
 if [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then lower "${BASH_REMATCH[1]}"; tool="$lowered"; fi
 if [ "$mode" = pretool ]; then

@@ -1,0 +1,95 @@
+schema: polispec.smoke-scenario/v1
+unit: shield
+summary: "Ordinary results of 100 KB to 2 MB pass the result check, and folder text at the end of such a result is still withheld."
+fixture:
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Smoke fixture with no global rules.
+    paths/vault.yml: |
+      schema: polispec.module/v1
+      name: protected-folder
+      summary: Keeps a folder closed.
+      rules:
+        - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+  files:
+    VaultZq9Secret/notes/plan.txt: |
+      The quarterly falcon ledger moves through harbor nine tonight under seal.
+      Account reference QX-4471-9920-5518 belongs to the pelican trust.
+    work/call.rb: |
+      require "json"
+      require "digest"
+      guard, kind, size = ARGV
+      out = +""
+      i = 0
+      while out.bytesize < size.to_i
+        i += 1
+        seed = Digest::SHA256.digest("zq#{i}")
+        out << case kind
+               when "source" then "def handle_request_#{i}(payload, context_value)  # lib/service/handlers/request_#{i}.rb:#{i}\n  result = payload.fetch(:account_identifier_#{i % 97}) { context_value.default_for(#{i}) }\nend\n"
+               when "lock" then "  resolved \"https://registry.example.invalid/pkg-#{i}/-/pkg-#{i}-1.#{i % 13}.0.tgz##{Digest::SHA1.hexdigest(seed)}\"\n  integrity sha512-#{[Digest::SHA512.digest(seed)].pack("m0")}\n"
+               when "words" then "the report for week #{i} lists #{i * 7} orders and the team checked every one of them before noon\n"
+               when "blob" then [seed * 8].pack("m0") + "\n"
+               end
+      end
+      out << "The quarterly falcon ledger moves through harbor nine tonight under seal.\n" if ARGV[3] == "leak"
+      event = { "hook_event_name" => "PostToolUse", "session_id" => "s-#{kind}-#{size}-#{ARGV[3]}", "cwd" => Dir.pwd, "tool_name" => "mcp__ci__report", "tool_input" => {}, "tool_response" => { "content" => [{ "type" => "text", "text" => out }] } }
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      answer = IO.popen([guard, "posttool", "--harness", "claude-code"], "r+") { |io| io.write(JSON.generate(event)); io.close_write; io.read }
+      warn format("%s %s %.2f s", kind, size, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
+      puts answer.empty? ? "passed" : answer[/it holds text|could not be checked|[^\n]{0,200}/]
+    work/call.sh: |
+      cd "$(dirname "$0")" || exit 1
+      POLISPEC_BIN="$PWD/../link/polispec" exec ruby call.rb "$@"
+steps:
+  - name: add-entry
+    run: ["sh", "-c", "mkdir -p '{{files}}/link' && ln -sfn '{{polispec}}' '{{files}}/link/polispec' && printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && echo added"]
+    expect: { exit: 0, stdout_includes: ["added"] }
+    stop: true
+  - name: index
+    run: ["{{polispec}}", "no-entry", "index"]
+    expect: { exit: 0, stdout_includes: ["index complete"] }
+  - name: source-100-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "source", "100000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: source-500-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "source", "500000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: source-2000-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "source", "2000000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: source-1000-kb-with-folder-text-is-withheld
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "source", "1000000", "leak"]
+    expect: { exit: 0, stdout_includes: ["it holds text"] }
+  - name: lock-100-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "lock", "100000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: lock-500-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "lock", "500000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: lock-1000-kb-with-folder-text-is-withheld
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "lock", "1000000", "leak"]
+    expect: { exit: 0, stdout_includes: ["it holds text"] }
+  - name: words-100-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "words", "100000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: words-500-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "words", "500000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: words-2000-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "words", "2000000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: words-1000-kb-with-folder-text-is-withheld
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "words", "1000000", "leak"]
+    expect: { exit: 0, stdout_includes: ["it holds text"] }
+  - name: blob-100-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "blob", "100000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: blob-500-kb-passes
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "blob", "500000"]
+    expect: { exit: 0, stdout_includes: ["passed"] }
+  - name: blob-1000-kb-with-folder-text-is-withheld
+    run: ["sh", "{{files}}/work/call.sh", "{{tree}}/bin/polispec-guard", "blob", "1000000", "leak"]
+    expect: { exit: 0, stdout_includes: ["it holds text"] }

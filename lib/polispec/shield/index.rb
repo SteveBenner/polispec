@@ -19,6 +19,7 @@ module Polispec
       TOKEN_DIGITS = 4
       SPLIT = /[\s,;:|="'<>()\[\]{}`]+/.freeze
       SPLIT_PATHS = %r{[\s,;:|="'<>()\[\]\{\}`/?&#\\]+}.freeze
+      PATH_MARKS = %r{[/?&#\\]}.freeze
       RUN_KIND = 1
       TOKEN_KIND = 2
       WHOLE_KIND = 3
@@ -67,7 +68,7 @@ module Polispec
       def each_token(text)
         lower = text.downcase
         seen = {}
-        [SPLIT, SPLIT_PATHS].each do |separator|
+        (lower.match?(PATH_MARKS) ? [SPLIT, SPLIT_PATHS] : [SPLIT]).each do |separator|
           lower.split(separator).each do |chunk|
             next if chunk.length < TOKEN_LENGTH
 

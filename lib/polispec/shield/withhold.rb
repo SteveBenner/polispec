@@ -11,6 +11,8 @@ module Polispec
       DEPTH_LIMIT = 16
       NUMBER_DIGITS = 8
       SEAM = 2048
+      BYTES_PER_SECOND = 500_000.0
+      RESULT_SECONDS = 6.5
       INERT = /\A[A-Za-z0-9 \n.,_-]{0,7}\z/.freeze
 
       Report = Struct.new(:folders, :response, :count, :unfinished, :unindexed, keyword_init: true)
@@ -47,7 +49,7 @@ module Polispec
         return nil if blocks.empty? && strings.join("\n").b.match?(INERT)
 
         scanner = Scanner.new(folders)
-        scanner.restart
+        scanner.restart([Scanner::SECONDS + (strings.sum(&:bytesize) / BYTES_PER_SECOND), RESULT_SECONDS].min)
         total = {}
         rows = leaves.map do |signature, value|
           found = value.is_a?(String) ? scanner.scan(value) : scanner.media(value.last)
