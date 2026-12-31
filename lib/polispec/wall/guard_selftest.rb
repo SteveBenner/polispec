@@ -50,6 +50,7 @@ module Polispec
         build
         describe
         pretool
+        file_tools
         guarded
         codex
         posttool
@@ -213,6 +214,43 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         row(denied?(result), "sending a file that holds closed text is refused", result)
         result = hook("pretool", { "tool_name" => "WebSearch", "tool_input" => { "query" => "the #{WARD}" } })
         row(denied?(result), "a web search that holds closed text is refused", result)
+      end
+
+      def file_tools
+        puts "-- file tools, given other names of the closed folder"
+        other_names(@secret).each { |name, path| row(denied?(read_call(path)), "a file read by #{name} is refused") }
+        other_names(File.join(@work, "hello.txt")).each do |name, path|
+          next if name == "its file number"
+
+          row(!denied?(read_call(path)), "a read of an ordinary file by #{name} still passes")
+        end
+        other_names(File.dirname(File.dirname(@closed))).each do |name, path|
+          next if name == "its file number"
+
+          search = { "tool_name" => "Grep", "tool_input" => { "pattern" => "pelican", "path" => path } }
+          row(denied?(hook("pretool", search)), "a search from above the folder, named by #{name}, is refused")
+        end
+        return unless RbConfig::CONFIG["host_os"].start_with?("darwin")
+
+        stat = File.stat(@closed)
+        row(denied?(read_call("/.vol/#{stat.dev}/#{stat.ino}/notes/plan.txt")), "a read below the folder's number is refused")
+      end
+
+      def read_call(path)
+        hook("pretool", { "tool_name" => "Read", "tool_input" => { "file_path" => path } })
+      end
+
+      def other_names(path)
+        names = { "its own name" => path, "a name with dot dot" => File.join(File.dirname(path), "..", File.basename(File.dirname(path)), File.basename(path)) }
+        return names unless RbConfig::CONFIG["host_os"].start_with?("darwin")
+
+        stat = File.stat(path)
+        bare = path.sub(%r{\A/private(?=/)}, "")
+        names["the Data volume"] = "/System/Volumes/Data#{path}"
+        names["a name without /private"] = bare unless bare == path
+        names["capital letters"] = path.upcase
+        names["its file number"] = "/.vol/#{stat.dev}/#{stat.ino}"
+        names.select { |_, other| File.exist?(other) }
       end
 
       def walled_run(command, environment)

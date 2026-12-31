@@ -150,7 +150,10 @@ module Polispec
       end
 
       def reaches?(pattern, folder)
-        wanted = segments(pattern)
+        Shield.spellings(pattern).any? { |spelling| reached?(segments(spelling), folder) }
+      end
+
+      def reached?(wanted, folder)
         folder.roots.any? do |root|
           segments(root).each_with_index.all? do |part, index|
             next false if index >= wanted.length

@@ -505,6 +505,7 @@ module Polispec
         lines = +"folder #{@closed}\n"
         Guarded.paths(scratch["CLAUDE_PROJECT_DIR"]).each_pair { |kind, paths| paths.each { |item| lines << "#{kind} #{item}\n" } }
         file, digest = list("own", lines)
+        @full = [file, digest, lines.lines.length]
         walk = ->(command) { run_argv(walled(command, list: file, digest: digest)).out }
         own.held(walk.call(own.script(File.join(@work, "targets")))).each { |passed, name| OwnFiles.limit?(passed, name) ? row("LIMIT", name, "Linux cannot keep a file from being made where none is") : row(passed ? "PASS" : "FAIL", name) }
         OwnFiles.outside(plain, &walk).each { |passed, name| row(passed ? "PASS" : "FAIL", name) }
@@ -604,6 +605,7 @@ module Polispec
 
       def timing
         puts "-- cost: median of #{TIMINGS} small commands: #{median(['/bin/bash', '-c', 'true'])} ms without, #{median(walled('true'))} ms with the wall"
+        puts "-- cost with the #{@full[2]} list lines of a made-up configuration: #{median(walled('true', list: @full[0], digest: @full[1]))} ms" if @full
         parts = {
           "bash -p" => ["/bin/bash", "-p", "-c", "true"],
           (MAC ? "sandbox-exec" : "bubblewrap") => permissive(["/usr/bin/true"]),

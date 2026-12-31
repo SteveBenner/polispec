@@ -5,6 +5,7 @@
 require "json"
 require "digest"
 require "fileutils"
+require "rbconfig"
 require_relative "layers"
 require_relative "no_entry"
 require_relative "state"
@@ -45,28 +46,49 @@ module Polispec
       end
 
       def under?(candidate)
-        value = fold(candidate)
-        roots.any? do |root|
-          base = fold(root)
-          value == base || value.start_with?(base == "/" ? "/" : "#{base}/")
+        Shield.spellings(candidate).any? do |spelling|
+          value = fold(spelling)
+          roots.any? do |root|
+            base = fold(root)
+            value == base || value.start_with?(base == "/" ? "/" : "#{base}/")
+          end
         end
       end
 
       def inside?(absolute)
         lexical = File.expand_path(absolute)
         physical = Shield.physical(absolute)
-        under?(lexical) || under?(physical) || identity?(physical)
+        Shield.numbered?(lexical) || under?(lexical) || under?(physical) || identity?(physical)
       rescue ArgumentError
         false
       end
 
       def above?(absolute)
-        [File.expand_path(absolute), Shield.physical(absolute)].uniq.any? do |candidate|
+        all = roots.flat_map { |root| Shield.volume_names(root) }.uniq
+        [File.expand_path(absolute), Shield.physical(absolute)].uniq.flat_map { |path| Shield.spellings(path) }.uniq.any? do |candidate|
           base = fold(candidate.end_with?("/") ? candidate : "#{candidate}/")
-          roots.any? { |root| fold(root) != fold(candidate) && fold(root).start_with?(base) }
+          all.any? { |root| fold(root) != fold(candidate) && fold(root).start_with?(base) } || holder?(candidate)
         end
       rescue ArgumentError
         false
+      end
+
+      def holder?(candidate)
+        stat = Shield.mac? && Shield.stat(candidate)
+        return false unless stat && stat.directory?
+
+        roots.any? do |root|
+          above = root
+          found = false
+          PARENT_LIMIT.times do
+            break if above == "/" || found
+
+            above = File.dirname(above)
+            other = Shield.stat(above)
+            found = !other.nil? && other.ino == stat.ino && other.dev == stat.dev
+          end
+          found
+        end
       end
 
       def identity?(absolute)
@@ -95,6 +117,30 @@ module Polispec
     Result = Struct.new(:actions, :folders, :failure, :findings, :standing)
 
     module_function
+
+    DATA_VOLUME = "/System/Volumes/Data"
+    MAC = RbConfig::CONFIG["host_os"].start_with?("darwin")
+
+    def mac?
+      MAC
+    end
+
+    def spellings(path)
+      return [path] unless mac? && (path == DATA_VOLUME || path.start_with?("#{DATA_VOLUME}/"))
+
+      [path, path == DATA_VOLUME ? "/" : path[DATA_VOLUME.length..-1]]
+    end
+
+    def volume_names(root)
+      return [root] unless mac?
+
+      plain = spellings(root).last
+      [plain, "#{DATA_VOLUME}#{plain}"]
+    end
+
+    def numbered?(path)
+      mac? && path.start_with?("/.vol/")
+    end
 
     def state_dir
       File.join(State.home, "shield")
