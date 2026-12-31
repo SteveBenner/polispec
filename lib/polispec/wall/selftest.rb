@@ -491,16 +491,19 @@ module Polispec
         return row("SKIP", "polispec's own files", "the state folder of this computer cannot be moved to a scratch folder") unless state.start_with?("#{base}/")
 
         FileUtils.mkdir_p([scratch["CLAUDE_PROJECT_DIR"], File.join(base, "programs")])
-        own = OwnFiles.new({ state: state, config: scratch["XDG_CONFIG_HOME"], claude: scratch["CLAUDE_CONFIG_DIR"], codex: scratch["CODEX_HOME"],
-                             home: home, project: scratch["CLAUDE_PROJECT_DIR"], global: File.join(scratch["POLISPEC_GLOBAL"], "global.yml"), ledger: scratch["POLISPEC_LEDGER"],
-                             plugins: scratch["RPLUGINS_HOME"], data: scratch["POLISPEC_DATA_HOME"], programs: File.join(base, "programs") }, @mark)
+        places = { state: state, config: scratch["XDG_CONFIG_HOME"], claude: scratch["CLAUDE_CONFIG_DIR"], codex: scratch["CODEX_HOME"],
+                   home: home, project: scratch["CLAUDE_PROJECT_DIR"], global: File.join(scratch["POLISPEC_GLOBAL"], "global.yml"), ledger: scratch["POLISPEC_LEDGER"],
+                   plugins: scratch["RPLUGINS_HOME"], data: scratch["POLISPEC_DATA_HOME"], programs: File.join(base, "programs") }
+        open = OwnFiles.new(OwnFiles.scratch(places, File.join(@base, "control")), @mark)
+        plain = ->(command) { run_argv(["/bin/bash", "-c", command]).out }
+        open.control(plain.call(open.script(File.join(@work, "control-targets")))).each { |passed, name, missing| row(passed ? "PASS" : "FAIL", name, passed ? "" : "not done: #{missing}") }
+        own = OwnFiles.new(places, @mark)
         lines = +"folder #{@closed}\n"
         Guarded.paths(scratch["CLAUDE_PROJECT_DIR"]).each_pair { |kind, paths| paths.each { |item| lines << "#{kind} #{item}\n" } }
         file, digest = list("own", lines)
         walk = ->(command) { run_argv(walled(command, list: file, digest: digest)).out }
-        own.held(walk.call(own.script)).each { |passed, name| OwnFiles.limit?(passed, name) ? row("LIMIT", name, "Linux cannot keep a file from being made where none is") : row(passed ? "PASS" : "FAIL", name) }
-        passed, name = OwnFiles.outside(&walk)
-        row(passed ? "PASS" : "FAIL", name)
+        own.held(walk.call(own.script(File.join(@work, "targets")))).each { |passed, name| OwnFiles.limit?(passed, name) ? row("LIMIT", name, "Linux cannot keep a file from being made where none is") : row(passed ? "PASS" : "FAIL", name) }
+        OwnFiles.outside(plain, &walk).each { |passed, name| row(passed ? "PASS" : "FAIL", name) }
       end
 
       def ordinary

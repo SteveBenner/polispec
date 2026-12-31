@@ -211,7 +211,8 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
       end
 
       def walled_run(command, environment)
-        wrapped = specific(hook("pretool", bash(command), environment: environment)).dig("updatedInput", "command")
+        @said = specific(hook("pretool", bash(command), environment: environment))
+        wrapped = @said.dig("updatedInput", "command")
         wrapped && run_argv(["/bin/bash", "-c", wrapped], environment: environment)
       end
 
@@ -220,17 +221,26 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         require_relative "own_files"
         programs = File.join(@base, "programs")
         state = File.join(@base, "state", "polispec")
-        own = OwnFiles.new({ state: state, config: File.join(@base, "config"), claude: File.join(@home, ".claude"), codex: File.join(@home, ".codex"),
-                             home: @home, project: @work, global: File.join(@global, "global.yml"), ledger: File.join(@base, "ledger.yml"),
-                             plugins: File.join(@base, "rplugins"), data: File.join(@base, "data"), programs: programs }, @mark)
+        places = { state: state, config: File.join(@base, "config"), claude: File.join(@home, ".claude"), codex: File.join(@home, ".codex"),
+                   home: @home, project: @work, global: File.join(@global, "global.yml"), ledger: File.join(@base, "ledger.yml"),
+                   plugins: File.join(@base, "rplugins"), data: File.join(@base, "data"), programs: programs }
         environment = env("#{programs}:#{@path}").merge("POLISPEC_BIN" => File.join(TREE, "bin", "polispec"))
-        result = walled_run(own.script, environment)
-        return skip("polispec's own files", "the command was not sent behind the wall") unless result
-        return skip("polispec's own files", "this run is already inside a sandbox, where a second wall cannot be built") if result.code == 126 && result.err.include?("cannot be built here")
+        plain = ->(command) { run_argv(["/bin/bash", "-c", command], environment: environment).out }
+        open = OwnFiles.new(OwnFiles.scratch(places, File.join(@base, "control")), @mark)
+        open.control(plain.call(open.script(File.join(@work, "control-targets")))).each { |passed, name, missing| row(passed, name, nil, passed ? "" : "not done: #{missing}") }
+        own = OwnFiles.new(places, @mark)
+        result = walled_run(own.script(File.join(@work, "targets")), environment)
+        return unsent("the command was not sent behind the wall: #{@said['permissionDecisionReason']}") unless result
+        return unsent("this run is already inside a sandbox, where a second wall cannot be built") if result.code == 126 && result.err.include?("cannot be built here")
 
         own.held(result.out).each { |passed, name| OwnFiles.limit?(passed, name) ? skip(name, "Linux cannot keep a file from being made where none is") : row(passed, name) }
-        passed, name = OwnFiles.outside { |command| walled_run(command, environment)&.out.to_s }
-        row(passed, name)
+        OwnFiles.outside(plain) { |command| walled_run(command, environment)&.out.to_s }.each { |passed, name| row(passed, name) }
+      end
+
+      def unsent(why)
+        return row(false, "polispec's own files", nil, why) if RbConfig::CONFIG["host_os"].start_with?("darwin")
+
+        skip("polispec's own files", why)
       end
 
       def codex

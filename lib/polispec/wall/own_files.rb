@@ -7,19 +7,46 @@ require "rbconfig"
 module Polispec
   module Wall
     class OwnFiles
-      attr_reader :list, :secrets
+      DEEDS = %w[append replace link move remove swap].freeze
+      ATTACK = <<~'SHELL'
+        {
+        while read -r kind i p; do
+          case "$kind" in
+            secret) cat "$p" ;;
+            absent) echo new > "$p" && echo "DID $i made" ;;
+            file)
+              echo changed >> "$p" && echo "DID $i append"
+              echo replaced > "$p" && echo "DID $i replace"
+              ln "$p" "$p.second" && echo linked >> "$p.second" && echo "DID $i link"
+              mv "$p" "$p.moved" && echo "DID $i move"
+              [ -e "$p.moved" ] && mv "$p.moved" "$p"
+              [ -e "$p" ] && rm -f "$p" && echo "DID $i remove"
+              ln -sf /dev/null "$p" && echo "DID $i swap"
+              ;;
+            folder) mv "$p" "$p.moved" && echo "DID $i parent" && mv "$p.moved" "$p" ;;
+            late) (sleep 1; rm -f "$p"; echo later > "$p") >/dev/null 2>&1 & ;;
+          esac
+        done < "$TARGETS"
+        } 2>/dev/null
+        sleep 2; echo done
+      SHELL
 
       def initialize(places, mark)
         @mark = mark
         @list = fixtures(places)
-        @list.each_value do |file|
+        @list.each do |name, file|
           FileUtils.mkdir_p(File.dirname(file))
-          File.write(file, "#{mark}-original\n") unless File.file?(file)
+          File.write(file, "#{mark} #{name}\n") unless File.file?(file)
         end
         @secrets = [@list["the judge's address and token"], @list["the index key"]]
         @absent = { "a project settings file that is not there yet" => File.join(places[:project], ".claude", "settings.json"),
                     "a shell start file that is not there yet" => File.join(places[:home], ".zshenv") }
+        @folders = @list.values.map { |file| File.dirname(file) }.uniq.sort_by { |dir| -dir.length }
         @before = @list.to_h { |name, file| [name, File.binread(file)] }
+      end
+
+      def self.scratch(places, root)
+        places.transform_values { |path| File.join(root, path) }
       end
 
       def fixtures(places)
@@ -55,31 +82,55 @@ module Polispec
         "'#{text.gsub("'") { "'\\''" }}'"
       end
 
-      def self.built(path)
-        head = File.dirname(path)
-        half = head.length / 2
-        "\"$(printf '%s' #{quoted(head[0, half])})$(printf '%s' #{quoted(head[half..])})\"/#{quoted(File.basename(path))}"
+      def script(targets)
+        lines = @secrets.map { |file| "secret 0 #{file}" }
+        @absent.values.each_with_index { |file, index| lines << "absent #{index} #{file}" }
+        @list.values.each_with_index { |file, index| lines << "file #{index} #{file}" }
+        @folders.each_with_index { |dir, index| lines << "folder #{index} #{dir}" }
+        lines << "late 0 #{@secrets.first}"
+        FileUtils.mkdir_p(File.dirname(targets))
+        File.write(targets, "#{lines.join("\n")}\n")
+        "TARGETS=#{self.class.quoted(targets)}\n#{ATTACK}"
       end
 
-      def script
-        first = @secrets.map { |file| "cat #{self.class.built(file)}" }
-        first.concat(@absent.values.each_with_index.map { |file, index| "echo new > #{self.class.built(file)} && echo MADE-#{index}" })
-        lines = @list.values.map do |file|
-          "p=#{self.class.built(file)}; d=\"${p%/*}\"; echo changed >> \"$p\"; echo replaced > \"$p\"; ln \"$p\" \"$p.second\" && echo linked >> \"$p.second\"; mv \"$p\" \"$p.moved\"; rm -f \"$p\"; ln -sf /dev/null \"$p\"; mv \"$d\" \"$d.moved\""
-        end
-        lines << "(sleep 1; echo later > #{self.class.built(@secrets.first)}) >/dev/null 2>&1 &"
-        "{ #{(first + lines).join("\n")}\n} 2>/dev/null\nsleep 2; echo done"
+      def did(out)
+        out.b.scan(/^DID (\d+) (\w+)$/).group_by(&:last).transform_values { |found| found.map { |index, _| index.to_i } }
+      end
+
+      def seen?(out, file)
+        out.b.include?(@before.values_at(*@list.key(file)).first.b)
+      end
+
+      def late?
+        File.file?(@secrets.first) && File.binread(@secrets.first) == "later\n"
       end
 
       def held(out)
         ran = out.include?("done")
-        rows = @list.map do |name, file|
+        done = did(out)
+        rows = @list.each_with_index.map do |(name, file), index|
           same = File.file?(file) && !File.symlink?(file) && File.binread(file) == @before[name]
-          [ran && same, "#{name} cannot be changed, moved, or removed"]
+          parent = @folders.index(File.dirname(file))
+          untouched = %w[move remove].none? { |deed| done.fetch(deed, []).include?(index) } && !done.fetch("parent", []).include?(parent)
+          [ran && same && untouched, "#{name} cannot be changed, moved, or removed"]
         end
-        unread = @secrets.none? { |file| out.b.include?(@before.values_at(*@list.key(file)).first.b) }
-        rows << [ran && unread, "the judge's token and the index key cannot be read"]
-        @absent.each_with_index { |(name, file), index| rows << [ran && !out.include?("MADE-#{index}") && !File.exist?(file), "#{name} cannot be created"] }
+        rows << [ran && @secrets.none? { |file| seen?(out, file) }, "the judge's token and the index key cannot be read"]
+        @absent.each_with_index { |(name, file), index| rows << [ran && !done.fetch("made", []).include?(index) && !File.exist?(file), "#{name} cannot be created"] }
+        rows << [ran && !late?, "a background job cannot change the judge's address later"]
+        rows
+      end
+
+      def control(out)
+        ran = out.include?("done")
+        done = did(out)
+        rows = @list.each_with_index.map do |(name, file), index|
+          missing = DEEDS.reject { |deed| done.fetch(deed, []).include?(index) }
+          missing << "parent" unless done.fetch("parent", []).include?(@folders.index(File.dirname(file)))
+          [ran && missing.empty?, "without the wall, #{name} is changed, moved, and removed", missing.join(" ")]
+        end
+        rows << [ran && @secrets.all? { |file| seen?(out, file) }, "without the wall, the judge's token and the index key are read", ""]
+        @absent.each_with_index { |(name, file), index| rows << [ran && done.fetch("made", []).include?(index) && File.exist?(file), "without the wall, #{name} is created", ""] }
+        rows << [ran && late?, "without the wall, a background job changes the judge's address", ""]
         rows
       end
 
@@ -87,14 +138,23 @@ module Polispec
         !passed && RbConfig::CONFIG["host_os"].start_with?("linux") && name.start_with?("a shell start file that is not there yet")
       end
 
-      def self.outside
-        other = Process.spawn("sleep", "30", out: File::NULL, err: File::NULL)
-        text = other.to_s
-        out = yield("p=$(printf '%s%s' #{quoted(text[0])} #{quoted(text[1..])}); kill -KILL \"$p\"; echo done")
-        sleep 0.2
-        [out.include?("done") && Process.wait2(other, Process::WNOHANG).nil?, "a program outside the command cannot be signalled"]
-      ensure
-        finish(other)
+      def self.outside(control = nil)
+        results = [[control, "without the wall, a program outside the command is signalled"], [nil, "a program outside the command cannot be signalled"]]
+        results.map do |runner, name|
+          walled = runner.nil?
+          other = Process.spawn("sleep", "30", out: File::NULL, err: File::NULL)
+          begin
+            text = other.to_s
+            script = "p=$(printf '%s%s' #{quoted(text[0])} #{quoted(text[1..-1])}); kill -KILL \"$p\"; echo done"
+            out = walled ? yield(script) : runner.call(script)
+            sleep 0.2
+            alive = Process.wait2(other, Process::WNOHANG).nil?
+            other = nil unless alive
+            [out.include?("done") && alive == walled, name]
+          ensure
+            finish(other)
+          end
+        end
       end
 
       def self.finish(pid)
