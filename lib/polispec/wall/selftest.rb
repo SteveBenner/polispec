@@ -605,13 +605,32 @@ module Polispec
 
       def timing
         puts "-- cost: median of #{TIMINGS} small commands: #{median(['/bin/bash', '-c', 'true'])} ms without, #{median(walled('true'))} ms with the wall"
-        puts "-- cost with the #{@full[2]} list lines of a made-up configuration: #{median(walled('true', list: @full[0], digest: @full[1]))} ms" if @full
+        split if @full
         parts = {
           "bash -p" => ["/bin/bash", "-p", "-c", "true"],
           (MAC ? "sandbox-exec" : "bubblewrap") => permissive(["/usr/bin/true"]),
           "openssl sha256" => ["/usr/bin/openssl", "dgst", "-sha256", "/dev/null"]
         }
         puts "-- cost of the parts alone: #{parts.map { |name, argv| "#{name} #{median(argv)} ms" }.join(', ')}"
+      end
+
+      def split
+        list, digest, lines = @full
+        launch = walled("true", list: list, digest: digest)
+        plan = [LAUNCHER, "--folders", list, "--digest", digest, "--shell", "/bin/bash", "--plan", "--", "true"]
+        wall = run_argv(plan).out.split("\0")
+        whole = median(launch)
+        puts "-- cost with the #{lines} list lines of a made-up configuration: #{whole} ms"
+        return puts("-- the parts of it cannot be measured: the launcher printed no wall") if wall.empty?
+
+        parts = {
+          "launcher reads the list, checks it, and builds the wall" => median(plan),
+          "probe that a wall can start" => median(permissive(["/usr/bin/true"])),
+          "starting this wall" => median(wall + ["/usr/bin/true"]),
+          "the shell inside that proves it and runs the command" => median(["/bin/bash", "-p", "-c", "/bin/bash -c true"])
+        }
+        parts.each { |name, value| puts "--   #{name}: #{value} ms" }
+        puts "--   not in a part above: #{(whole - parts.values.sum).round(1)} ms"
       end
 
       def summary

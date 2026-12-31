@@ -190,7 +190,7 @@ if [ "${1:-}" = --inside ]; then
   start "$shell" "$level" "$command"
 fi
 
-list="" digest="" shell="" record="" enterable=""
+list="" digest="" shell="" record="" enterable="" plan=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --folders) list="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
@@ -198,6 +198,7 @@ while [ "$#" -gt 0 ]; do
     --shell) shell="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
     --record) record="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
     --enterable) enterable="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
+    --plan) plan=1; shift ;;
     --) shift; break ;;
     *) refuse "the call of the wall has an unknown argument" ;;
   esac
@@ -311,44 +312,56 @@ if [ -z "$tool" ]; then
   done <<<"$(/usr/bin/stat -f '%d/%i' "${reals[@]}" 2>/dev/null)"
 
   quoted() {
-    local text="$1"
-    text=${text//\\/\\\\}
-    text=${text//\"/\\\"}
-    printf '"%s"' "$text"
+    q=${1//\\/\\\\}
+    q=${q//\"/\\\"}
+    q="\"$q\""
   }
 
   profile="(version 1)(allow default)"
-  literals=""
+  literals="" chained="$newline"
   literal_chain() {
     local above="$1"
-    literals="$literals (literal $(quoted "$above"))"
-    while above="${above%/*}" && [ -n "$above" ]; do
-      literals="$literals (literal $(quoted "$above"))"
+    while [ -n "$above" ]; do
+      case "$chained" in *"$newline$above$newline"*) return 0 ;; esac
+      chained="$chained$above$newline"
+      quoted "$above"
+      literals="$literals (literal $q)"
+      above="${above%/*}"
     done
   }
+  both() {
+    other_name "$1"
+    quoted "$1"
+    pair="(subpath $q)"
+    quoted "$other"
+    pair="$pair (subpath $q)"
+  }
   for path in "${walled[@]}"; do
-    other_name "$path"
-    profile="$profile(deny file* file-test-existence process-exec* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+    both "$path"
+    profile="$profile(deny file* file-test-existence process-exec* $pair)"
     literal_chain "$path"
     literal_chain "$other"
   done
   for path in "${keep[@]+"${keep[@]}"}"; do
-    other_name "$path"
-    profile="$profile(deny file-write* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+    both "$path"
+    profile="$profile(deny file-write* $pair)"
     literal_chain "$path"
     literal_chain "$other"
   done
   for path in "${open[@]+"${open[@]}"}"; do
-    other_name "$path"
-    profile="$profile(allow file-write* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+    both "$path"
+    profile="$profile(allow file-write* $pair)"
   done
   for path in "${secret[@]+"${secret[@]}"}"; do
-    other_name "$path"
-    profile="$profile(deny file-read* file-write* (subpath $(quoted "$path")) (subpath $(quoted "$other")))"
+    both "$path"
+    profile="$profile(deny file-read* file-write* $pair)"
   done
   for path in "${socket[@]+"${socket[@]}"}"; do
     other_name "$path"
-    profile="$profile(deny network-outbound (remote unix-socket (subpath $(quoted "$path"))) (remote unix-socket (subpath $(quoted "$other"))))"
+    quoted "$path"
+    pair="(remote unix-socket (subpath $q))"
+    quoted "$other"
+    profile="$profile(deny network-outbound $pair (remote unix-socket (subpath $q)))"
   done
   profile="$profile(deny process-exec* (literal \"/usr/bin/crontab\") (literal \"/usr/bin/at\") (literal \"/usr/bin/batch\") (literal \"/usr/bin/profiles\") (literal \"/usr/bin/sfltool\"))"
   profile="$profile(deny signal)(allow signal (target same-sandbox))"
@@ -363,6 +376,11 @@ else
     done
   done
   bubble "${reals[@]}"
+fi
+
+if [ -n "$plan" ]; then
+  printf '%s\0' "${wall[@]}"
+  exit 0
 fi
 
 case "$0" in
@@ -382,7 +400,7 @@ if [ -n "$enterable" ]; then
   esac
   [ "$wanted" != "$(pwd -P)" ] || exit 1
   check='builtin cd -P -- "$1" 2>/dev/null && [ "$(pwd -P)" = "$1" ] && printf %s "$1"'
-  probe=("${wall[@]}")
+  probe=("$sandbox" -p "(version 1)(allow default)")
   [ -z "$tool" ] || probe=("$tool" --unshare-pid --dev-bind / / --proc /proc)
   if "${probe[@]}" /usr/bin/true >/dev/null 2>&1; then
     exec "${wall[@]}" /bin/bash -p -c "$check" polispec-wall "$wanted"
@@ -393,7 +411,7 @@ if [ -n "$enterable" ]; then
   done
   exec /bin/bash -p -c "$check" polispec-wall "$wanted"
 fi
-probe=("${wall[@]}")
+probe=("$sandbox" -p "(version 1)(allow default)")
 [ -z "$tool" ] || probe=("$tool" --unshare-pid --dev-bind / / --proc /proc)
 if trouble="$("${probe[@]}" /usr/bin/true 2>&1)"; then
   [ -z "$tool" ] || exec "${wall[@]}" /bin/bash -p "$self" --inside moved "$shell" "$level" "$command" "${records[@]}" 7>&1 8>&2 9<&0 </dev/null >/dev/null 2>&1
