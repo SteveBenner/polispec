@@ -70,7 +70,7 @@ The examples use `~/private`. Put your folder in its place.
 
 ## Prove that it works
 
-Both commands make their own invented folder and leave yours alone. Each takes a few minutes and ends with a line of counts. The count of `failed` must be 0.
+Both commands make their own invented folder and leave yours alone. Each can take a few minutes and ends with a line of counts. The count of `failed` must be 0.
 
 ```sh
 polispec no-entry selftest
