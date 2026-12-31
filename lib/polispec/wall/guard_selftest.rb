@@ -61,6 +61,7 @@ module Polispec
         unindexed
         broken
         without_ruby
+        foreign_gems
         closing
         summary
       ensure
@@ -502,6 +503,22 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         row(refuses?(result), "pretool refuses without Ruby", result)
         result = hook("posttool", shell_result("cat hello.txt", "#{@mark}\n"), environment: bare)
         row(withheld?(result), "posttool withholds without Ruby", result)
+      end
+
+      def foreign_gems
+        puts "-- gem paths of another Ruby in the environment"
+        gems = File.join(@base, "other-gems")
+        library = File.join(gems, "gems", "json-99.0.0", "lib")
+        FileUtils.mkdir_p([library, File.join(gems, "specifications")])
+        File.write(File.join(gems, "specifications", "json-99.0.0.gemspec"), "Gem::Specification.new do |s|\n  s.name = \"json\"\n  s.version = \"99.0.0\"\n  s.summary = \"x\"\n  s.authors = [\"x\"]\nend\n")
+        File.write(File.join(library, "json.rb"), "this is not ) Ruby\n")
+        other = env.merge("GEM_HOME" => gems, "GEM_PATH" => gems, "RUBYLIB" => library)
+        result = hook("pretool", bash("cat hello.txt"), environment: other)
+        row(result.code == 0 && !denied?(result) && specific(result).dig("updatedInput", "command").to_s.include?("polispec-wall"), "the guard still judges a call with another Ruby's gem paths", result)
+        result = hook("pretool", { "tool_name" => "Read", "tool_input" => { "file_path" => @secret } }, environment: other)
+        row(denied?(result), "a read in the closed folder is refused with those paths", result)
+        result = run_argv([File.join(TREE, "bin", "polispec"), "version"], environment: other)
+        row(result.code == 0 && result.out.include?("polispec"), "the polispec command starts with those paths", result)
       end
 
       def skip(name, why)

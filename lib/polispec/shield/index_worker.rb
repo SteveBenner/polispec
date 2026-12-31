@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # frozen_string_literal: true
 
+require_relative "../process_setup"
 require_relative "../../polispec"
 require_relative "index"
 

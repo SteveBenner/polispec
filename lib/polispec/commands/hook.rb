@@ -181,7 +181,8 @@ module Polispec
       state = @explain_state || { "actions" => [], "documents" => [] }
       trusted = state["ledger"] ? trusted_declaration(state["ledger"], state["cwd"], state["baseline"], input) : nil
       {
-        "verdict" => verdict ? verdict.level.to_s : "allow", **Shield::Notices.field(@judged["standing"]),
+        "verdict" => verdict ? verdict.level.to_s : "allow"
+      }.merge(Shield::Notices.field(@judged["standing"])).merge(
         "rule_id" => verdict ? verdict.rule_id : nil,
         "reason" => verdict ? verdict.reason : nil,
         "governed" => @judged["governed"] == true,
@@ -194,7 +195,7 @@ module Polispec
           end
           { "class" => action.action_class, "server" => action.env_hint["server"], "operation" => action.env_hint["operation"], "declared" => declared }
         end
-      }
+      )
     end
 
     def flush_events

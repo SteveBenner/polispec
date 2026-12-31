@@ -625,10 +625,10 @@ module Polispec
 
         parts = {
           "launcher reads the list, checks it, and builds the wall" => median(plan),
-          **(MAC ? {} : { "probe that a wall can start" => median(permissive(["/usr/bin/true"])) }),
           "starting this wall" => median(wall + ["/usr/bin/true"]),
           "the shell inside that proves it and runs the command" => median(["/bin/bash", "-p", "-c", "/bin/bash -c true"])
         }
+        parts["probe that a wall can start"] = median(permissive(["/usr/bin/true"])) unless MAC
         parts.each { |name, value| puts "--   #{name}: #{value} ms" }
         puts "--   not in a part above: #{(whole - parts.values.sum).round(1)} ms"
       end
