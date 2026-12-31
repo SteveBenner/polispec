@@ -53,18 +53,29 @@ if [ "${1:-}" = --inside ]; then
   start "$shell" "$level" "$command"
 fi
 
-list="" digest="" shell=""
+list="" digest="" shell="" record="" enterable=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --folders) list="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
     --digest) digest="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
     --shell) shell="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
+    --record) record="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
+    --enterable) enterable="${2:-}"; shift 2 || refuse "the call of the wall is incomplete" ;;
     --) shift; break ;;
     *) refuse "the call of the wall has an unknown argument" ;;
   esac
 done
-[ "$#" -eq 1 ] || refuse "the call of the wall needs exactly one command"
-command="$1"
+if [ -n "$enterable" ]; then
+  [ "$#" -eq 0 ] || refuse "the call of the wall has an unknown argument"
+  command=""
+else
+  [ "$#" -eq 1 ] || refuse "the call of the wall needs exactly one command"
+  command="$1"
+fi
+if [ -n "$record" ]; then
+  export __polispec_record="$record"
+  command="trap 'pwd -P >| \"\$__polispec_record\"' EXIT$newline$command"
+fi
 level="$SHLVL"
 case "$shell" in /*) ;; *) refuse "no shell was named" ;; esac
 [ -x "$shell" ] || refuse "the shell $shell cannot be run"
@@ -166,6 +177,25 @@ case "$0" in
   /*) self="$0" ;;
   *) self="$PWD/$0" ;;
 esac
+if [ -n "$enterable" ]; then
+  if [ -L "$enterable" ] || [ ! -f "$enterable" ]; then /bin/rm -f "$enterable"; exit 1; fi
+  wanted=""
+  IFS= read -r -d '' -n 4096 wanted <"$enterable"
+  /bin/rm -f "$enterable"
+  wanted="${wanted%"$newline"}"
+  case "$wanted" in
+    *[[:cntrl:]]*) exit 1 ;;
+    /*) ;;
+    *) exit 1 ;;
+  esac
+  [ "$wanted" != "$(pwd -P)" ] || exit 1
+  check='builtin cd -P -- "$1" 2>/dev/null && [ "$(pwd -P)" = "$1" ] && printf %s "$1"'
+  if "$sandbox" -p "$profile" /usr/bin/true >/dev/null 2>&1; then
+    exec "$sandbox" -p "$profile" /bin/bash -p -c "$check" polispec-wall "$wanted"
+  fi
+  if open_way "${records[@]}"; then exit 1; fi
+  exec /bin/bash -p -c "$check" polispec-wall "$wanted"
+fi
 if trouble="$("$sandbox" -p "$profile" /usr/bin/true 2>&1)"; then
   exec "$sandbox" -p "$profile" /bin/bash -p "$self" --inside "$shell" "$level" "$command" "${records[@]}"
   refuse "the wall could not be started"

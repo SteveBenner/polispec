@@ -24,10 +24,11 @@ module Polispec
           return 1
         end
 
-        output = withholding(harness, raw, raw.bytesize > HookCommand::INPUT_LIMIT)
+        plain, wrapped = as_written(harness, raw)
+        output = withholding(harness, plain, raw.bytesize > HookCommand::INPUT_LIMIT, wrapped)
         $stdout.write(output) if output
         $stdout.flush
-        observe(harness, raw.byteslice(0, HookCommand::INPUT_LIMIT + 1))
+        observe(harness, plain.byteslice(0, HookCommand::INPUT_LIMIT + 1))
         0
       rescue StandardError, ScriptError => error
         warn "polispec: the result could not be checked (#{error.class})"
@@ -39,8 +40,9 @@ module Polispec
         return nil unless Exfil::POSTTOOL_HARNESSES.include?(harness)
 
         @deadline = clock + HookCommand::HOOK_BUDGET
-        output = withholding(harness, raw, false)
-        observe(harness, raw)
+        plain, wrapped = as_written(harness, raw)
+        output = withholding(harness, plain, false, wrapped)
+        observe(harness, plain)
         answer = output ? "withheld\n#{output}" : "clean\n"
         [0, "checked #{Polispec.version} #{Digest::SHA256.hexdigest(raw.b)} #{answer}"]
       rescue StandardError, ScriptError => error
@@ -50,10 +52,17 @@ module Polispec
         flush_events
       end
 
-      def withholding(harness, raw, oversize)
+      def as_written(harness, raw)
+        require_relative "../wall/hook"
+        return [raw, true] unless Wall.available? && Wall::HARNESSES.include?(harness) && raw.bytesize <= HookCommand::INPUT_LIMIT
+
+        Wall::Hook.ran(readable_input(raw))
+      end
+
+      def withholding(harness, raw, oversize, wrapped)
         Timeout.timeout(HookCommand::HOOK_BUDGET - 1) do
           require_relative "post"
-          Shield::Post.new(harness, readable_input(raw), oversize: oversize, enforce: enforce_mode == "enforce").output
+          Shield::Post.new(harness, readable_input(raw), oversize: oversize, enforce: enforce_mode == "enforce", wrapped: wrapped).output
         end
       end
 

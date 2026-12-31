@@ -4,11 +4,13 @@
 
 require "json"
 require_relative "withhold"
+require_relative "../wall"
 
 module Polispec
   module Shield
     class Post
-      def initialize(harness, raw, oversize:, enforce:)
+      def initialize(harness, raw, oversize:, enforce:, wrapped: true)
+        @wrapped = wrapped
         @harness = harness
         @raw = raw
         @oversize = oversize
@@ -16,7 +18,9 @@ module Polispec
       end
 
       def output
-        folders, unknown = Shield.result_folders(ledger)
+        loaded = ledger
+        folders, unknown = Shield.result_folders(loaded)
+        return unchecked(JSON.parse(@raw)) if !@wrapped && !Wall.closed(Shield.load(loaded).first).empty?
         return nil if folders.empty? && !unknown
 
         data = JSON.parse(@raw)

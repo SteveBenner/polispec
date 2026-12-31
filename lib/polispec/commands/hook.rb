@@ -299,6 +299,7 @@ module Polispec
       @exfil = exfil_check(adapter, input)
       output = judge(adapter, input, options)
       output = exfil_compose(adapter, input, output)
+      output = walled(adapter, input, output)
       output = noticed(adapter, input, output)
       @judgment = record_judgment(adapter, input, started, output)
       note_ask(input)
@@ -416,6 +417,23 @@ module Polispec
       Exfil::Outcome.new(verdict: Exfil.unavailable(error.class.name), commit: nil)
     end
 
+    def walled(adapter, input, output)
+      return output if Array(@closed).empty? || (@judged["mode"] || enforce_mode) != "enforce"
+
+      require_relative "../wall/hook"
+      folders = Wall.closed(@closed)
+      return output if folders.empty? || !(Wall.available? || RUBY_PLATFORM.include?("darwin"))
+
+      decision = Wall::Hook.apply(adapter.name.to_s, input, output, folders)
+      return decision.output unless decision.denial
+
+      verdict = Verdict.new(level: "deny", rule_id: Wall::RULE_ID, reason: decision.denial)
+      @judged["mode"] = "enforce"
+      @judged["governed"] = true
+      @judged["verdict"] = verdict
+      adapter.render(verdict)
+    end
+
     def exfil_compose(adapter, input, output)
       outcome = @exfil
       return output unless outcome
@@ -525,6 +543,7 @@ module Polispec
         actions.concat(unparsed)
         actions.concat(sourced)
         shield = Shield.pretool(input, calls, cwd, ledger, explain: @explain == true)
+        @closed = shield.folders
         note_shield(shield)
         return refuse_shield(adapter, shield.failure, ledger) if shield.failure
 
