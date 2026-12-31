@@ -17,8 +17,8 @@ module Polispec
       RUN = 5
       TOKEN_LENGTH = 8
       TOKEN_DIGITS = 4
-      SPLIT = /[\s,;:|="'<>()\[\]{}`]+/.freeze
-      SPLIT_PATHS = %r{[\s,;:|="'<>()\[\]\{\}`/?&#\\]+}.freeze
+      CHUNK = /[^\s,;:|="'<>()\[\]{}`]{#{TOKEN_LENGTH},}/.freeze
+      CHUNK_PATHS = %r{[^\s,;:|="'<>()\[\]\{\}`/?&#\\]{#{TOKEN_LENGTH},}}.freeze
       PATH_MARKS = %r{[/?&#\\]}.freeze
       RUN_KIND = 1
       TOKEN_KIND = 2
@@ -68,9 +68,9 @@ module Polispec
       def each_token(text)
         lower = text.downcase
         seen = {}
-        (lower.match?(PATH_MARKS) ? [SPLIT, SPLIT_PATHS] : [SPLIT]).each do |separator|
-          lower.split(separator).each do |chunk|
-            next if chunk.length < TOKEN_LENGTH
+        (lower.match?(PATH_MARKS) ? [CHUNK, CHUNK_PATHS] : [CHUNK]).each do |long|
+          lower.scan(long) do |chunk|
+            next if chunk.count("0-9") < TOKEN_DIGITS
 
             token = chunk.gsub(/[^[:alnum:]]/, "")
             next if token.length < TOKEN_LENGTH || seen[token] || token.count("0-9") < TOKEN_DIGITS

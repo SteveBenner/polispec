@@ -36,6 +36,7 @@ module Polispec
         @deadline = nil
         @partial = false
         @live = {}
+        @known = {}
       end
 
       def self.matched?(found)
@@ -176,19 +177,28 @@ module Polispec
         words = Prints.words(text)
         return if words.length < Prints::RUN
 
-        known = {}
-        streak = 0
-        words.each_with_index do |word, at|
-          late! if (at % 5000).zero?
-          held = known.fetch(word) do
+        held = lambda do |at|
+          word = words[at]
+          @known.fetch(word) do
             value = Prints.number(word_prefix, word)
-            known[word] = live.values.any? { |index| index.hit?(Prints::WORD_KIND, value) }
+            @known[word] = live.values.any? { |index| index.hit?(Prints::WORD_KIND, value) }
           end
-          streak = held ? streak + 1 : 0
-          next if streak < Prints::RUN
+        end
+        done = 0
+        (Prints::RUN - 1).step(words.length - 1, Prints::RUN).each_with_index do |anchor, count|
+          late! if (count % 1000).zero?
+          next if anchor < done || !held.call(anchor)
 
-          value = Prints.number(prefix, words[at - Prints::RUN + 1, Prints::RUN].join(" "))
-          live.each { |folder, index| row(found, folder)[:runs][value] = true if index.hit?(Prints::RUN_KIND, value) }
+          first = anchor
+          first -= 1 while first > done && held.call(first - 1)
+          last = anchor
+          last += 1 while last + 1 < words.length && held.call(last + 1)
+          (first + Prints::RUN - 1).upto(last) do |at|
+            late! if (at % 1000).zero?
+            value = Prints.number(prefix, words[at - Prints::RUN + 1, Prints::RUN].join(" "))
+            live.each { |folder, index| row(found, folder)[:runs][value] = true if index.hit?(Prints::RUN_KIND, value) }
+          end
+          done = last + 2
         end
       end
 
