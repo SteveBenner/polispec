@@ -892,6 +892,8 @@ module Polispec
       end
 
       def clean_tracked?(root, abs)
+        return false if GitSafe.held?
+
         rel = abs == root ? "." : abs.delete_prefix("#{root}/")
         tracked, listed = Open3.capture2(PolicySource::GIT_ENV, "git", "-C", root, "ls-files", "-z", "--", rel, err: File::NULL)
         return false unless listed.success? && !tracked.empty?

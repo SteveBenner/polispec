@@ -541,7 +541,20 @@ module Polispec
       no
     end
 
+    def checked_out_links(top)
+      out, status = git(top, "ls-files", "-s", "-z")
+      return [] unless status.success?
+
+      out.split("\0").filter_map do |row|
+        match = row.match(/\A160000 ([0-9a-f]+) 0\t(.+)\z/m)
+        head = match && git_ok(File.join(top, match[2]), "rev-parse", "HEAD").to_s.strip
+        [match[2], match[1], head] if head && !head.empty? && head != match[1]
+      end
+    end
+
     def gitlink_changes(top, scope)
+      return checked_out_links(top) if GitSafe.held? && scope == %w[diff]
+
       out, status = git(top, *scope, "--raw", "--no-renames", "-z", "--ignore-submodules=none")
       return [] unless status.success?
 

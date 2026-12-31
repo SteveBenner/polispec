@@ -8,10 +8,13 @@ require "open3"
 require "rbconfig"
 require "securerandom"
 require "tmpdir"
+require_relative "git_selftest"
 
 module Polispec
   module Wall
     class GuardSelftest
+      include GitSelftest
+
       TREE = File.expand_path("../../..", __dir__)
       STOCK_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
       LIMIT_SECONDS = 40
@@ -50,6 +53,8 @@ module Polispec
         guarded
         codex
         posttool
+        git_programs
+        start_files
         unindexed
         broken
         without_ruby
@@ -141,7 +146,7 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
 
       def hook(mode, payload, tree: TREE, environment: env, harness: "claude-code")
         @sessions += 1
-        event = { "pretool" => "PreToolUse", "posttool" => "PostToolUse" }.fetch(mode)
+        event = { "pretool" => "PreToolUse", "posttool" => "PostToolUse", "session" => "SessionStart" }.fetch(mode)
         body = { "hook_event_name" => event, "session_id" => "guard-#{@sessions}", "cwd" => @work }.merge(payload)
         run_argv([File.join(tree, "bin", "polispec-guard"), mode, "--harness", harness], input: JSON.generate(body), environment: environment)
       end

@@ -113,6 +113,8 @@ module Polispec
       private
 
       def dirty(root)
+        return [] if GitSafe.held?
+
         out = Code.git(root, "status", "--porcelain", "-z", "--untracked-files=all").to_s
         out.split("\0").map { |entry| entry[3..-1] }.compact
       end

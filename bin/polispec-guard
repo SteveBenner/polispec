@@ -180,6 +180,7 @@ if [ "$shielded" = 1 ]; then
   PATH="$safe_path$loose_path"
   PATH="${PATH%:}"
   export PATH GEM_PATH=/nonexistent
+  . "$self_dir/../lib/polispec/wall/git_held.sh" || exit 1
 fi
 input_limit=8388609
 if [ "$mode" = posttool ] && [ "$shielded" = 1 ]; then

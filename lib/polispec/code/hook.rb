@@ -262,7 +262,7 @@ module Polispec
         files = session.data["files"].dup
         if root
           start = session.start_sha.to_s
-          changed = start.empty? ? [] : Code.git(root, "diff", "--name-only", "-z", start).to_s.split("\0")
+          changed = start.empty? || GitSafe.held? ? [] : Code.git(root, "diff", "--name-only", "-z", start).to_s.split("\0")
           untracked = Code.git(root, "ls-files", "-o", "--exclude-standard", "-z").to_s.split("\0")
           extra = (changed + untracked) - Array(session.data["dirty_at_start"])
           files += extra.map { |relative| File.join(root, relative) }
