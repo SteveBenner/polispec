@@ -47,6 +47,7 @@ module Polispec
         build
         describe
         pretool
+        codex if RbConfig::CONFIG["host_os"].include?("darwin")
         posttool
         unindexed
         broken
@@ -137,11 +138,11 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         nil
       end
 
-      def hook(mode, payload, tree: TREE, environment: env)
+      def hook(mode, payload, tree: TREE, environment: env, harness: "claude-code")
         @sessions += 1
         event = { "pretool" => "PreToolUse", "posttool" => "PostToolUse" }.fetch(mode)
         body = { "hook_event_name" => event, "session_id" => "guard-#{@sessions}", "cwd" => @work }.merge(payload)
-        run_argv([File.join(tree, "bin", "polispec-guard"), mode, "--harness", "claude-code"], input: JSON.generate(body), environment: environment)
+        run_argv([File.join(tree, "bin", "polispec-guard"), mode, "--harness", harness], input: JSON.generate(body), environment: environment)
       end
 
       def bash(command)
@@ -206,6 +207,25 @@ allow_once_log: #{JSON.generate(File.join(@base, 'allow_once.jsonl'))}
         row(denied?(result), "sending a file that holds closed text is refused", result)
         result = hook("pretool", { "tool_name" => "WebSearch", "tool_input" => { "query" => "the #{WARD}" } })
         row(denied?(result), "a web search that holds closed text is refused", result)
+      end
+
+      def codex
+        puts "-- Codex shell commands, which run in Codex's own sandbox on a Mac"
+        result = codex_call("denied", [@closed])
+        row(result.code == 0 && result.out.strip.empty?, "a Codex command is left to Codex when its profile denies the folder", result)
+        result = codex_call("open", [])
+        row(denied?(result) && result.out.include?("permission profile"), "a Codex command is refused when its profile does not deny it", result)
+      end
+
+      def codex_call(name, denied)
+        log = File.join(@base, "codex-#{name}.jsonl")
+        entries = [{ "path" => { "type" => "special", "value" => { "kind" => "root" } }, "access" => "read" }]
+        entries += denied.map { |dir| { "path" => { "type" => "path", "path" => dir }, "access" => "deny" } }
+        profile = { "type" => "managed", "file_system" => { "type" => "restricted", "entries" => entries }, "network" => "restricted" }
+        rows = [{ "type" => "session_meta", "payload" => { "cli_version" => "0.173.0" } },
+                { "type" => "turn_context", "payload" => { "turn_id" => "turn", "cwd" => @work, "permission_profile" => profile } }]
+        File.write(log, rows.map { |item| "#{JSON.generate(item)}\n" }.join)
+        hook("pretool", bash("cat hello.txt").merge("transcript_path" => log, "turn_id" => "turn", "tool_use_id" => "call", "permission_mode" => "default"), harness: "codex")
       end
 
       def posttool

@@ -3,7 +3,7 @@
 
 module Polispec
   module Harness
-    Input = Struct.new(:tool_name, :tool_input, :cwd, :session_id, :agent_type, :event, :permission_mode, keyword_init: true)
+    Input = Struct.new(:tool_name, :tool_input, :cwd, :session_id, :agent_type, :event, :permission_mode, :transcript_path, :turn_id, :tool_use_id, keyword_init: true)
 
     class Base
       SHELL_TOOLS = %w[Bash bash shell exec_command terminal local_shell run_command execute_command Monitor].freeze

@@ -36,8 +36,21 @@ module Polispec
         walled = !Wall.closed(folders).empty?
         findings << finding(nil, "shield_wall_missing", Wall::INSTALL_HINT) if walled && !Wall.available?
         findings << finding(nil, "shield_wall_daemons", Wall::DAEMON_LIMIT).merge("severity" => "warn") if walled && Wall.available? && !File.executable?(Wall::TOOLS.first)
+        check_shield_codex(folders, findings) if walled && Wall.native_codex?("codex")
       rescue StandardError => error
         findings << finding(nil, "shield_unreadable", "#{error.class}: #{error.message}")
+      end
+
+      def check_shield_codex(folders, findings)
+        require_relative "../wall/codex_profile"
+        path = Wall::CodexProfile.config_path
+        return unless File.directory?(File.dirname(path))
+
+        findings << finding(nil, "shield_codex_entry", Wall::CodexProfile::STANCE).merge("severity" => "warn")
+        plan = Wall::CodexProfile.plan_for(Wall::CodexProfile.read(path), Wall.closed(folders).flat_map(&:roots).uniq, Wall::CodexProfile.recorded)
+        return if plan.changes.empty? && !plan.manual
+
+        findings << finding(nil, "shield_codex_profile", "the Codex permission profile in #{path} does not deny every closed folder, so Codex shell commands are refused; run polispec install --harness codex at your own terminal").merge("severity" => "warn")
       end
 
       def check_shield_folder(folder, findings)

@@ -93,6 +93,9 @@ module Polispec
             session_id: values["session_id"] || values["sessionId"],
             agent_type: values["agent_type"] || values["agentType"],
             permission_mode: values["permission_mode"],
+            transcript_path: values["transcript_path"],
+            turn_id: values["turn_id"],
+            tool_use_id: values["tool_use_id"],
             event: event.to_s.empty? ? "PreToolUse" : event.to_s
           )
         rescue JSON::ParserError => error

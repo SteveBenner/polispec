@@ -5,6 +5,7 @@
 require "json"
 require_relative "../wall"
 require_relative "permissions"
+require_relative "codex_sandbox"
 
 module Polispec
   module Wall
@@ -29,10 +30,16 @@ module Polispec
         specific = data["hookSpecificOutput"].is_a?(Hash) ? data["hookSpecificOutput"] : {}
         return output_of(output) if specific["permissionDecision"] == "deny"
         return refused(UNSUPPORTED) if UNWRAPPABLE.include?(name) || !HARNESSES.include?(harness)
+        return native(input, output, folders) if Wall.native_codex?(harness)
 
         wrap(harness, input, data, specific, folders)
       rescue Polispec::Error, SystemCallError, JSON::ParserError, ArgumentError => error
         refused("a folder is closed and the wall could not be prepared: #{error.is_a?(Polispec::Error) ? error.message : error.class}")
+      end
+
+      def native(input, output, folders)
+        said = CodexSandbox.refusal(input, folders)
+        said ? refused(said) : output_of(output)
       end
 
       def output_of(output)
@@ -97,9 +104,10 @@ module Polispec
         words.length == 3 && words[1].match?(/\A-l?c\z/) ? [words[0], words[1], wrapped] : ["/bin/bash", "-c", wrapped]
       end
 
-      def ran(raw)
+      def ran(harness, raw)
         data = JSON.parse(raw)
         return [raw, true] unless data.is_a?(Hash) && Shield::Command.shell?(data["tool_name"].to_s)
+        return [raw, true] if Wall.native_codex?(harness)
 
         tool_input = data["tool_input"]
         key = tool_input.is_a?(Hash) && %w[command cmd script].find { |item| tool_input[item] }

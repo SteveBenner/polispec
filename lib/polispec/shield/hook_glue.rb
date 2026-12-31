@@ -56,7 +56,7 @@ module Polispec
         require_relative "../wall/hook"
         return [raw, true] unless Wall::HARNESSES.include?(harness) && raw.bytesize <= HookCommand::INPUT_LIMIT
 
-        Wall::Hook.ran(readable_input(raw))
+        Wall::Hook.ran(harness, readable_input(raw))
       end
 
       def withholding(harness, raw, oversize, wrapped)

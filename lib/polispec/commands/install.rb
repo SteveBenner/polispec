@@ -7,6 +7,7 @@ require_relative "../changes"
 require_relative "../directive_install"
 require_relative "../exfil"
 require_relative "../exfil/classifier"
+require_relative "../wall"
 
 module Polispec
   class InstallCommand
@@ -42,11 +43,26 @@ module Polispec
         end
       end
       options[:json] ? puts(JSON.generate(plans.map(&:to_h))) : plans.each { |plan| report(plan, options[:dry_run]) }
+      codex_deny(options) if status.zero? && options[:harnesses].include?("codex")
       choose_classifier(options) if self.class::VERB == "install" && status.zero?
       status
     end
 
     private
+
+    def codex_deny(options)
+      return unless Wall.native_codex?("codex")
+
+      require_relative "../wall/codex_profile"
+      out = options[:json] ? $stderr : $stdout
+      if self.class::VERB == "uninstall"
+        Wall::CodexProfile.offer(dry_run: options[:dry_run], out: out, wanted: [])
+      else
+        Wall::CodexProfile.offer(dry_run: options[:dry_run], out: out)
+      end
+    rescue Polispec::Error, SystemCallError => error
+      warn "polispec: the Codex permission profile could not be checked: #{error.message}"
+    end
 
     def record_change(plan, before)
       Changes.record(kind: "install", subject: { "harness" => plan.harness, "scope" => plan.scope }, epoch_before: before)

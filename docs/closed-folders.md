@@ -70,7 +70,7 @@ The separate data-loss guard (`polispec.exfil`) runs in the same hook. The stric
 
 ## The wall: shell commands run with the folder hidden
 
-Reading a command's text cannot catch every disguise of a path, so while a folder is closed every Claude Code and Codex shell command also runs with the folder hidden by the operating system: `sandbox-exec` on macOS, `bubblewrap` on Linux (`sudo apt install bubblewrap`). Where no wall can be built, shell commands are refused. `polispec no-entry selftest` proves the wall on your computer, and `polispec no-entry selftest --guard` proves that the hook refuses and withholds when it is allowed, broken, or left without Ruby.
+Reading a command's text cannot catch every disguise of a path, so while a folder is closed every Claude Code shell command, and every Codex shell command on Linux, also runs with the folder hidden by the operating system: `sandbox-exec` on macOS, `bubblewrap` on Linux (`sudo apt install bubblewrap`). Where no wall can be built, shell commands are refused. `polispec no-entry selftest` proves the wall on your computer, and `polispec no-entry selftest --guard` proves that the hook refuses and withholds when it is allowed, broken, or left without Ruby.
 
 What is different behind the wall:
 
@@ -83,7 +83,24 @@ What is different behind the wall:
 - Claude Code checks your allow rules against the rewritten command, so it may ask more often. Your deny and ask rules for Bash still apply to the command as you wrote it.
 - `Monitor`, typing into a running Codex shell, and shell commands of other harnesses are refused.
 
-Codex is limited. Its shell commands run only when Codex is set never to ask for approval, and are refused when your Codex exec rules forbid or prompt for any command, because the rewritten command would pass both by. With Codex's own sandbox on, every command is refused on macOS. Neither setup is proven on a real Codex.
+On Linux, Codex is limited. Its shell commands run only when Codex is set never to ask for approval, and are refused when your Codex exec rules forbid or prompt for any command, because the rewritten command would pass both by. Codex on a Mac works differently, as described below. Neither is proven on a real Codex with the wall.
+
+### Codex on a Mac
+
+With Codex on a Mac, an agent can enter the folder, but it cannot list or read it.
+
+macOS does not let a second sandbox start inside Codex's own, so polispec does not wrap Codex commands there. Codex's sandbox hides the folder:
+
+1. Run `polispec install --harness codex` at your own terminal. It shows the change to Codex's `config.toml` as a diff: one `"<folder>" = "deny"` line per closed folder in the filesystem table of the active permission profile, and, where no profile of your own is active, a profile named `polispec` that extends `:workspace` or `:read-only`. A `sandbox_mode` line replaces every profile, so the diff removes it. Type `deny` to accept. The old file is kept as `config.toml.before-polispec`.
+2. Start a new Codex session, with Codex 0.173.0 or later.
+
+While a folder is closed, a Codex shell command is refused unless the session record of Codex shows that the settings of this turn deny every closed folder and run inside Codex's sandbox. That covers full access and bypass mode, `--sandbox`, `-c` overrides, and another profile. A call that asks to run outside the sandbox or to widen it is refused when the record names the call. Running `polispec install --harness codex` again after a folder is opened removes its lines, as does `polispec no-entry open`.
+
+Limits:
+
+- `cd` into the folder stays possible from a program or a script; a `cd` that the text checks recognize is refused.
+- A command that an agent sends from Codex's script mode has no record of its own before it runs, so a request to run outside the sandbox is not seen. Codex keeps denied folders denied in that case too: it does not run a command outside its sandbox while its profile denies a path.
+- A permission that you approve while a turn runs is not in the turn's settings.
 
 ## Opening a folder again
 
