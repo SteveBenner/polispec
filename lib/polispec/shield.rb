@@ -19,6 +19,7 @@ module Polispec
     ENTRIES_LIMIT = 1_048_576
     UNREAD = "(unread)"
     PARENT_LIMIT = 64
+    ABSENT = [Errno::ENOENT, Errno::ENOTDIR, Errno::ENAMETOOLONG, Errno::ELOOP].freeze
     SENDERS = %w[curl wget http https xh nc ncat netcat socat telnet ftp lftp sftp ssh scp rclone aws gsutil az gh glab mail mailx sendmail].freeze
     EXCLUDE_HINT = "A recursive command from above the folder may leave it out with the program's own exclude option, for example grep --exclude-dir=NAME, rg -g '!NAME', fd -E NAME, tar --exclude=NAME, or find -path PATH -prune -o -print."
     NOTES = {

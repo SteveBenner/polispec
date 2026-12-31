@@ -40,6 +40,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 
 ### Fixed
 
+- A file or folder that cannot be read no longer counts as clean: a send that uses it, or a script that cannot be read, is refused because the check could not finish.
 - While a folder is closed, an agent cannot stop or start the judge of the guard. When the check itself fails, a glob that could reach a closed folder is refused without listing the folder.
 - Git commands that read the content of a repository which tracks files of a closed folder are refused, including `git show REV:path`, `log -p`, `diff`, `cat-file`, `grep REV`, `archive REV`, `clone`, `worktree add`, `bundle`, and `format-patch`.
 - A path to a closed folder inside a tool argument is found when it is nested deeper than 8 levels, given as an object key, written after `@`, or padded past 4096 bytes. An argument past the limits is refused.

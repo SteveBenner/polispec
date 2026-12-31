@@ -465,6 +465,9 @@ module Polispec
         return [[path], true] unless path.match?(/[*?\[]/) && !File.exist?(path)
         return [[], true] if @folders.any? { |folder| Command.reaches?(path, folder) }
 
+        start = Command.literal_dir(path)
+        @unread = true if File.directory?(start) && !File.readable?(start)
+
         found = []
         Dir.glob(path.gsub(/\*{2,}/, "*")) do |match|
           found << match
@@ -492,7 +495,8 @@ module Polispec
 
           begin
             names = Dir.children(current)
-          rescue SystemCallError
+          rescue SystemCallError => error
+            unread(error)
             next
           end
           names.sort.each do |name|
@@ -530,8 +534,14 @@ module Polispec
           break if found.length >= FILE_COUNT
         end
         found
-      rescue SystemCallError
+      rescue SystemCallError => error
+        unread(error)
         []
+      end
+
+      def unread(error)
+        @unread = true unless ABSENT.include?(error.class)
+        nil
       end
 
       def files(list, whole = true, nearby = [])
@@ -546,6 +556,7 @@ module Polispec
         short ||= :too_many unless whole
         short ||= :too_large if scanner.partial?
         nearby.uniq.each { |path| checked(scanner, remaining, path) }
+        short ||= :unfinished if @unread
         unfinished(remaining, short) if short
       rescue Unfinished
         unfinished(remaining, short || :too_large)
@@ -572,8 +583,8 @@ module Polispec
       end
 
       def checked(scanner, folders, path)
-        return nil unless File.file?(path)
         return nil if folders.any? { |folder| folder.inside?(path) }
+        return nil unless File.stat(path).file?
         return :too_many if @scanned >= FILE_COUNT
 
         size = File.size(path)
@@ -593,8 +604,8 @@ module Polispec
         Scanner.merge(found, scanner.scan(text)) if text && text.b != bytes
         found.each { |folder, row| hit(folder, :leak_file) if Scanner.matched?(row) }
         cut ? :too_large : nil
-      rescue SystemCallError
-        nil
+      rescue SystemCallError => error
+        unread(error)
       end
     end
   end

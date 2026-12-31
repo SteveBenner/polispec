@@ -349,12 +349,17 @@ module Polispec
           break if found.length >= FILES_PER_DIR
         end
         found
-      rescue SystemCallError
+      rescue SystemCallError => error
+        unread(error)
         []
       end
 
+      def unread(error)
+        @folders.each { |folder| hit(folder, :unfinished) } unless ABSENT.include?(error.class)
+      end
+
       def scan(file)
-        return true unless File.file?(file)
+        return true unless File.stat(file).file?
 
         size = File.size(file)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -369,7 +374,8 @@ module Polispec
         mention(Decode.clean(text))
         @read_seconds += Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
         @read_bytes < TOTAL_BYTES
-      rescue SystemCallError
+      rescue SystemCallError => error
+        unread(error)
         true
       end
     end
