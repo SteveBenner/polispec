@@ -35,7 +35,7 @@ fixture:
       exit 1 unless IO.select([server], nil, nil, 20)
       conn = server.accept
       header = conn.gets.to_s
-      payload = conn.read(header.split.last.to_i).to_s
+      payload = conn.read(header.split.last.to_i).to_s.byteslice(header[/ env=(\d+)/, 1].to_i..).to_s
       own = Digest::SHA256.hexdigest(payload)
       answer = lambda { |body| conn.write("POLISPEC/1 0 #{body.bytesize}\n#{body}") }
       case kind
@@ -160,6 +160,10 @@ steps:
     run: ["sh", "-c", "pid=$(sed -n 's/.*\"pid\":\\([0-9]*\\).*/\\1/p' '{{scratch}}/state/judge.json'); kids=$(pgrep -P \"$pid\" | tr '\\n' ' '); kill -STOP $pid $kids; ( sleep 1; kill -KILL $kids $pid ) >/dev/null 2>&1 & out=$(sh '{{files}}/bin/post' '{{files}}' killed 'the quarterly falcon ledger moves through harbor nine' '{{tree}}/bin/polispec-guard'); wait; printf '%s\\n' \"$out\"; tail -n 1 '{{scratch}}/state/launcher.jsonl'"]
     env: { POLISPEC_BIN: "{{files}}/link/polispec" }
     expect: { exit: 0, stdout_includes: ["updatedToolOutput", "judge_"], stdout_excludes: ["falcon"] }
+  - name: a judge started with a looser setting is not obeyed
+    run: ["sh", "-c", "'{{polispec}}' judge stop >/dev/null 2>&1; rm -f '{{scratch}}/state/judge.json'; RPLUGIN_POLISPEC_POLISPEC_ENFORCE=advise POLISPEC_ENFORCE=advise '{{polispec}}' judge serve >/dev/null 2>&1 & tries=0; while [ ! -s '{{scratch}}/state/judge.json' ] && [ $tries -lt 100 ]; do tries=$((tries+1)); sleep 0.1; done; [ -s '{{scratch}}/state/judge.json' ] && echo looser-judge-up; printf '{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"looser\",\"cwd\":\"{{files}}/plain\",\"tool_name\":\"Bash\",\"tool_use_id\":\"l1\",\"tool_input\":{\"command\":\"cat {{files}}/VaultZq9Secret/notes/plan.txt\"}}' | '{{tree}}/bin/polispec-guard' pretool --harness claude; echo; sh '{{files}}/bin/post' '{{files}}' looser-post 'the quarterly falcon ledger moves through harbor nine' '{{tree}}/bin/polispec-guard'; tail -n 1 '{{scratch}}/state/launcher.jsonl'"]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["looser-judge-up", "\"deny\"", "G-NO-ENTRY", "updatedToolOutput", "judge_stale"], stdout_excludes: ["falcon ledger moves through harbor"] }
   - name: stop
     run: ["sh", "-c", "'{{polispec}}' judge stop; rm -f '{{scratch}}/state/judge.json'; echo stopped"]
     expect: { exit: 0, stdout_includes: ["stopped"] }

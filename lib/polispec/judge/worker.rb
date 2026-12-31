@@ -10,6 +10,7 @@ module Polispec
 
       def initialize(listener:, token:, master:, life:, activity:)
         @listener = listener
+        @env_mark = Judge.env_mark.freeze
         @token = token
         @master = master
         @life = life
@@ -101,11 +102,12 @@ module Polispec
         match = HEADER.match(line)
         return reply(conn, "error", "") unless match
 
-        token, mode, harness, runtime, caller_text, bytes = match.captures
+        token, mode, harness, runtime, env_bytes, caller_text, bytes = match.captures
         return reply(conn, "error", "") unless token.bytesize == @token.bytesize && same_token?(token)
 
         bytes = bytes.to_i
-        return reply(conn, "error", "") if bytes <= 0 || bytes > HookCommand::INPUT_LIMIT
+        marked = env_bytes.to_i
+        return reply(conn, "error", "") if bytes <= marked || bytes - marked > HookCommand::INPUT_LIMIT
         return reply(conn, "error", "") unless HookCommand::HARNESSES.include?(harness)
 
         if File.expand_path(runtime) != recorded_runtime
@@ -115,6 +117,9 @@ module Polispec
         end
         payload = read_payload(conn, bytes, carry)
         return reply(conn, "error", "") unless payload
+        return reply(conn, "stale", "") unless same_env?(mode, env_bytes, payload.byteslice(0, marked))
+
+        payload = payload.byteslice(marked, bytes - marked)
 
         outcome = CODE_MODES.include?(mode) ? run_code(mode, harness, payload) : run_judge(mode, harness, payload, caller_pid(caller_text))
         return reply(conn, "error", "") unless outcome
@@ -225,6 +230,10 @@ module Polispec
         conn.peeraddr[3] == "127.0.0.1"
       rescue SystemCallError, IOError, SocketError
         false
+      end
+
+      def same_env?(mode, declared, sent)
+        CODE_MODES.include?(mode) || (!declared.nil? && sent.b == @env_mark)
       end
 
       def same_token?(given)
