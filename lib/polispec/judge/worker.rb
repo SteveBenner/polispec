@@ -157,6 +157,8 @@ module Polispec
           Thread.current[Predicates::CALLER] = nil
           prune
         end
+        return nil unless status
+
         { status: status, body: body, changed: changed, fresh_ms: millis(fresh_started, judge_started), judge_ms: millis(judge_started, clock) }
       end
 

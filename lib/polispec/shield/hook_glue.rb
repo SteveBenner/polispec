@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 require "json"
+require "digest"
 require "timeout"
 require_relative "../shield"
 require_relative "notices"
@@ -23,11 +24,7 @@ module Polispec
           return 1
         end
 
-        oversize = raw.bytesize > HookCommand::INPUT_LIMIT
-        output = Timeout.timeout(HookCommand::HOOK_BUDGET - 1) do
-          require_relative "post"
-          Shield::Post.new(harness, readable_input(raw), oversize: oversize, enforce: enforce_mode == "enforce").output
-        end
+        output = withholding(harness, raw, raw.bytesize > HookCommand::INPUT_LIMIT)
         $stdout.write(output) if output
         $stdout.flush
         observe(harness, raw.byteslice(0, HookCommand::INPUT_LIMIT + 1))
@@ -36,6 +33,28 @@ module Polispec
         warn "polispec: the result could not be checked (#{error.class})"
         unverified_read(raw) if raw
         1
+      end
+
+      def closed_after_call(harness, raw)
+        return nil unless Exfil::POSTTOOL_HARNESSES.include?(harness)
+
+        @deadline = clock + HookCommand::HOOK_BUDGET
+        output = withholding(harness, raw, false)
+        observe(harness, raw)
+        answer = output ? "withheld\n#{output}" : "clean\n"
+        [0, "checked #{Polispec.version} #{Digest::SHA256.hexdigest(raw.b)} #{answer}"]
+      rescue StandardError, ScriptError => error
+        warn "polispec: the result could not be checked (#{error.class})"
+        nil
+      ensure
+        flush_events
+      end
+
+      def withholding(harness, raw, oversize)
+        Timeout.timeout(HookCommand::HOOK_BUDGET - 1) do
+          require_relative "post"
+          Shield::Post.new(harness, readable_input(raw), oversize: oversize, enforce: enforce_mode == "enforce").output
+        end
       end
 
       def observe(harness, raw)

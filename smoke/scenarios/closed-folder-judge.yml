@@ -1,0 +1,165 @@
+schema: polispec.smoke-scenario/v1
+unit: shield
+summary: "With a folder closed, the warm judge checks tool results. A clean result passes only on an answer that names this call and this version. A judge that is killed, hangs, is old, answers nothing, garbage, a cut answer, or for another call leads to the cold check, and a broken cold check withholds. The index held in the judge follows new files and newly closed folders, and two sessions are answered apart."
+fixture:
+  enforce: enforce
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Smoke fixture with no global rules.
+    paths/vault.yml: |
+      schema: polispec.module/v1
+      name: protected-folder
+      summary: Keeps agents out of a folder and its text in.
+      rules:
+        - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+  files:
+    VaultZq9Secret/notes/plan.txt: "The quarterly falcon ledger moves through harbor nine tonight under seal.\n"
+    Ledger9Cabinet/notes.txt: "A second heron register stays behind the eastern lighthouse until spring.\n"
+    plain/hello.txt: "hello there\n"
+    bin/crashes: "#!/bin/sh\nexit 1\n"
+    bin/post: |
+      #!/bin/sh
+      files="$1" session="$2" text="$3"
+      printf '{"hook_event_name":"PostToolUse","session_id":"%s","cwd":"%s/plain","tool_name":"Bash","tool_use_id":"use-%s","tool_input":{"command":"x"},"tool_response":{"stdout":"%s","stderr":""}}' "$session" "$files" "$session" "$text" |
+        "$4" posttool --harness claude
+    bin/stand-in: |
+      require "socket"
+      require "json"
+      require "digest"
+      state, kind, version = ARGV
+      server = TCPServer.new("127.0.0.1", 0)
+      File.write("#{state}/judge.json", JSON.generate("port" => server.addr[1], "token" => "0" * 32))
+      exit 1 unless IO.select([server], nil, nil, 20)
+      conn = server.accept
+      header = conn.gets.to_s
+      payload = conn.read(header.split.last.to_i).to_s
+      own = Digest::SHA256.hexdigest(payload)
+      answer = lambda { |body| conn.write("POLISPEC/1 0 #{body.bytesize}\n#{body}") }
+      case kind
+      when "right" then answer.call("checked #{version} #{own} clean\n")
+      when "empty" then answer.call("")
+      when "malformed" then conn.write("clean\n")
+      when "cut" then conn.write("POLISPEC/1 0 400\nchecked #{version} #{own} clean\n")
+      when "other-call" then answer.call("checked #{version} #{Digest::SHA256.hexdigest("#{payload} ")} clean\n")
+      when "other-version" then answer.call("checked 0.69.0 #{own} clean\n")
+      when "old-judge" then conn.write("POLISPEC/1 error 0\n")
+      when "cut-replacement" then answer.call("checked #{version} #{own} withheld\n{\"hookSpecificOutput\":")
+      when "bare-clean" then answer.call("checked clean\n")
+      when "hang" then sleep 20
+      end
+      conn.close
+    bin/against: |
+      #!/bin/sh
+      files="$1" scratch="$2" guard="$3" kind="$4" version="$5"
+      state="$scratch/state"
+      rm -f "$state/judge.json"
+      ruby "$files/bin/stand-in" "$state" "$kind" "$version" >/dev/null 2>&1 &
+      stand=$!
+      tries=0
+      while [ ! -s "$state/judge.json" ] && [ "$tries" -lt 100 ]; do tries=$((tries+1)); sleep 0.1; done
+      began=$(date +%s)
+      out="$(sh "$files/bin/post" "$files" "against-$kind" "the quarterly falcon ledger moves through harbor nine" "$guard")"
+      ended=$(date +%s)
+      kill "$stand" 2>/dev/null
+      wait "$stand" 2>/dev/null
+      rm -f "$state/judge.json"
+      case "$out" in
+        "") echo "passed" ;;
+        *updatedToolOutput*falcon*) echo "leaked" ;;
+        *updatedToolOutput*) echo "withheld" ;;
+        *) echo "unexpected $out" ;;
+      esac
+      cause="$(tail -n 1 "$state/launcher.jsonl" 2>/dev/null | sed -n 's/.*"cause":"\([a-z_0-9]*\)".*/\1/p')"
+      echo "cause=$cause"
+      [ $((ended - began)) -le 9 ] && echo "in time"
+steps:
+  - name: setup
+    run: ["sh", "-c", "chmod +x '{{files}}/bin/crashes' && mkdir -p '{{files}}/link' && ln -sfn '{{polispec}}' '{{files}}/link/polispec' && printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && echo ready"]
+    stop: true
+    expect: { exit: 0, stdout_includes: ["ready"] }
+  - name: index
+    run: ["{{polispec}}", "no-entry", "index"]
+    expect: { exit: 0, stdout_includes: ["vault: index complete"] }
+  - name: mark
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "ls" }, cwd: "{{files}}/plain" }
+    expect: { decision: allow, files_exist: ["{{scratch}}/state/shield.active", "{{scratch}}/state/shield.leak"] }
+  - name: a judge that answers this call lets the result through
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' right \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["passed", "in time"] }
+  - name: an empty answer is not a clean one
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' empty \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_malformed", "in time"] }
+  - name: garbage is not a clean answer
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' malformed \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_malformed", "in time"] }
+  - name: a cut answer is not a clean one
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' cut \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_timeout", "in time"] }
+  - name: an answer for another call does not count
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' other-call \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_malformed", "in time"] }
+  - name: an answer of another version does not count
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' other-version \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_malformed", "in time"] }
+  - name: a judge from before the upgrade refuses the request
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' old-judge \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_error", "in time"] }
+  - name: a cut replacement is not printed
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' cut-replacement \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_malformed", "in time"] }
+  - name: a clean answer that names no call does not count
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' bare-clean \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_malformed", "in time"] }
+  - name: a judge that hangs is left in time
+    run: ["sh", "-c", "sh '{{files}}/bin/against' '{{files}}' '{{scratch}}' '{{tree}}/bin/polispec-guard' hang \"$(cat '{{tree}}/VERSION')\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["withheld", "cause=judge_timeout", "in time"] }
+  - name: with no usable judge and a broken cold check a clean result is withheld
+    run: ["sh", "-c", "rm -f '{{scratch}}/state/judge.json' && date +%s > '{{scratch}}/state/judge.spawn' && sh '{{files}}/bin/post' '{{files}}' broken 'nothing of interest at all' '{{tree}}/bin/polispec-guard'"]
+    env: { POLISPEC_BIN: "{{files}}/bin/crashes" }
+    expect: { exit: 0, stdout_includes: ["updatedToolOutput", "could not be checked"], stdout_excludes: ["nothing of interest"] }
+  - name: start the real judge
+    run: ["sh", "-c", "rm -f '{{scratch}}/state/judge.spawn' '{{scratch}}/state/judge.json'; sh '{{files}}/bin/post' '{{files}}' start 'nothing of interest at all' '{{tree}}/bin/polispec-guard' && i=0; while [ $i -lt 150 ]; do '{{polispec}}' judge status >/dev/null 2>&1 && break; i=$((i+1)); sleep 0.2; done; '{{polispec}}' judge status"]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec", POLISPEC_JUDGE_IDLE: "120", POLISPEC_JUDGE_WORKERS: "2" }
+    timeout: 60
+    stop: true
+    expect: { exit: 0, stdout_includes: ["listening: yes"] }
+  - name: the warm judge passes a clean result and withholds protected text
+    run: ["sh", "-c", "before=$(grep -c '\"mode\":\"posttool-closed\",.*\"status\":0' '{{scratch}}/state/judge.log'); a=$(sh '{{files}}/bin/post' '{{files}}' warm-a 'nothing of interest at all' '{{tree}}/bin/polispec-guard'); b=$(sh '{{files}}/bin/post' '{{files}}' warm-b 'the quarterly falcon ledger moves through harbor nine' '{{tree}}/bin/polispec-guard'); sleep 0.3; after=$(grep -c '\"mode\":\"posttool-closed\",.*\"status\":0' '{{scratch}}/state/judge.log'); echo \"warm=$((after - before))\"; [ -z \"$a\" ] && echo clean-passed; printf '%s\\n' \"$b\""]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["warm=2", "clean-passed", "updatedToolOutput", "withheld"], stdout_excludes: ["falcon"] }
+  - name: text added to the folder between two calls is withheld by the warm judge
+    run: ["sh", "-c", "a=$(sh '{{files}}/bin/post' '{{files}}' add-a 'the copper kestrel manifest sails past pier four' '{{tree}}/bin/polispec-guard'); [ -z \"$a\" ] && echo unknown-before; printf 'The copper kestrel manifest sails past pier four at dawn.\\n' > '{{files}}/VaultZq9Secret/notes/late.txt'; sh '{{files}}/bin/post' '{{files}}' add-b 'the copper kestrel manifest sails past pier four' '{{tree}}/bin/polispec-guard'; printf 'The violet osprey schedule replaces every earlier manifest.\\n' > '{{files}}/VaultZq9Secret/notes/late.txt'; sh '{{files}}/bin/post' '{{files}}' add-c 'the violet osprey schedule replaces every earlier manifest' '{{tree}}/bin/polispec-guard'"]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["unknown-before", "updatedToolOutput", "withheld"], stdout_excludes: ["kestrel", "osprey"] }
+  - name: a folder closed while the judge is warm
+    run: ["sh", "-c", "a=$(sh '{{files}}/bin/post' '{{files}}' close-a 'a second heron register stays behind the eastern lighthouse' '{{tree}}/bin/polispec-guard'); [ -n \"$a\" ] || echo open-before; printf -- '- id: cabinet\\n  kind: directory\\n  path: {{files}}/Ledger9Cabinet\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}'; sh '{{files}}/bin/post' '{{files}}' close-b 'a second heron register stays behind the eastern lighthouse' '{{tree}}/bin/polispec-guard'"]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["open-before", "updatedToolOutput", "withheld"], stdout_excludes: ["heron"] }
+  - name: two sessions at the same time
+    run: ["sh", "-c", "i=0; while [ $i -lt 4 ]; do sh '{{files}}/bin/post' '{{files}}' left-$i 'nothing of interest at all' '{{tree}}/bin/polispec-guard' > '{{scratch}}/left-'$i & sh '{{files}}/bin/post' '{{files}}' right-$i 'the quarterly falcon ledger moves through harbor nine' '{{tree}}/bin/polispec-guard' > '{{scratch}}/right-'$i & i=$((i+1)); done; wait; i=0; while [ $i -lt 4 ]; do [ -s '{{scratch}}/left-'$i ] && echo wrong-left; grep -q updatedToolOutput '{{scratch}}/right-'$i && ! grep -q falcon '{{scratch}}/right-'$i || echo wrong-right; i=$((i+1)); done; ls '{{scratch}}/state/shield/seen' | tr '\\n' ' '"]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["right-0", "right-3"], stdout_excludes: ["wrong-left", "wrong-right", "left-"] }
+  - name: a judge stopped mid call is left in time
+    run: ["sh", "-c", "pid=$(sed -n 's/.*\"pid\":\\([0-9]*\\).*/\\1/p' '{{scratch}}/state/judge.json'); kids=$(pgrep -P \"$pid\" | tr '\\n' ' '); kill -STOP $pid $kids; began=$(date +%s); out=$(sh '{{files}}/bin/post' '{{files}}' stopped 'the quarterly falcon ledger moves through harbor nine' '{{tree}}/bin/polispec-guard'); ended=$(date +%s); kill -CONT $pid $kids; printf '%s\\n' \"$out\"; tail -n 1 '{{scratch}}/state/launcher.jsonl'; [ $((ended - began)) -le 9 ] && echo in-time"]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["updatedToolOutput", "judge_timeout", "in-time"], stdout_excludes: ["falcon"] }
+  - name: a judge killed mid call leads to the cold check
+    run: ["sh", "-c", "pid=$(sed -n 's/.*\"pid\":\\([0-9]*\\).*/\\1/p' '{{scratch}}/state/judge.json'); kids=$(pgrep -P \"$pid\" | tr '\\n' ' '); kill -STOP $pid $kids; ( sleep 1; kill -KILL $kids $pid ) >/dev/null 2>&1 & out=$(sh '{{files}}/bin/post' '{{files}}' killed 'the quarterly falcon ledger moves through harbor nine' '{{tree}}/bin/polispec-guard'); wait; printf '%s\\n' \"$out\"; tail -n 1 '{{scratch}}/state/launcher.jsonl'"]
+    env: { POLISPEC_BIN: "{{files}}/link/polispec" }
+    expect: { exit: 0, stdout_includes: ["updatedToolOutput", "judge_"], stdout_excludes: ["falcon"] }
+  - name: stop
+    run: ["sh", "-c", "'{{polispec}}' judge stop; rm -f '{{scratch}}/state/judge.json'; echo stopped"]
+    expect: { exit: 0, stdout_includes: ["stopped"] }

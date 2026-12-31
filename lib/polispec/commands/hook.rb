@@ -111,9 +111,10 @@ module Polispec
     end
 
     def judge_request(mode, harness, raw)
-      raise Polispec::Error, "unknown hook mode #{mode}" unless %w[pretool session posttool].include?(mode)
+      raise Polispec::Error, "unknown hook mode #{mode}" unless %w[pretool session posttool posttool-closed].include?(mode)
       raise Polispec::Error, "unknown harness #{harness}" unless HARNESSES.include?(harness)
       return after_call(harness, raw) if mode == "posttool"
+      return closed_after_call(harness, raw) if mode == "posttool-closed"
 
       @subcommand = mode
       @native_harness = harness
