@@ -203,7 +203,7 @@ module Polispec
         raise Polispec::Error, "rplugin schedule port is unavailable" unless defined?(::Rplugin::Ports) && defined?(::Rplugin::ScheduleJob)
 
         true
-      rescue LoadError => error
+      rescue LoadError, SyntaxError => error
         raise Polispec::Error, "rplugin SDK is unavailable: #{error.message}"
       end
       private_class_method :load_sdk!

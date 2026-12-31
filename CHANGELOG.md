@@ -17,6 +17,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 - `polispec no-entry index`, `status`, `open`, and `clear`.
 - A marked folder that was met once is remembered and stays closed until the operator removes the marker and runs `polispec no-entry open PATH`.
 - On macOS, Codex shell commands are not wrapped. Codex's own sandbox hides the folders: `polispec install --harness codex` offers a `deny` entry per closed folder in its permission profile, and a shell command is refused unless the settings of the turn deny every closed folder. With Codex on a Mac, an agent can enter the folder, but it cannot list or read it.
+- The guard runs on macOS's own Ruby 2.6: the closed folder index is built and read there, and an rplugin SDK that needs a newer Ruby is treated as absent. Harness controls that need the rplugin state port are unavailable on such a Ruby.
 - While a closed folder's index is missing, incomplete, damaged, or cannot be loaded, every send is refused and every tool result is withheld. The reason names `polispec no-entry index`, and doctor reports an error. A file in the folder that cannot be read, or a subfolder that cannot be listed, makes the index incomplete.
 - `polispec doctor` reports a closed folder whose index is missing or incomplete, files left out of it, and a harness whose PostToolUse hook does not reach polispec.
 

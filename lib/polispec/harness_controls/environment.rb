@@ -517,6 +517,9 @@ module Polispec
 
         require entry
         true
+      rescue SyntaxError => error
+        warn "polispec: the rplugin SDK does not load on this Ruby (#{error.class})"
+        false
       end
       private_class_method :load_sdk
 

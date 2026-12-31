@@ -961,7 +961,7 @@ module Polispec
         return nil unless File.file?(entry)
         require entry
         defined?(Rplugin::Ports) ? Rplugin::Ports.for(ID, root: ROOT) : nil
-      rescue StandardError, LoadError
+      rescue StandardError, LoadError, SyntaxError
         nil
       end
       private_class_method :sdk_ports
