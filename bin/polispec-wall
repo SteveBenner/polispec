@@ -185,7 +185,11 @@ start() {
 if [ "${1:-}" = --inside ]; then
   streams="$2" shell="$3" level="$4" command="$5"
   shift 5
-  [ "$streams" != moved ] || exec 0<&9 1>&7 2>&8 7>&- 8>&- 9<&-
+  exec 0<&9 1>&7 2>&8 7>&- 8>&- 9<&-
+  if [ "$streams" = reported ]; then
+    { printf s >&3; } 2>/dev/null || refuse "the wall could not report that it started"
+    exec 3>&-
+  fi
   if open_way "$@"; then refuse "the wall did not hide $found; tell the owner of the folder"; fi
   start "$shell" "$level" "$command"
 fi
@@ -400,9 +404,16 @@ if [ -n "$enterable" ]; then
   esac
   [ "$wanted" != "$(pwd -P)" ] || exit 1
   check='builtin cd -P -- "$1" 2>/dev/null && [ "$(pwd -P)" = "$1" ] && printf %s "$1"'
-  probe=("$sandbox" -p "(version 1)(allow default)")
-  [ -z "$tool" ] || probe=("$tool" --unshare-pid --dev-bind / / --proc /proc)
-  if "${probe[@]}" /usr/bin/true >/dev/null 2>&1; then
+  if [ -z "$tool" ]; then
+    entered="$("${wall[@]}" /bin/bash -p -c "printf s; $check" polispec-wall "$wanted" 2>/dev/null)"
+    status=$?
+    case "$entered" in
+      s*)
+        printf %s "${entered#s}"
+        exit "$status"
+        ;;
+    esac
+  elif "$tool" --unshare-pid --dev-bind / / --proc /proc /usr/bin/true >/dev/null 2>&1; then
     exec "${wall[@]}" /bin/bash -p -c "$check" polispec-wall "$wanted"
   fi
   out_of_reach "${records[@]}" || exit 1
@@ -411,14 +422,21 @@ if [ -n "$enterable" ]; then
   done
   exec /bin/bash -p -c "$check" polispec-wall "$wanted"
 fi
-probe=("$sandbox" -p "(version 1)(allow default)")
-[ -z "$tool" ] || probe=("$tool" --unshare-pid --dev-bind / / --proc /proc)
-if trouble="$("${probe[@]}" /usr/bin/true 2>&1)"; then
-  [ -z "$tool" ] || exec "${wall[@]}" /bin/bash -p "$self" --inside moved "$shell" "$level" "$command" "${records[@]}" 7>&1 8>&2 9<&0 </dev/null >/dev/null 2>&1
-  exec "${wall[@]}" /bin/bash -p "$self" --inside kept "$shell" "$level" "$command" "${records[@]}"
+if [ -z "$tool" ]; then
+  exec 4>&1
+  started="$("${wall[@]}" /bin/bash -p "$self" --inside reported "$shell" "$level" "$command" "${records[@]}" 7>&4 8>&2 9<&0 3>&1 4>&- </dev/null >/dev/null 2>&1)"
+  status=$?
+  exec 4>&-
+  if [ "$started" = s ]; then
+    [ "$status" -le 128 ] || kill "-$((status - 128))" "$$"
+    exit "$status"
+  fi
+  trouble="$("$sandbox" -p "(version 1)(allow default)" /usr/bin/true 2>&1)"
+elif trouble="$("$tool" --unshare-pid --dev-bind / / --proc /proc /usr/bin/true 2>&1)"; then
+  exec "${wall[@]}" /bin/bash -p "$self" --inside moved "$shell" "$level" "$command" "${records[@]}" 7>&1 8>&2 9<&0 </dev/null >/dev/null 2>&1
   refuse "the wall could not be started"
 fi
 if ! out_of_reach "${records[@]}"; then
-  refuse "the wall cannot be built here (${trouble%%"$newline"*}), most likely because these commands already run in a sandbox; deny the closed folder in that sandbox's own settings or turn that sandbox off"
+  refuse "the wall cannot be built here${trouble:+ (${trouble%%"$newline"*})}, most likely because these commands already run in a sandbox; deny the closed folder in that sandbox's own settings or turn that sandbox off"
 fi
 start "$shell" "$level" "$command"

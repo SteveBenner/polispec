@@ -625,7 +625,7 @@ module Polispec
 
         parts = {
           "launcher reads the list, checks it, and builds the wall" => median(plan),
-          "probe that a wall can start" => median(permissive(["/usr/bin/true"])),
+          **(MAC ? {} : { "probe that a wall can start" => median(permissive(["/usr/bin/true"])) }),
           "starting this wall" => median(wall + ["/usr/bin/true"]),
           "the shell inside that proves it and runs the command" => median(["/bin/bash", "-p", "-c", "/bin/bash -c true"])
         }
