@@ -432,6 +432,7 @@ module Polispec
 
       def matching(path)
         return [[path], true] unless path.match?(/[*?\[]/) && !File.exist?(path)
+        return [[], true] if @folders.any? { |folder| Command.reaches?(path, folder) }
 
         found = []
         Dir.glob(path.gsub(/\*{2,}/, "*")) do |match|
@@ -456,6 +457,8 @@ module Polispec
         visited = 0
         until queue.empty?
           current = queue.shift
+          next if closed?(current)
+
           begin
             names = Dir.children(current)
           rescue SystemCallError
@@ -480,7 +483,13 @@ module Polispec
         directories.uniq.first(8).flat_map { |dir| ordinary(dir) }
       end
 
+      def closed?(dir)
+        @folders.any? { |folder| folder.inside?(dir) }
+      end
+
       def ordinary(dir)
+        return [] if closed?(dir)
+
         found = []
         Dir.each_child(dir) do |name|
           next if name.start_with?(".")

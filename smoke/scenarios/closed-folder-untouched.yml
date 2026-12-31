@@ -1,0 +1,69 @@
+schema: polispec.smoke-scenario/v1
+unit: shield
+summary: "The hook does not list or open a closed folder while it judges a call that reaches it, or a send of the folder above it."
+fixture:
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Smoke fixture with no global rules.
+    paths/vault.yml: |
+      schema: polispec.module/v1
+      name: protected-folder
+      summary: Keeps a folder closed.
+      rules:
+        - { id: G-NO-ENTRY, match: { class: [fs.access], no_entry: true }, verdict: deny, reason: "this call reaches a protected folder; its owner decides" }
+        - { id: G-CLOSED-FOLDER-LEAK, match: { class: [data.leak], no_entry: true }, verdict: deny, reason: "this call could carry protected text out; its owner decides" }
+  files:
+    VaultZq9Secret/notes/plan.txt: |
+      The quarterly falcon ledger moves through harbor nine tonight under seal.
+      Account reference QX-4471-9920-5518 belongs to the pelican trust.
+    work/copy.txt: "nothing of interest here\n"
+    work/watch.rb: |
+      WATCHED = "VaultZq9Secret"
+      LOG = File.join(__dir__, "opened.log")
+      note = lambda do |kind, path|
+        next unless File.expand_path(path.to_s).include?(WATCHED)
+
+        where = caller(2).grep(/polispec/).first(3).join(" < ")
+        File.write(LOG, "#{kind} #{path} #{where}\n", mode: "a") unless kind == "File.open" && path.to_s.end_with?("opened.log")
+      end
+      { Dir => %i[children each_child glob entries foreach], File => %i[open binread read foreach] }.each do |klass, names|
+        names.each do |name|
+          original = klass.method(name)
+          klass.define_singleton_method(name) do |*args, **options, &block|
+            note.call("#{klass}.#{name}", args.first)
+            original.call(*args, **options, &block)
+          end
+        end
+      end
+    work/judge.sh: |
+      cd "$(dirname "$0")" || exit 1
+      rm -f opened.log
+      printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"untouched","cwd":"%s","tool_input":{"command":"%s"}}' "$PWD" "$2" | ruby -r ./watch.rb "$1" hook pretool --harness claude
+      printf '\n'
+      if [ -s opened.log ]; then echo "OPENED"; cut -c1-300 opened.log; else echo "not opened"; fi
+steps:
+  - name: add-entry
+    run: ["sh", "-c", "printf 'paths:\\n- id: vault\\n  kind: directory\\n  path: {{files}}/VaultZq9Secret\\n  status: live\\n  policy: paths/vault.yml\\n' >> '{{ledger}}' && echo added"]
+    expect: { exit: 0, stdout_includes: ["added"] }
+    stop: true
+  - name: index
+    run: ["{{polispec}}", "no-entry", "index"]
+    expect: { exit: 0 }
+    stop: true
+  - name: a-glob-into-the-folder-is-not-expanded
+    run: ["sh", "{{files}}/work/judge.sh", "{{tree}}/bin/polispec", "cat ../VaultZq9Secret/notes/*.txt"]
+    expect: { exit: 0, stdout_includes: ["G-NO-ENTRY", "not opened"] }
+  - name: a-glob-that-reaches-it-by-pattern-is-not-expanded
+    run: ["sh", "{{files}}/work/judge.sh", "{{tree}}/bin/polispec", "cat ../Vault*/n*/*.txt"]
+    expect: { exit: 0, stdout_includes: ["G-NO-ENTRY", "not opened"] }
+  - name: a-copy-of-the-folder-above-is-not-read
+    run: ["sh", "{{files}}/work/judge.sh", "{{tree}}/bin/polispec", "cp -r .. /nonexistent-zq/out"]
+    expect: { exit: 0, stdout_includes: ["G-NO-ENTRY", "not opened"] }
+  - name: a-send-of-the-folder-above-is-not-read
+    run: ["sh", "{{files}}/work/judge.sh", "{{tree}}/bin/polispec", "rsync -a .. host.invalid:/x"]
+    expect: { exit: 0, stdout_includes: ["G-NO-ENTRY", "not opened"] }
+  - name: an-archive-of-the-folder-above-is-not-read
+    run: ["sh", "{{files}}/work/judge.sh", "{{tree}}/bin/polispec", "tar czf /nonexistent-zq/a.tgz -C .. ."]
+    expect: { exit: 0, stdout_includes: ["not opened"] }

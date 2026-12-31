@@ -296,6 +296,7 @@ module Polispec
     def decide(adapter, input, started, options)
       @judged = { "targets" => [], "raw" => nil, "control" => nil, "fastpath_key" => nil, "governed" => false, "mode" => nil, "verdict" => nil, "error" => nil }
       @rule_lifts = []
+      Shield.unseal
       @exfil = exfil_check(adapter, input)
       output = judge(adapter, input, options)
       output = exfil_compose(adapter, input, output)

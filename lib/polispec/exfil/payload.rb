@@ -5,6 +5,7 @@
 require_relative "../exfil"
 require_relative "../git_safe"
 require_relative "../predicates"
+require_relative "../shield"
 require_relative "detect"
 require_relative "decode"
 require_relative "fingerprint"
@@ -106,7 +107,7 @@ module Polispec
           return state[:hits] << mark if mark
 
           stat = File.stat(path)
-          return state[:inspectable] = false unless stat.file?
+          return state[:inspectable] = false unless stat.file? && !Shield.sealed?(path)
 
           document(path, stat.size, state)
         rescue SystemCallError
@@ -133,6 +134,8 @@ module Polispec
           queue = [root]
           until queue.empty?
             current = queue.shift
+            next state[:inspectable] = false if Shield.sealed?(current)
+
             Dir.children(current).sort.each do |name|
               next if name == ".git"
 

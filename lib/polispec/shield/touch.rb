@@ -160,7 +160,7 @@ module Polispec
       def glob(value, base)
         absolute = File.expand_path(Shield.absolute(value, base))
         @folders.each { |folder| hit(folder) if Command.reaches?(absolute, folder) }
-        return if value.match?(CODE_WORD)
+        return if value.match?(CODE_WORD) || @folders.any? { |folder| Command.reaches?(absolute, folder) }
 
         matches = []
         Timeout.timeout(GLOB_SECONDS) do
@@ -293,6 +293,8 @@ module Polispec
       end
 
       def ordinary(dir)
+        return [] if @folders.any? { |folder| folder.inside?(dir) }
+
         seen = 0
         found = []
         Dir.each_child(dir) do |name|

@@ -5,6 +5,7 @@
 require_relative "routing"
 require_relative "web"
 require_relative "network"
+require_relative "../../shield"
 require_relative "push_check"
 require_relative "services"
 require_relative "runners"
@@ -78,7 +79,7 @@ module Polispec
           path = expand(word, cwd)
           return if Classify::Support.discard?(path)
 
-          if path.match?(/[*?\[]/) && !File.exist?(path)
+          if path.match?(/[*?\[]/) && !File.exist?(path) && !Shield.sealed_reach?(path)
             Dir.glob(path).first(MAX_GLOB).each { |hit| @reads << hit }
           else
             @reads << path

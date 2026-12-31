@@ -72,6 +72,11 @@ The separate data-loss guard (`polispec.exfil`) runs in the same hook. The stric
 
 Reading a command's text cannot catch every disguise of a path, so while a folder is closed every Claude Code shell command also runs with the folder hidden by the operating system: `sandbox-exec` on macOS, `bubblewrap` on Linux (`sudo apt install bubblewrap`). Where no wall can be built, shell commands are refused. `polispec no-entry selftest` proves the wall on your computer, and `polispec no-entry selftest --guard` proves that the hook refuses and withholds when it is allowed, broken, or left without Ruby.
 
+No process that polispec starts for a command enters, lists, or opens a closed folder outside the wall, with two exceptions that you can tell apart:
+
+- The index builder reads the folder to learn what its text looks like. It is its own process, `ruby --disable-gems <polispec>/lib/polispec/shield/index_worker.rb FOLDER_ID FOLDER_PATH SECONDS`. It lists and reads, and never changes into the folder.
+- On Linux, `bwrap` takes a handle on the folder (`O_PATH`) while it mounts the wall over it. Nothing can be read through it.
+
 What is different behind the wall:
 
 - `open` and other ways to start an app do not work while a folder is closed (macOS).
@@ -87,7 +92,7 @@ Codex works differently, as described below.
 
 ### Codex
 
-With Codex on a Mac, an agent can enter the folder, but it cannot list or read it. With Codex on Linux, an agent cannot enter, list, or read the folder.
+With Codex on a Mac, an agent can enter the folder, but it cannot list or read it. With Codex on Linux, an agent cannot enter, list, or read the folder. This was measured with `codex sandbox` of Codex 0.173.0 on a Mac and 0.177.4 on Linux.
 
 polispec does not wrap Codex commands: neither macOS nor Linux lets a second sandbox start inside Codex's own. Codex's sandbox hides the folder:
 

@@ -74,7 +74,7 @@ module Polispec
 
         Command.expansions(text, base).flat_map do |item|
           absolute = Shield.absolute(item, base)
-          next [absolute] unless item.match?(/[*?\[]/)
+          next [absolute] unless item.match?(/[*?\[]/) && !Shield.sealed_reach?(absolute)
 
           Dir.glob(File.expand_path(absolute)).first(ROOT_LIMIT)
         end

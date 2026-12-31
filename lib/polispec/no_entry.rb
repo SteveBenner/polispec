@@ -222,6 +222,7 @@ module Polispec
           dir = queue[head]
           head += 1
           yield dir, nil, nil
+          next if head == 1 ? Shield.sealed?(dir) : Shield.under_sealed?(dir)
 
           begin
             Dir.each_child(dir) do |name|

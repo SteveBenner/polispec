@@ -37,6 +37,19 @@ open_way() {
   return 1
 }
 
+out_of_reach() {
+  local record path
+  for record in "$@"; do
+    path="${record#?:}"
+    [ -e "$path" ] || continue
+    case "$record" in
+      d:*) if [ ! -r "$path" ] && [ ! -x "$path" ]; then continue; fi ;;
+    esac
+    found="$path"
+    return 1
+  done
+}
+
 wall_tool() {
   local candidate
   tool=""
@@ -91,7 +104,6 @@ bubble() {
   local -a wanted=() tops=() chain_list=()
   for path in "$@"; do
     [ -d "$path" ] || continue
-    path="$(cd "$path" 2>/dev/null && pwd -P)" || continue
     wanted[${#wanted[@]}]="$path"
     bind_places "$path"
     for above in "${places[@]+"${places[@]}"}"; do
@@ -179,6 +191,7 @@ fi
 [ "${BASH_REMATCH[0]}" = "$digest" ] || refuse "the list of closed folders was changed; send the command again"
 
 folders=()
+reals=()
 records=()
 first=1
 while IFS= read -r line; do
@@ -196,7 +209,12 @@ while IFS= read -r line; do
     *) refuse "the list of closed folders is malformed" ;;
   esac
   case "$kind" in
-    folder) folders[${#folders[@]}]="$path"; records[${#records[@]}]="d:$path" ;;
+    folder) folders[${#folders[@]}]="$path"; reals[${#folders[@]}-1]="$path"; records[${#records[@]}]="d:$path" ;;
+    real)
+      [ "${#folders[@]}" -gt 0 ] || refuse "the list of closed folders is malformed"
+      reals[${#folders[@]}-1]="$path"
+      records[${#records[@]}]="d:$path"
+      ;;
     alias) records[${#records[@]}]="d:$path" ;;
     file) records[${#records[@]}]="f:$path" ;;
     *) refuse "the list of closed folders is malformed" ;;
@@ -206,6 +224,16 @@ done <<<"$content"
 case "$OSTYPE" in darwin* | linux*) ;; *) refuse "a folder is closed and this system has no wall, so shell commands are refused" ;; esac
 wall_tool || refuse "a folder is closed and bubblewrap is not installed; the owner of this computer installs it, for example with: sudo apt install bubblewrap"
 
+index=0
+while [ "$index" -lt "${#folders[@]}" ]; do
+  path="${folders[$index]}"
+  real="${reals[$index]}"
+  if [ -e "$path" ] || [ -e "$real" ]; then
+    [ "$path" -ef "$real" ] || refuse "a closed folder moved or a link on its way changed; send the command again"
+  fi
+  index=$((index + 1))
+done
+
 other_name() {
   case "$1" in
     /System/Volumes/Data/*) other="${1#/System/Volumes/Data}" ;;
@@ -213,18 +241,14 @@ other_name() {
   esac
 }
 
-reals=()
 if [ -z "$tool" ]; then
   walled=()
+  index=0
   for path in "${folders[@]}"; do
     walled[${#walled[@]}]="$path"
-    real="$(cd "$path" 2>/dev/null && pwd -P)"
-    if [ -n "$real" ] && [ "$real" != "$path" ]; then
-      walled[${#walled[@]}]="$real"
-      records[${#records[@]}]="d:$real"
-    fi
-    real="${real:-$path}"
-    reals[${#reals[@]}]="$real"
+    real="${reals[$index]}"
+    index=$((index + 1))
+    [ "$real" = "$path" ] || walled[${#walled[@]}]="$real"
     case "$real" in
       /private/tmp/* | /private/var/* | /private/etc/*) records[${#records[@]}]="d:${real#/private}" ;;
       /tmp/* | /var/* | /etc/*) records[${#records[@]}]="d:/private$real" ;;
@@ -263,11 +287,7 @@ if [ -z "$tool" ]; then
   profile="$profile(deny file-write-unlink file-write-create$literals (literal \"/\"))(deny job-creation)(deny appleevent-send)(deny lsopen)"
   wall=("$sandbox" -p "$profile")
 else
-  for path in "${folders[@]}"; do
-    real="$(cd "$path" 2>/dev/null && pwd -P)"
-    real="${real:-$path}"
-    reals[${#reals[@]}]="$real"
-    [ "$real" = "$path" ] || records[${#records[@]}]="d:$real"
+  for real in "${reals[@]}"; do
     records[${#records[@]}]="d:/proc/$PPID/root$real"
     bind_places "$real"
     for other in "${places[@]+"${places[@]}"}"; do
@@ -297,14 +317,17 @@ if [ -n "$enterable" ]; then
   if "${wall[@]}" /usr/bin/true >/dev/null 2>&1; then
     exec "${wall[@]}" /bin/bash -p -c "$check" polispec-wall "$wanted"
   fi
-  if open_way "${records[@]}"; then exit 1; fi
+  out_of_reach "${records[@]}" || exit 1
+  for other in "${records[@]}"; do
+    case "$wanted/" in "${other#?:}/"*) exit 1 ;; esac
+  done
   exec /bin/bash -p -c "$check" polispec-wall "$wanted"
 fi
 if trouble="$("${wall[@]}" /usr/bin/true 2>&1)"; then
   exec "${wall[@]}" /bin/bash -p "$self" --inside "$shell" "$level" "$command" "${records[@]}"
   refuse "the wall could not be started"
 fi
-if open_way "${records[@]}"; then
+if ! out_of_reach "${records[@]}"; then
   refuse "the wall cannot be built here (${trouble%%"$newline"*}), most likely because these commands already run in a sandbox; deny the closed folder in that sandbox's own settings or turn that sandbox off"
 fi
 start "$shell" "$level" "$command"

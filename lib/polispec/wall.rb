@@ -23,7 +23,6 @@ module Polispec
     TYPED = "write_stdin"
     CONTROL_KEYS = ["\u0003", "\u0004"].freeze
     SHELLS = %w[bash zsh].freeze
-    PROBE_ENTRIES = 200
     MOVES = /(?:\A|[;&|({\n]|\b(?:then|do|else|builtin|command)\s)\s*(?:cd|pushd|popd|source|\.)(?=\s|;|\z)/.freeze
     QUOTED = "'((?:[^']|'\\\\'')*)'"
     WRAPPED = Regexp.new("\\A#{QUOTED} --folders #{QUOTED} --digest \\h{64} --shell #{QUOTED}(?: --record #{QUOTED})? -- #{QUOTED}(?:\\n__polispec_s=\\$\\?\\n.*)?\\z", Regexp::MULTILINE)
@@ -60,11 +59,12 @@ module Polispec
     end
 
     def listing(folders)
+      require_relative "shield/index"
       lines = ["polispec-wall/1"]
       folders.each do |folder|
         lines << line("folder", folder.path)
-        lines << line("alias", folder.real) if folder.real && folder.real != folder.path
-        probe = first_file(folder.path)
+        lines << line("real", folder.real || folder.path)
+        probe = Shield::Index.new(folder).probe
         lines << line("file", probe) if probe
       end
       "#{lines.join("\n")}\n"
@@ -74,27 +74,6 @@ module Polispec
       raise Refused, "a closed folder has a control character in its name" if path.to_s.match?(/[[:cntrl:]]/)
 
       "#{kind} #{path}"
-    end
-
-    def first_file(dir)
-      queue = [dir]
-      seen = 0
-      until queue.empty? || seen >= PROBE_ENTRIES
-        current = queue.shift
-        Dir.children(current).sort.each do |name|
-          seen += 1
-          path = File.join(current, name)
-          next if name.match?(/[[:cntrl:]]/) || File.symlink?(path)
-          return path if File.file?(path)
-
-          queue << path if File.directory?(path)
-          break if seen >= PROBE_ENTRIES
-        end
-      end
-      nil
-    rescue SystemCallError => error
-      warn "polispec: a closed folder cannot be listed for the wall (#{error.class})"
-      nil
     end
 
     def write_list(folders)

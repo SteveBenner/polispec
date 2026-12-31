@@ -4,6 +4,7 @@
 require "strscan"
 require "shellwords"
 require "timeout"
+require_relative "../shield"
 
 module Polispec
   module Classify
@@ -244,6 +245,8 @@ module Polispec
         return nil unless remaining.positive?
 
         base = File.directory?(cwd.to_s) ? cwd.to_s : Dir.pwd
+        return nil if Shield.sealed_reach?(pattern.start_with?("/") ? pattern : File.join(base, pattern))
+
         hits = []
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         begin

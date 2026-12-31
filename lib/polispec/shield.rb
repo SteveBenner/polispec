@@ -205,6 +205,30 @@ module Polispec
       load(ledger).first
     end
 
+    def unseal
+      @sealed = nil
+    end
+
+    def sealed
+      @sealed ||= folders(Ledger.load)
+    end
+
+    def sealed?(path)
+      sealed.any? { |folder| folder.inside?(path) }
+    end
+
+    def under_sealed?(path)
+      sealed.any? { |folder| folder.under?(path) }
+    end
+
+    def sealed_reach?(pattern)
+      return false if sealed.empty?
+
+      require_relative "shield/command"
+      absolute = File.expand_path(pattern)
+      sealed.any? { |folder| Command.reaches?(absolute, folder) }
+    end
+
     def folder_of(entry, layer)
       rules = Array(layer.rules).select { |rule| rule.dig("match", "no_entry") == true }
       return nil if rules.empty?

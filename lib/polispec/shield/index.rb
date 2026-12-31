@@ -5,6 +5,7 @@
 require "json"
 require "digest"
 require "securerandom"
+require "rbconfig"
 require_relative "../shield"
 require_relative "../hook_memo"
 require_relative "formats"
@@ -90,6 +91,9 @@ module Polispec
       MERGE_IN_HOOK = 400_000
       SET_LIMIT = 200_000
       NAMED_LIMIT = 100
+      WORKER = File.expand_path("index_worker.rb", __dir__)
+      WORKER_GRACE = 2.0
+      WORKER_POLL = 0.005
       UNREADABLE = "unreadable"
       META_LIMIT = 64 * 1024 * 1024
       TOO_LARGE = "larger than 8 MB"
@@ -104,7 +108,7 @@ module Polispec
           budget = HookMemo.fetch(:shield_index_budget, Shield.state_dir) { [HOOK_SECONDS] }
           index = new(folder)
           started = clock
-          index.refresh(started + [budget[0], 0.0].max)
+          index.fresh([budget[0], 0.0].max)
           budget[0] -= clock - started
           index
         end
@@ -171,9 +175,18 @@ module Polispec
         sets.fetch(kind).all?(&:empty?)
       end
 
+      def fresh(seconds)
+        return unless File.directory?(folder.path) || File.file?(folder.path)
+
+        ask_worker(seconds)
+        @meta = nil
+        @sets = nil
+        @inodes = nil
+        retain if Resident.active? && !recall
+      end
+
       def refresh(deadline)
         return unless File.directory?(folder.path) || File.file?(folder.path)
-        return if Resident.active? && recall(deadline)
 
         Shield.ensure_dir(File.join(@dir, "parts"))
         File.open(File.join(@dir, "lock"), File::RDWR | File::CREAT, 0o600) do |lock|
@@ -186,7 +199,13 @@ module Polispec
         end
         @sets = nil
         @inodes = nil
-        retain if Resident.active?
+      end
+
+      def probe
+        name = meta["files"].keys.find { |key| !key.match?(/[[:cntrl:]]/) }
+        return nil unless name
+
+        name.empty? ? folder.path : File.join(folder.path, name)
       end
 
       def status
@@ -204,29 +223,41 @@ module Polispec
 
       private
 
+      def ask_worker(seconds)
+        pid = Process.spawn(RbConfig.ruby, "--disable-gems", WORKER, folder.id.to_s, folder.path, format("%.3f", seconds), in: File::NULL, out: File::NULL, pgroup: true)
+        limit = self.class.clock + seconds + WORKER_GRACE
+        loop do
+          done, status = Process.wait2(pid, Process::WNOHANG)
+          if done
+            raise Polispec::Error, "the index builder failed" unless status.success?
+
+            return
+          end
+          break if self.class.clock > limit
+
+          sleep WORKER_POLL
+        end
+        Process.kill("KILL", -pid)
+        Process.wait(pid)
+        raise Polispec::Error, "the index builder did not finish in time"
+      end
+
       def held_key
         [folder.id, folder.path, @dir]
       end
 
       def stamp
-        Resident.stamp([Prints.key_path, meta_path, *KINDS.values.map { |name| merged_path(name) }])
+        Resident.stamp([Prints.key_path, *KINDS.values.map { |name| merged_path(name) }])
       end
 
-      def recall(deadline)
+      def recall
         held = Resident.fetch(held_key)
-        return false unless held && held.stamp == stamp
-
-        listing, walked, beyond, unlisted = walk(deadline)
-        return false unless walked && unlisted.empty? && beyond == held.meta["beyond"] && same?(listing, held.meta["files"])
+        return false unless held && held.stamp == stamp && held.meta.reject { |key, _| key == "built_at" } == read_meta.reject { |key, _| key == "built_at" }
 
         @meta = held.meta
         @sets = held.sets
         @inodes = nil
         true
-      end
-
-      def same?(listing, files)
-        listing.length == files.length && listing.all? { |name, (stat, _)| files[name]&.first(4) == signature(stat) }
       end
 
       def retain
