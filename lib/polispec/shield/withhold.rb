@@ -13,12 +13,14 @@ module Polispec
       SEAM = 2048
       INERT = /\A[A-Za-z0-9 \n.,_-]{0,7}\z/.freeze
 
-      Report = Struct.new(:folders, :response, :count, :unfinished, keyword_init: true)
+      Report = Struct.new(:folders, :response, :count, :unfinished, :unindexed, keyword_init: true)
 
       module_function
 
-      def sentence(folders, unfinished)
+      def sentence(folders, unfinished, unindexed = false)
         names = folders.map(&:id).join(", ")
+        return "[POLISPEC] This output was withheld: the index of the protected folder of entry #{names} is missing or not usable, so it could not be checked. Its owner runs `polispec no-entry index` to build it. #{OWNER_STEP}" if unindexed
+
         why = unfinished ? "it could not be checked for text of the protected folder of entry #{names}" : "it holds text from the protected folder of entry #{names}"
         "[POLISPEC] This output was withheld: #{why}. #{OWNER_STEP}"
       end
@@ -27,6 +29,11 @@ module Polispec
         leaves = []
         blocks = {}.compare_by_identity
         walk(response, [], tool.to_s, blocks) { |signature, value| leaves << [signature, value] }
+        faulty = folders.select { |folder| Index.fault(folder) }
+        unless faulty.empty?
+          return Report.new(folders: faulty, response: withheld(tool, response, sentence(faulty, true, true), nil, blocks), count: leaves.length, unfinished: true, unindexed: true)
+        end
+
         strings = leaves.filter_map { |_, value| value if value.is_a?(String) }
         return nil if blocks.empty? && strings.join("\n").b.match?(INERT)
 
@@ -54,7 +61,8 @@ module Polispec
         text = sentence(matched, false)
         count = marked.length + blocks.values.count(&:last)
         Report.new(folders: matched, response: withheld(tool, response, text, sole ? marked : nil, blocks), count: count, unfinished: false)
-      rescue Unfinished
+      rescue StandardError, ScriptError => error
+        warn "polispec: a result could not be checked (#{error.class})"
         text = sentence(folders, true)
         Report.new(folders: folders, response: withheld(tool, response, text, nil, blocks), count: leaves.length, unfinished: true)
       end

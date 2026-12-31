@@ -43,12 +43,13 @@ module Polispec
       def check_shield_folder(folder, findings)
         findings << finding(folder.id, "shield_folder_missing", "#{folder.path} does not exist") unless folder.real
         folder.stray.each { |id| findings << finding(folder.id, "shield_rule_scoped", "rule #{id} carries match.path and never applies; a shield rule covers the whole folder") }
-        report = Shield::Index.new(folder).status
-        if !report["built"]
-          findings << finding(folder.id, "shield_index_missing", "no index; run polispec no-entry index #{folder.id}").merge("severity" => "warn")
-        elsif !report["complete"]
-          findings << finding(folder.id, "shield_index_incomplete", "the index is incomplete; run polispec no-entry index #{folder.id}").merge("severity" => "warn")
+        index = Shield::Index.new(folder)
+        fault = index.fault
+        if fault
+          code, text = { "missing" => ["shield_index_missing", "no index"], "incomplete" => ["shield_index_incomplete", "the index is incomplete"] }.fetch(fault, ["shield_index_unreadable", "the index cannot be read"])
+          findings << finding(folder.id, code, "#{text}, so every send is refused and every result is withheld; run polispec no-entry index #{folder.id}")
         end
+        report = index.status
         report["left_out"].each { |item| findings << finding(folder.id, "shield_file_left_out", "#{item['file']}: #{item['why']}; its text is not recognized").merge("severity" => "warn") }
         extra = report["left_out_count"] - report["left_out"].length
         findings << finding(folder.id, "shield_file_left_out", "#{extra} more files are left out").merge("severity" => "warn") if extra.positive?

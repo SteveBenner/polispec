@@ -61,7 +61,7 @@ module Polispec
           built = Polispec::Shield::Index.new(folder)
           built.refresh(nil)
           report = built.status
-          failed ||= !report["complete"]
+          failed ||= !report["complete"] || !built.fault.nil?
           puts summary(report)
         end
         failed ? 1 : 0
@@ -92,6 +92,7 @@ module Polispec
 
       def summary(report)
         state = report["built"] ? (report["complete"] ? "complete" : "incomplete") : "missing"
+        state = "unreadable" if state == "complete" && report["fault"]
         lines = ["#{report['id']}: index #{state}, #{report['files']} files, #{report['fingerprints']} fingerprints, age #{report['age_seconds'] || '-'}s, #{report['left_out_count']} left out"]
         report["left_out"].each { |item| lines << "  left out: #{item['file']} (#{item['why']})" }
         lines.join("\n")

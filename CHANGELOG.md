@@ -16,6 +16,7 @@ Verdicts change for hosts with a closed folder, and a git push that was inspecte
 - A live path entry whose module has the key `no_entry` closes its folder without the catalog spec (`examples/modules/protected-folder.yml`).
 - `polispec no-entry index`, `status`, `open`, and `clear`.
 - A marked folder that was met once is remembered and stays closed until the operator removes the marker and runs `polispec no-entry open PATH`.
+- While a closed folder's index is missing, incomplete, damaged, or cannot be loaded, every send is refused and every tool result is withheld. The reason names `polispec no-entry index`, and doctor reports an error. A file in the folder that cannot be read, or a subfolder that cannot be listed, makes the index incomplete.
 - `polispec doctor` reports a closed folder whose index is missing or incomplete, files left out of it, and a harness whose PostToolUse hook does not reach polispec.
 
 ### Changed

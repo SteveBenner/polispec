@@ -90,6 +90,7 @@ module Polispec
       MERGE_IN_HOOK = 400_000
       SET_LIMIT = 200_000
       NAMED_LIMIT = 100
+      UNREADABLE = "unreadable"
       META_LIMIT = 64 * 1024 * 1024
       TOO_LARGE = "larger than 8 MB"
       TOO_MUCH = "beyond 256 MB together"
@@ -107,6 +108,13 @@ module Polispec
           budget[0] -= clock - started
           index
         end
+      end
+
+      def self.fault(folder)
+        self.for(folder).fault
+      rescue StandardError, ScriptError => error
+        warn "polispec: the index of #{folder.id} failed (#{error.class})"
+        "failed"
       end
 
       def self.clock
@@ -133,6 +141,18 @@ module Polispec
         meta["complete"] == true
       end
 
+      def fault
+        return "missing" unless built?
+        return "incomplete" unless complete?
+        return "unreadable" unless sound?(meta)
+
+        sets
+        nil
+      rescue StandardError, ScriptError => error
+        warn "polispec: the index of #{folder.id} cannot be read (#{error.class})"
+        "unreadable"
+      end
+
       def inode?(dev, ino)
         @inodes ||= meta["files"].values.to_h { |entry| ["#{entry[3]}:#{entry[2]}", true] }
         @inodes.key?("#{dev}:#{ino}")
@@ -152,7 +172,7 @@ module Polispec
       end
 
       def refresh(deadline)
-        return unless File.directory?(folder.path)
+        return unless File.directory?(folder.path) || File.file?(folder.path)
         return if Resident.active? && recall(deadline)
 
         Shield.ensure_dir(File.join(@dir, "parts"))
@@ -172,10 +192,11 @@ module Polispec
       def status
         files = meta["files"]
         left = files.reject { |_, entry| entry[5].nil? }.map { |name, entry| { "file" => name, "why" => entry[5] } }
+        left = meta["unlisted"].to_a.map { |name| { "file" => name, "why" => "unreadable" } } + left
         prints = KINDS.except(Prints::WORD_KIND).values.sum { |name| size_of(merged_path(name)) / 8 }
         prints += files.values.reject { |entry| entry[6] }.sum { |entry| entry[4] ? size_of(part_path(entry[4])) / 9 : 0 }
         {
-          "id" => folder.id, "built" => built?, "complete" => complete?, "files" => files.length, "fingerprints" => prints,
+          "id" => folder.id, "fault" => fault, "built" => built?, "complete" => complete?, "files" => files.length, "fingerprints" => prints,
           "age_seconds" => meta["built_at"] ? (Time.now.to_i - meta["built_at"].to_i) : nil,
           "left_out" => left.first(NAMED_LIMIT), "left_out_count" => left.length + meta["beyond"].to_i
         }
@@ -195,8 +216,8 @@ module Polispec
         held = Resident.fetch(held_key)
         return false unless held && held.stamp == stamp
 
-        listing, walked, beyond = walk(deadline)
-        return false unless walked && beyond == held.meta["beyond"] && same?(listing, held.meta["files"])
+        listing, walked, beyond, unlisted = walk(deadline)
+        return false unless walked && unlisted.empty? && beyond == held.meta["beyond"] && same?(listing, held.meta["files"])
 
         @meta = held.meta
         @sets = held.sets
@@ -247,22 +268,49 @@ module Polispec
         { "version" => VERSION, "root" => folder.path, "files" => {}, "complete" => false, "dirty" => true, "built_at" => nil, "beyond" => 0 }
       end
 
+      def sound?(data)
+        entries = data["files"].values
+        stamped = key_stamp
+        return false unless entries.empty? || data["key"] == stamped
+
+        return false unless entries.all? { |entry| !entry[4] || records_file?(part_path(entry[4]), 9) }
+
+        entries.none? { |entry| entry[4] && entry[6] } || KINDS.values.all? { |name| records_file?(merged_path(name), 8) }
+      end
+
+      def key_stamp
+        Digest::SHA256.hexdigest(Prints.key)[0, 16]
+      end
+
+      def records_file?(path, width)
+        File.file?(path) && File.readable?(path) && (File.size(path) % width).zero?
+      end
+
+      def full_path(path)
+        path.empty? ? folder.path : File.join(folder.path, path)
+      end
+
       def late?(deadline)
         deadline && self.class.clock > deadline
       end
 
       def walk(deadline)
         found = {}
+        unlisted = []
+        return [{ Decode.clean(File.basename(folder.path)) => [File.stat(folder.path), ""] }, true, 0, unlisted] if File.file?(folder.path)
+
         queue = [""]
         visited = 0
         beyond = 0
         finished = true
         until queue.empty?
           relative = queue.pop
-          directory = relative.empty? ? folder.path : File.join(folder.path, relative)
           begin
-            names = Dir.children(directory).sort
+            names = Dir.children(full_path(relative)).sort
+          rescue Errno::ENOENT
+            next
           rescue SystemCallError
+            unlisted << (relative.empty? ? "." : Decode.clean(relative))
             next
           end
           names.each do |name|
@@ -274,8 +322,11 @@ module Polispec
             end
             path = relative.empty? ? name : "#{relative}/#{name}"
             begin
-              stat = File.lstat(File.join(folder.path, path))
+              stat = File.lstat(full_path(path))
+            rescue Errno::ENOENT
+              next
             rescue SystemCallError
+              unlisted << Decode.clean(path)
               next
             end
             if stat.directory?
@@ -285,7 +336,7 @@ module Polispec
             end
           end
         end
-        [found, finished, beyond]
+        [found, finished, beyond, unlisted.first(NAMED_LIMIT)]
       end
 
       def signature(stat)
@@ -294,9 +345,10 @@ module Polispec
 
       def update(deadline)
         data = read_meta
+        data = fresh_meta unless sound?(data)
         files = data["files"]
-        listing, walked, beyond = walk(deadline)
-        if walked
+        listing, walked, beyond, unlisted = walk(deadline)
+        if walked && unlisted.empty?
           (files.keys - listing.keys).each do |name|
             drop(files.delete(name))
             data["dirty"] = true
@@ -311,7 +363,7 @@ module Polispec
                 end
           entry = files[name]
           wanted = signature(stat)
-          next if entry && entry[0, 4] == wanted && (why ? entry[5] == why : !LIMITED.include?(entry[5]))
+          next if entry && entry[0, 4] == wanted && entry[5] != UNREADABLE && (why ? entry[5] == why : !LIMITED.include?(entry[5]))
 
           stale << [name, path, wanted, why]
         end
@@ -321,12 +373,15 @@ module Polispec
             pending = true
             break
           end
-          drop(files[name])
+          old = files[name]
           files[name] = why ? [*wanted, nil, why, true] : fingerprint(path, wanted)
+          drop(old) unless old && old[4] == files[name][4]
           data["dirty"] = true
         end
         data["beyond"] = beyond
-        data["complete"] = walked && !pending
+        data["unlisted"] = unlisted
+        data["key"] = key_stamp
+        data["complete"] = walked && !pending && unlisted.empty? && files.values.none? { |entry| entry[5] == UNREADABLE }
         data["built_at"] = Time.now.to_i
         merge(data) if data["dirty"] && !late?(deadline) && (deadline.nil? || records(files) <= MERGE_IN_HOOK)
         Shield.replace(meta_path, "#{JSON.generate(data)}\n")
@@ -344,7 +399,7 @@ module Polispec
       end
 
       def fingerprint(path, wanted)
-        full = File.join(folder.path, path)
+        full = full_path(path)
         bytes = File.open(full, File::RDONLY | File::NONBLOCK) { |file| file.stat.file? ? file.read(FILE_BYTES).to_s.b : "".b }
         prints = {}
         add(prints, Prints::WHOLE_KIND, Digest::SHA256.hexdigest(bytes), 0) if bytes.bytesize >= Prints::WHOLE_FLOOR
@@ -359,7 +414,7 @@ module Polispec
         unread = text.nil? && Formats::ZIPPED.key?(File.extname(path).downcase) || text.nil? && File.extname(path).downcase == ".pdf"
         [*wanted, part, unread ? "no text could be read from it" : nil, false]
       rescue SystemCallError
-        [*wanted, nil, "unreadable", true]
+        [*wanted, nil, UNREADABLE, true]
       end
 
       def add(prints, kind, value, digits)
@@ -387,11 +442,9 @@ module Polispec
       def each_record(path)
         bytes = File.binread(path)
         (bytes.bytesize / 9).times do |index|
-          flags, value = bytes.unpack("CQ>", offset: index * 9)
+          flags, value = bytes.byteslice(index * 9, 9).unpack("CQ>")
           yield flags >> 4, flags & 7, value
         end
-      rescue Errno::ENOENT
-        nil
       end
 
       def sets
@@ -433,8 +486,14 @@ module Polispec
         end
 
         def key?(value)
-          found = (0...@count).bsearch { |index| @bytes.unpack1("Q>", offset: index * 8) >= value }
-          !found.nil? && @bytes.unpack1("Q>", offset: found * 8) == value
+          found = (0...@count).bsearch { |index| number(index) >= value }
+          !found.nil? && number(found) == value
+        end
+
+        private
+
+        def number(index)
+          @bytes.byteslice(index * 8, 8).unpack1("Q>")
         end
       end
     end

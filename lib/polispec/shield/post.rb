@@ -64,7 +64,7 @@ module Polispec
         report = check(data, folders, data["tool_response"])
         return nil unless report && @enforce
 
-        return block(Withhold.sentence(report.folders, report.unfinished)) if @harness == "codex"
+        return block(Withhold.sentence(report.folders, report.unfinished, report.unindexed)) if @harness == "codex"
 
         Unchecked.specific("PostToolUse", "updatedToolOutput" => report.response)
       end
@@ -73,7 +73,8 @@ module Polispec
         report = check(data, folders, [data["error"], data["tool_response"]].compact)
         return nil unless report && @enforce
 
-        text = "[POLISPEC] The failed call's output holds text from the protected folder of entry #{report.folders.map(&:id).join(', ')}. Do not use, repeat or store that text. #{OWNER_STEP}"
+        text = Withhold.sentence(report.folders, true, report.unindexed) if report.unfinished
+        text ||= "[POLISPEC] The failed call's output holds text from the protected folder of entry #{report.folders.map(&:id).join(', ')}. Do not use, repeat or store that text. #{OWNER_STEP}"
         @harness == "codex" ? block(text) : Unchecked.specific(Unchecked::FAILURE_EVENT, "additionalContext" => text)
       end
 

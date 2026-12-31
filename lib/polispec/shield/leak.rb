@@ -295,6 +295,7 @@ module Polispec
       def shell(command, workdir)
         sends = command.commands.any? { |cmd| Leak.sends?(cmd) } || command.text.match?(SOCKET_DEVICE)
         @sent = sends ? [command.text, workdir] : nil
+        unindexed if sends
         programs = command.commands.any? { |cmd| Command.runs_code?(cmd) }
         session(sends || programs)
         writes = command.commands.any? { |cmd| WRITING_PROGRAMS.include?(cmd.name) || cmd.redirects.any? { |redirect| writing?(redirect, cmd.cwd) } }
@@ -320,6 +321,15 @@ module Polispec
         folders.each { |folder| hit(folder, note) } if remote?
       end
 
+      def unindexed
+        faulty = @folders.select { |folder| Index.fault(folder) }
+        unfinished(faulty, :index) unless faulty.empty?
+      end
+
+      def usable(folders)
+        folders.reject { |folder| ![nil, "incomplete", "missing"].include?(Index.fault(folder)) }
+      end
+
       def writing?(redirect, cwd)
         return false unless redirect.write?
 
@@ -333,10 +343,11 @@ module Polispec
         collect(data) { |value| strings << value }
         sends = name.start_with?("mcp") || WEB_TOOLS.match?(name) || (DELEGATES.match?(name) && strings.any? { |value| value.scrub("?").match?(OUTSIDE) })
         writes = WRITERS.include?(name)
+        @sent = sends ? true : nil
+        unindexed if sends
         session(sends)
         return unless sends || writes
 
-        @sent = sends ? true : nil
         outside = writes ? @folders.reject { |folder| inside_target?(folder, data, workdir) } : @folders
         input([strings.join("\n")], outside, sends)
         return unless sends
@@ -370,7 +381,7 @@ module Polispec
       end
 
       def input(texts, folders, sends)
-        remaining = open_folders(folders)
+        remaining = usable(open_folders(folders))
         return if remaining.empty?
 
         scanner = Scanner.new(remaining)
@@ -381,6 +392,15 @@ module Polispec
         unfinished(remaining, :unfinished) if sends && scanner.partial?
       rescue Unfinished
         unfinished(remaining, :unfinished)
+      rescue StandardError, ScriptError => error
+        failed(remaining, sends, error)
+      end
+
+      def failed(folders, sends, error)
+        warn "polispec: the text of a call could not be checked (#{error.class})"
+        raise error unless sends
+
+        unfinished(folders.to_a, :unfinished)
       end
 
       def named(command, workdir)
@@ -473,7 +493,7 @@ module Polispec
       end
 
       def files(list, whole = true, nearby = [])
-        remaining = open_folders(@folders)
+        remaining = usable(open_folders(@folders))
         return if remaining.empty?
 
         @scanned = 0
@@ -487,6 +507,8 @@ module Polispec
         unfinished(remaining, short) if short
       rescue Unfinished
         unfinished(remaining, short || :too_large)
+      rescue StandardError, ScriptError => error
+        failed(remaining, true, error)
       end
 
       def left(most)
