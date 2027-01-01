@@ -7,6 +7,7 @@ require_relative "scenario"
 require_relative "process"
 require_relative "fixture"
 require_relative "step"
+require_relative "host"
 require_relative "parity"
 require_relative "host_copy"
 require_relative "prune"
@@ -165,7 +166,13 @@ module Polispec
           return finish(result, scratch, "error", problem)
         end
 
-        missing = scenario.requires.reject { |flag| flag_enabled?(flag) }
+        absent = Host.unmet(scenario.requires)
+        unless absent.empty?
+          Polispec::Trace.info("scenario blocked", requires: absent) if Polispec::Trace.on?
+          return finish(result, scratch, "blocked", "requires #{Host.describe(absent)}: not on this host")
+        end
+
+        missing = scenario.requires.reject { |flag| Host.condition?(flag) || flag_enabled?(flag) }
         unless missing.empty?
           Polispec::Trace.info("scenario blocked", requires: missing) if Polispec::Trace.on?
           return finish(result, scratch, "blocked", "requires #{missing.join(', ')}: feature flag off")
@@ -210,7 +217,11 @@ module Polispec
 
       def run_steps(scenario, layout, result)
         scenario.steps.each do |step|
-          outcome = if step.key?("live")
+          absent = Host.unmet(Array(step["requires"]))
+          outcome = if !absent.empty?
+                      reason = "requires #{Host.describe(absent)}: not on this host"
+                      Step.failure(step, reason).merge("blocked" => reason)
+                    elsif step.key?("live")
                       live_step(step, scenario, layout)
                     else
                       Step.execute(step, layout)

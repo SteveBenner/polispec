@@ -103,6 +103,7 @@ steps:
         findings:
           - { code: installation_not_found }
   - name: scan returns a structured result
+    requires: [rplugin_state]
     run: [sh, -c, 'RPLUGIN_HOME="$HOME/.rplugin" HOME="$1" exec "$2" harness scan --json', sh, "{{home}}", "{{polispec}}"]
     expect:
       exit: 0

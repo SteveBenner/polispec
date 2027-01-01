@@ -4,7 +4,7 @@ How an agent should understand, obey and improve the policy around it. The skill
 
 ## What polispec is
 
-A guard that judges every tool call an agent makes against a versioned rulebook, and the tooling to author, preview and promote that rulebook. Policy lives in git, not in the model's memory. A call gets one verdict from the policy: `allow`, `warn` or `deny`, each with a reason and a next step.
+A guard that judges every tool call an agent makes against a versioned rulebook, and the tooling to author, preview and promote that rulebook. With `/bin/bash` older than 5, as on a Mac as shipped, there is no resident judge and every call is judged cold. Policy lives in git, not in the model's memory. A call gets one verdict from the policy: `allow`, `warn` or `deny`, each with a reason and a next step.
 
 - **Positioning.** It is a seatbelt and a ledger for agentic work, not a sandbox. It judges what the classifier can read; an opaque program is judged conservatively.
 - **Reach.** Claude Code and Codex natively through hooks. Hermes through a native pre-tool backend. Pi, DeepSeek TUI and Antigravity receive skills only. A skills-only harness has no judgments, no proposals and no enforcement; the guidance still applies as discipline.

@@ -71,6 +71,9 @@ $defs:
       timeout: { type: integer, minimum: 1, maximum: 120 }
       home: { type: boolean }
       stop: { type: boolean }
+      requires:
+        type: array
+        items: { enum: [bash5, rplugin_state] }
       parity: { enum: [compare, ignore] }
       expect: { $ref: "#/$defs/expect" }
   hook:

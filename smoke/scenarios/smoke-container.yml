@@ -123,7 +123,7 @@ steps:
       exit: 1
       stderr_includes: ["bare.md: no yaml block under ## Ledger"]
   - name: hand edit one summary in the ledger block
-    run: [sed, -i, "s/alpha works/alpha was edited/", "{{project.demo}}/SMOKE-TESTS.md"]
+    run: [ruby, "{{tree}}/smoke/portable/sed-inplace", "s/alpha works/alpha was edited/", "{{project.demo}}/SMOKE-TESTS.md"]
     expect:
       exit: 0
   - name: verify now fails on the digest

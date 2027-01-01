@@ -69,6 +69,7 @@ Read this before you update a host that closes a folder. On Linux, every agent s
 - An empty file no longer stops the data-loss check. Before, copying a folder that held a secret and an empty file asked instead of being refused, and reading an empty file marked the session as unverified, so a later harmless send asked.
 - A warm judge started with other settings no longer answers for a caller. The launcher sends the settings the verdict depends on, and a judge whose own differ answers stale, so the call is checked cold. Before, a judge started with `advise` turned the guard off for every later call. Code hooks are not covered by this check.
 - With a folder closed, a read tool is refused when the guard is unavailable. Before, a read passed unless its input named a closed folder.
+- A smoke scenario and each of its steps may require `bash5` or `rplugin_state`. A step whose condition the host lacks is reported blocked with that reason instead of failed. The judge scenario checks the cold path under a bash older than 5, as on a Mac as shipped, where no resident judge is started; the docs now say so. The socat steps expect no finding outside Linux, and two scenarios no longer edit files with `sed -i`.
 
 ### Upgrade
 

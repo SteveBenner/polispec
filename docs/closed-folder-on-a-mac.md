@@ -129,6 +129,8 @@ The checks have time limits, and a check that runs out of time does not let the 
 
 Try again when the computer is less busy. If a message keeps coming on a computer that is not busy, run `polispec doctor`. These were seen with made load on a Linux computer; the times on your Mac differ.
 
+A Mac with the stock `/bin/bash` starts no resident judge, so every call is judged cold: each one starts polispec again.
+
 ## All limits in one place
 
 Read this before you trust the folder to it. A hook judges what an agent asks for, and the wall hides the folder from the commands it runs. A separate user account that cannot read the folder is a stronger protection.

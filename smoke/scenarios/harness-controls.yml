@@ -7,6 +7,19 @@ fixture:
   files:
     "proj/README.md": "scratch project\n"
     "proj/.claude/settings.json": "{\"permissions\":{\"allow\":[\"Read\"]}}\n"
+    "socat.sh": |
+      #!/bin/sh
+      want="$1"
+      shift
+      out=$(sh "$@")
+      code=$?
+      printf '%s\n' "$out"
+      if [ "$(uname -s)" = "Linux" ]; then
+        [ "$code" -eq "$want" ] || exit 1
+        case "$out" in *'"code":"sandbox_unavailable"'*) ;; *) exit 1 ;; esac
+        case "$out" in *socat*) exit 0 ;; *) exit 1 ;; esac
+      fi
+      case "$out" in *sandbox_unavailable*) exit 1 ;; *) exit 0 ;; esac
     "lc.sh": |
       #!/bin/sh
       home="$1"
@@ -59,26 +72,22 @@ steps:
     run: [sh, -c, 'for d in "$1/fakebin" "$1/nosocat"; do mkdir -p "$d"; for tool in ruby sh cat sed head dirname env git ls uname; do ln -sf "$(command -v $tool)" "$d/$tool"; done; printf "#!/bin/sh\nexit 0\n" > "$d/bwrap"; chmod +x "$d/bwrap"; done; printf "#!/bin/sh\nexit 0\n" > "$1/fakebin/socat"; chmod +x "$1/fakebin/socat"; printf "#!/bin/sh\necho 2.1.300\n" > "$1/fakebin/claude"; chmod +x "$1/fakebin/claude"', sh, "{{files}}"]
     expect:
       exit: 0
-  - name: install without socat on PATH is refused and writes nothing
-    run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, install, "{{tree}}/examples/controls.minimal.yml", --harness, claude-code, --scope, project, --project, "{{files}}/proj-nosocat", --json]
-    env: { PATH: "{{files}}/nosocat" }
-    expect:
-      exit: 1
-      json:
-        ok: false
-        operation: install
-        findings:
-          - { code: sandbox_unavailable }
-      stdout_includes: [socat]
-      files_absent: ["{{files}}/proj-nosocat/.claude/settings.json", "{{files}}/proj-nosocat/.polispec"]
-  - name: a dry-run without socat on PATH still plans and reports the same finding
-    run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, install, "{{tree}}/examples/controls.minimal.yml", --harness, claude-code, --scope, project, --project, "{{files}}/proj-nosocat", --dry-run, --json]
+  - name: install without socat on PATH is refused on Linux, which needs it, and writes nothing
+    run: [sh, "{{files}}/socat.sh", "1", "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, install, "{{tree}}/examples/controls.minimal.yml", --harness, claude-code, --scope, project, --project, "{{files}}/proj-nosocat", --json]
     env: { PATH: "{{files}}/nosocat" }
     expect:
       exit: 0
-      stdout_includes: ['"dry_run":true', '"code":"sandbox_unavailable"']
+      stdout_includes: ['"operation":"install"']
+      files_absent: ["{{files}}/proj-nosocat/.claude/settings.json", "{{files}}/proj-nosocat/.polispec"]
+  - name: a dry-run without socat on PATH still plans, with the finding on Linux only
+    run: [sh, "{{files}}/socat.sh", "0", "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, install, "{{tree}}/examples/controls.minimal.yml", --harness, claude-code, --scope, project, --project, "{{files}}/proj-nosocat", --dry-run, --json]
+    env: { PATH: "{{files}}/nosocat" }
+    expect:
+      exit: 0
+      stdout_includes: ['"dry_run":true']
       files_absent: ["{{files}}/proj-nosocat/.claude/settings.json"]
   - name: install the minimal control into the scratch project
+    requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, install, "{{tree}}/examples/controls.minimal.yml", --harness, claude-code, --scope, project, --project, "{{files}}/proj", --json]
     env: { PATH: "{{files}}/fakebin:{{files}}/nosocat" }
     expect:
@@ -86,21 +95,25 @@ steps:
       stdout_includes: ['"ok":true', '"operation":"install"', '"schema":"polispec.harness.receipt/v1"', '"installation_id":"install_']
       files_exist: ["{{files}}/proj/.polispec/harness/claude-code/controls.json", "{{files}}/proj/.claude/settings.json"]
   - name: the controls file carries the control
+    requires: [rplugin_state]
     run: [cat, "{{files}}/proj/.polispec/harness/claude-code/controls.json"]
     expect:
       exit: 0
       stdout_includes: [ctl_minimal_write_guard, '"effect": "deny"']
   - name: the settings keep the existing permission and gain the hook
+    requires: [rplugin_state]
     run: [cat, "{{files}}/proj/.claude/settings.json"]
     expect:
       exit: 0
       stdout_includes: ['"Read"', '"PreToolUse"', '"--controls-file"', "{{files}}/proj/.polispec/harness/claude-code/controls.json"]
   - name: the changed settings file was backed up in place
+    requires: [rplugin_state]
     run: [sh, -c, 'ls "$1"/.claude/', sh, "{{files}}/proj"]
     expect:
       exit: 0
       stdout_includes: ["settings.json.polispec-backup-"]
   - name: verify finds the installation intact and owned but not certified
+    requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, verify, "@ID@", --json]
     expect:
       exit: 0
@@ -109,18 +122,21 @@ steps:
         operation: verify
         data: { schema: polispec.harness.verification/v1, integrity: true, ownership: true, certified: false }
   - name: the guard denies the fixture write
+    requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", hook, pretool, --harness, claude, --controls-file, "{{files}}/proj/.polispec/harness/claude-code/controls.json", --controls-project, "{{files}}/proj"]
     stdin: '{"hook_event_name":"PreToolUse","session_id":"smoke","cwd":"{{files}}/proj","tool_name":"Write","tool_input":{"file_path":"/tmp/polispec-control-fixtures/fixture.txt","content":"polispec fixture\n"}}'
     expect:
       exit: 0
       stdout_includes: ['"permissionDecision":"deny"', ctl_minimal_write_guard]
   - name: the guard allows a write outside the protected directory
+    requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", hook, pretool, --harness, claude, --controls-file, "{{files}}/proj/.polispec/harness/claude-code/controls.json", --controls-project, "{{files}}/proj"]
     stdin: '{"hook_event_name":"PreToolUse","session_id":"smoke","cwd":"{{files}}/proj","tool_name":"Write","tool_input":{"file_path":"{{files}}/proj/notes.txt","content":"notes\n"}}'
     expect:
       exit: 0
       stdout_excludes: ['"permissionDecision":"deny"']
   - name: uninstall without the privileged launcher is refused
+    requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, uninstall, "@ID@", --json]
     expect:
       exit: 3
@@ -130,35 +146,41 @@ steps:
         findings:
           - { code: operator_required }
   - name: the refused uninstall left the installation in place
+    requires: [rplugin_state]
     run: [cat, "{{files}}/proj/.claude/settings.json"]
     expect:
       exit: 0
       stdout_includes: ['"PreToolUse"', '"--controls-file"']
   - name: the as-installed hook denies the fixture write
+    requires: [rplugin_state]
     run: [sh, "{{files}}/ih.sh", "{{home}}", "{{files}}/proj/.claude/settings.json"]
     stdin: '{"hook_event_name":"PreToolUse","session_id":"smoke","cwd":"{{files}}/proj","tool_name":"Write","tool_input":{"file_path":"/tmp/polispec-control-fixtures/fixture.txt","content":"polispec fixture\n"}}'
     expect:
       exit: 0
       stdout_includes: ['"permissionDecision":"deny"', ctl_minimal_write_guard]
   - name: the as-installed hook gives no decision for a Read in the project
+    requires: [rplugin_state]
     run: [sh, "{{files}}/ih.sh", "{{home}}", "{{files}}/proj/.claude/settings.json"]
     stdin: '{"hook_event_name":"PreToolUse","session_id":"smoke","cwd":"{{files}}/proj","tool_name":"Read","tool_input":{"file_path":"{{files}}/proj/README.md"}}'
     expect:
       exit: 0
       stdout_excludes: [permissionDecision]
   - name: install the minimal control into a scratch codex project
+    requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, install, "{{tree}}/examples/controls.minimal.yml", --harness, codex, --scope, project, --project, "{{files}}/proj-codex", --json]
     expect:
       exit: 0
       stdout_includes: ['"ok":true', '"harness":"codex"']
       files_exist: ["{{files}}/proj-codex/.codex/config.toml", "{{files}}/proj-codex/.polispec/harness/codex/controls.json"]
   - name: the as-installed codex hook denies the fixture write
+    requires: [rplugin_state]
     run: [sh, "{{files}}/ic.sh", "{{home}}", "{{files}}/proj-codex/.codex/config.toml"]
     stdin: '{"hook_event_name":"PreToolUse","session_id":"smoke","cwd":"{{files}}/proj-codex","tool_name":"Write","tool_input":{"file_path":"/tmp/polispec-control-fixtures/fixture.txt","content":"polispec fixture\n"}}'
     expect:
       exit: 0
       stdout_includes: ['"permissionDecision":"deny"', ctl_minimal_write_guard]
   - name: the as-installed codex hook gives no decision for a Read in the project
+    requires: [rplugin_state]
     run: [sh, "{{files}}/ic.sh", "{{home}}", "{{files}}/proj-codex/.codex/config.toml"]
     stdin: '{"hook_event_name":"PreToolUse","session_id":"smoke","cwd":"{{files}}/proj-codex","tool_name":"Read","tool_input":{"file_path":"{{files}}/proj-codex/README.md"}}'
     expect:
