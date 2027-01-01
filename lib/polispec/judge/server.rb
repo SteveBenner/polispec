@@ -10,8 +10,8 @@ module Polispec
       STOP_SIGNALS = %w[TERM INT HUP USR1].freeze
       DRAIN_BYTES = 4096
       RECORDER_WAIT = Recorder::EMIT_DRAIN + 1
-      TAKEOVER_WAIT = HookCommand::HOOK_BUDGET + 3 + RECORDER_WAIT
-      TAKEOVER_POLL = 0.1
+      OWNER_CHECK = 5.0
+      MARKER_LIMIT = 32
 
       attr_reader :token
 
@@ -33,20 +33,27 @@ module Polispec
         @recorder_born = nil
         @recorder_due = nil
         @recorder_early = 0
+        @supervised = Judge.supervised?
+        @owner_due = nil
+        @reported = {}
         @started = Time.now.utc.iso8601
       end
 
       def run
         state = Judge.read_state
-        if state && state["pid"] != Process.pid && Judge.listening?(state)
-          unless Judge.supervised?
-            warn "polispec: judge already listening on 127.0.0.1:#{state['port']}"
+        other = state if state && state["pid"] != Process.pid && Judge.listening?(state)
+        if other
+          unless @supervised
+            warn "polispec: judge already listening on 127.0.0.1:#{other['port']}"
             return 0
           end
-          return 1 unless take_over(state)
+          return 1 unless replaceable?(other)
         end
 
         FileUtils.mkdir_p(State.home, mode: 0o700)
+        write_atomic(Judge.supervised_path, Process.pid.to_s) if @supervised
+        return 0 if give_way?
+
         @listener = TCPServer.new("127.0.0.1", 0)
         @listener.listen(LISTEN_BACKLOG)
         @wake_r, @wake_w = IO.pipe
@@ -58,8 +65,11 @@ module Polispec
         Judgments.hold_settle!
         Judge.preload
         fork_recorder if @recording
+        return 0 if give_way?
+
         publish
         @count.times { fork_worker }
+        take_over(other) if other
         supervise
         0
       ensure
@@ -68,25 +78,69 @@ module Polispec
 
       private
 
+      def replaceable?(state)
+        return true if judge_process?(state["pid"])
+
+        warn "polispec: judge on 127.0.0.1:#{state['port']} names pid #{state['pid'].inspect}, which is not a judge serve of this user; not taking over"
+        false
+      end
+
       def take_over(state)
         pid = state["pid"]
-        unless judge_process?(pid)
-          warn "polispec: judge on 127.0.0.1:#{state['port']} names pid #{pid.inspect}, which is not a judge serve of this user; not taking over"
-          return false
-        end
-        FileUtils.mkdir_p(State.home, mode: 0o700)
-        write_atomic(Judge.supervised_path, Process.pid.to_s)
+        return unless replaceable?(state)
+
         warn "polispec: taking over from unsupervised judge #{pid} on 127.0.0.1:#{state['port']}"
         signal(pid, "TERM")
-        stop = clock + TAKEOVER_WAIT
-        while clock < stop
-          return true unless alive?(pid) || Judge.listening?(state)
+      end
 
-          sleep TAKEOVER_POLL
+      def give_way?
+        return false if @supervised
+
+        pid = claimant
+        return false unless pid
+
+        warn "polispec: supervised judge #{pid} has the place; giving way"
+        true
+      end
+
+      def claimant
+        pid = File.read(Judge.supervised_path, MARKER_LIMIT).to_i
+        pid if pid != Process.pid && judge_process?(pid)
+      rescue Errno::ENOENT
+        nil
+      end
+
+      def keep_place
+        return if clock < @owner_due
+
+        @owner_due = clock + OWNER_CHECK
+        state = Judge.read_state
+        return if state && state["token"] == @token && (!@supervised || supervised_own?)
+
+        @supervised ? reclaim_place(state) : yield_place(state)
+      rescue SystemCallError => error
+        return if @reported[error.class]
+
+        @reported[error.class] = true
+        warn "polispec: judge place not kept: #{error.class}"
+      end
+
+      def reclaim_place(state)
+        publish
+        pid = state && state["pid"]
+        return if pid == Process.pid || !judge_process?(pid)
+
+        warn "polispec: taking the place back from judge #{pid}"
+        signal(pid, "TERM")
+      end
+
+      def yield_place(state)
+        if claimant || Judge.listening?(state)
+          warn "polispec: another judge has the place; stopping"
+          @stopping = true
+        else
+          publish
         end
-        warn "polispec: judge #{pid} did not retire within #{TAKEOVER_WAIT.to_i} s"
-        File.delete(Judge.supervised_path) if supervised_own?
-        false
       end
 
       def judge_process?(pid)
@@ -96,15 +150,6 @@ module Polispec
         File.binread("/proc/#{pid}/cmdline").split("\0").each_cons(2).any? { |word, nxt| word == "judge" && nxt == "serve" }
       rescue Errno::ENOENT, Errno::ESRCH, Errno::EACCES
         false
-      end
-
-      def alive?(pid)
-        Process.kill(0, pid)
-        true
-      rescue Errno::ESRCH
-        false
-      rescue Errno::EPERM
-        true
       end
 
       def clock
@@ -121,7 +166,7 @@ module Polispec
         record = { "port" => @listener.addr[1], "token" => @token, "pid" => Process.pid, "runtime" => Judge.own_runtime, "version" => Polispec.version, "started" => @started, "workers" => @count }
         record["recorder"] = @recorder_pid if @recorder_pid
         write_atomic(Judge.state_path, JSON.generate(record))
-        write_atomic(Judge.supervised_path, Process.pid.to_s) if Judge.supervised?
+        write_atomic(Judge.supervised_path, Process.pid.to_s) if @supervised
         @published = true
       end
 
@@ -171,6 +216,7 @@ module Polispec
 
       def supervise
         @last_activity = clock
+        @owner_due = clock + OWNER_CHECK
         until @stopping
           reap_children
           spawn_due
@@ -179,12 +225,13 @@ module Polispec
             @last_activity = clock if ready[0].include?(@activity_r) && !drain(@activity_r).empty?
             @stopping = true if ready[0].include?(@wake_r) && drain(@wake_r).include?(STOP_BYTE)
           end
+          keep_place unless @stopping
           @stopping = true if idle_expired?
         end
       end
 
       def timeout
-        waits = [POLL]
+        waits = [POLL, @owner_due - clock]
         waits << (@due.min - clock) unless @due.empty?
         waits << (@recorder_due - clock) if @recorder_due
         waits << (@last_activity + @idle - clock) unless @idle == IDLE_NEVER
@@ -282,9 +329,7 @@ module Polispec
         @listener.close if @listener && !@listener.closed?
         wait_children
         retire_recorder
-        return unless @published
-
-        state = Judge.read_state
+        state = Judge.read_state if @published
         File.delete(Judge.state_path) if state && state["token"] == @token
         File.delete(Judge.supervised_path) if supervised_own?
       rescue SystemCallError
@@ -292,7 +337,7 @@ module Polispec
       end
 
       def supervised_own?
-        File.file?(Judge.supervised_path) && File.read(Judge.supervised_path).strip == Process.pid.to_s
+        File.file?(Judge.supervised_path) && File.read(Judge.supervised_path, MARKER_LIMIT).to_s.strip == Process.pid.to_s
       rescue SystemCallError
         false
       end
