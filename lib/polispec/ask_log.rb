@@ -97,7 +97,7 @@ module Polispec
       nil
     end
 
-    def asked(judgment:, tool_use_id:, ledger:, cwd:, now: Time.now)
+    def asked(judgment:, tool_use_id:, ledger:, cwd:, now: Time.now, placement: nil)
       return nil unless enabled? && judgment.is_a?(Hash)
 
       outcome = judgment["outcome"].is_a?(Hash) ? judgment["outcome"] : {}
@@ -105,7 +105,7 @@ module Polispec
       return nil unless outcome["rendered"] == "ask" || queued
 
       action = judgment["action"].is_a?(Hash) ? judgment["action"] : {}
-      project, tier = placement(judgment, ledger, cwd)
+      project, tier = placement || AskLog.placement(judgment, ledger, cwd)
       row = {
         "schema" => SCHEMA, "event" => "asked", "ts" => now.utc.iso8601(3), "judgment_id" => judgment["id"],
         "session_id" => action["session_id"], "tool_use_id" => tool_use_id, "harness" => action["harness"],

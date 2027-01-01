@@ -8,7 +8,13 @@ module Polispec
       ACTIVITY_BYTE = "a"
       WAKE_BYTE = "w"
 
-      def initialize(listener:, token:, master:, life:, activity:)
+      def initialize(listener:, token:, master:, life:, activity:, notify: nil, log: nil)
+        @notify = notify
+        @log = log
+        @recording = Judge.recorder?
+        @pending = nil
+        @unwritten = nil
+        @spooled = false
         @listener = listener
         @env_mark = Judge.env_mark.freeze
         @token = token
@@ -93,22 +99,33 @@ module Polispec
       end
 
       def handle(conn)
+        @pending = @unwritten = nil
+        @spooled = false
+        entry = answer(conn)
+      ensure
+        conn.close unless conn.closed?
+        write_unwritten
+        notify_recorder if @spooled
+        log(*entry) if entry
+      end
+
+      def answer(conn)
         started = clock
         return unless loopback?(conn)
 
         line, carry = read_header(conn)
-        return reply(conn, "error", "") unless line
+        return refuse(conn) unless line
 
         match = HEADER.match(line)
-        return reply(conn, "error", "") unless match
+        return refuse(conn) unless match
 
         token, mode, harness, runtime, env_bytes, caller_text, bytes = match.captures
-        return reply(conn, "error", "") unless token.bytesize == @token.bytesize && same_token?(token)
+        return refuse(conn) unless token.bytesize == @token.bytesize && same_token?(token)
 
         bytes = bytes.to_i
         marked = env_bytes.to_i
-        return reply(conn, "error", "") if bytes <= marked || bytes - marked > HookCommand::INPUT_LIMIT
-        return reply(conn, "error", "") unless HookCommand::HARNESSES.include?(harness)
+        return refuse(conn) if bytes <= marked || bytes - marked > HookCommand::INPUT_LIMIT
+        return refuse(conn) unless HookCommand::HARNESSES.include?(harness)
 
         if File.expand_path(runtime) != recorded_runtime
           reply(conn, "stale", "")
@@ -116,21 +133,56 @@ module Polispec
           return
         end
         payload = read_payload(conn, bytes, carry)
-        return reply(conn, "error", "") unless payload
-        return reply(conn, "stale", "") unless same_env?(mode, env_bytes, payload.byteslice(0, marked))
+        return refuse(conn) unless payload
+
+        unless same_env?(mode, env_bytes, payload.byteslice(0, marked))
+          reply(conn, "stale", "")
+          return
+        end
 
         payload = payload.byteslice(marked, bytes - marked)
 
         outcome = CODE_MODES.include?(mode) ? run_code(mode, harness, payload) : run_judge(mode, harness, payload, caller_pid(caller_text))
-        return reply(conn, "error", "") unless outcome
+        hold_pending
+        return refuse(conn) unless outcome
 
         reply(conn, outcome[:status].to_s, outcome[:body])
-        log(mode, harness, payload, outcome[:log_status] || outcome[:status], started, outcome)
+        [mode, harness, payload, outcome[:log_status] || outcome[:status], started, clock, outcome]
       rescue StandardError, ScriptError => error
+        hold_pending
         reply(conn, "error", "")
-        log(mode || "-", harness || "-", nil, "error:#{error.class}", started, { changed: false, fresh_ms: nil, judge_ms: nil }) if started
-      ensure
-        conn.close unless conn.closed?
+        started ? [mode || "-", harness || "-", nil, "error:#{error.class}", started, clock, { changed: false, fresh_ms: nil, judge_ms: nil }] : nil
+      end
+
+      def refuse(conn)
+        reply(conn, "error", "")
+        nil
+      end
+
+      def hold_pending
+        record, @pending = @pending, nil
+        return unless record
+
+        if @recording && Judgments::Spool.put(record)
+          @spooled = true
+        else
+          @unwritten = record
+        end
+      end
+
+      def write_unwritten
+        record, @unwritten = @unwritten, nil
+        return unless record
+
+        HookCommand.new.persist(record)
+      rescue StandardError, ScriptError => error
+        Judgments.unrecorded(error)
+      end
+
+      def notify_recorder
+        @notify&.write_nonblock(WAKE_BYTE, exception: false)
+      rescue SystemCallError, IOError
+        nil
       end
 
       def retire_master
@@ -141,7 +193,8 @@ module Polispec
       end
 
       def run_judge(mode, harness, payload, caller_pid)
-        Thread.current[HookMemo::SLOT] = nil
+        shared = {}
+        Thread.current[HookMemo::SLOT] = shared
         fresh_started = clock
         key = @freshness.key
         judge_started = clock
@@ -153,11 +206,14 @@ module Polispec
           Layers.reset!
           Exceptions.reset!
         end
+        @memo[Freshness::PLANE_ENTRY] = shared[Freshness::PLANE_ENTRY] if shared.key?(Freshness::PLANE_ENTRY)
+        command = HookCommand.new
         begin
           Thread.current[HookMemo::SLOT] = @memo
           Thread.current[Predicates::CALLER] = caller_pid
-          status, body = HookCommand.new.judge_request(mode, harness, payload)
+          status, body = command.judge_request(mode, harness, payload)
         ensure
+          @pending = command.pending_record
           Thread.current[HookMemo::SLOT] = nil
           Thread.current[Predicates::CALLER] = nil
           prune
@@ -294,16 +350,24 @@ module Polispec
         nil
       end
 
-      def log(mode, harness, payload, status, started, outcome)
+      def log(mode, harness, payload, status, started, finished, outcome)
         tool = payload && payload[/"tool_name"\s*:\s*"([^"]*)"/, 1]&.scrub
         record = {
           "ts" => Time.now.utc.iso8601, "mode" => mode, "harness" => harness, "tool" => tool, "status" => status,
-          "duration_ms" => millis(started, clock), "fresh_ms" => outcome[:fresh_ms], "judge_ms" => outcome[:judge_ms],
+          "duration_ms" => millis(started, finished), "fresh_ms" => outcome[:fresh_ms], "judge_ms" => outcome[:judge_ms],
           "worker" => Process.pid, "key_changed" => outcome[:changed], "via" => "judge"
         }
-        Judge.append_log(record)
+        send_log("#{JSON.generate(record)}\n")
       rescue JSON::JSONError, EncodingError
         nil
+      end
+
+      def send_log(line)
+        return if @log && line.bytesize <= LOG_PIPE_BYTES && @log.write_nonblock(line, exception: false) == line.bytesize
+
+        Judge.append_log_text(line)
+      rescue SystemCallError, IOError
+        Judge.append_log_text(line)
       end
     end
   end

@@ -952,7 +952,9 @@ features:
   - lib/polispec/commands/judge.rb
   - lib/polispec/judge.rb
   - lib/polispec/judge/**/*
+  - lib/polispec/judgments/spool.rb
   - smoke/scenarios/judge.yml
+  - smoke/scenarios/guard-latency.yml
   spec:
     file: specs/app.yml
     at: commands/judge

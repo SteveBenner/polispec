@@ -69,22 +69,31 @@ module Polispec
     INPUT_LIMIT = 8_388_608
     HOOK_BUDGET = 7.0
     AUTH_MATERIAL_LIMIT = 262_144
-    FIXED_DENIALS = {
-      "claude" => ["{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor\"}}\n", 0],
-      "codex" => ["{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor\"}}\n", 0],
-      "hermes" => ["{\"action\":\"block\",\"message\":\"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor\"}\n", 2],
-      "antigravity" => ["{\"decision\":\"deny\",\"reason\":\"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor\"}\n", 0],
-      "pi" => ["{\"decision\":\"block\",\"reason\":\"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor\"}\n", 0],
-      "deepseek" => ["{\"decision\":\"block\",\"reason\":\"[POLISPEC internal] guard unavailable; call denied. Run polispec doctor\"}\n", 0]
-    }.freeze
+    BUSY_REASON = "[POLISPEC internal] guard unavailable: it is busy and did not answer in time. This is not a policy decision. Wait 5 seconds and send the same call again, unchanged. If it fails three times, stop and tell the user."
+    FAILED_REASON = "[POLISPEC internal] guard unavailable: it could not start or it failed. This is not a policy decision. Send the same call once more, unchanged. If it fails again, stop and tell the user, who can run polispec doctor."
     OVERSIZE_REASON = "hook input exceeds 8 MiB; call denied. Split the change into smaller calls."
+    DENIAL_SHAPES = {
+      "claude" => ["{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", 0],
+      "codex" => ["{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", 0],
+      "hermes" => ["{\"action\":\"block\",\"message\":\"%s\"}\n", 2],
+      "antigravity" => ["{\"decision\":\"deny\",\"reason\":\"%s\"}\n", 0],
+      "pi" => ["{\"decision\":\"block\",\"reason\":\"%s\"}\n", 0],
+      "deepseek" => ["{\"decision\":\"block\",\"reason\":\"%s\"}\n", 0]
+    }.freeze
+    FIXED_DENIALS = DENIAL_SHAPES.to_h do |harness, (shape, status)|
+      texts = { busy: BUSY_REASON, failed: FAILED_REASON, oversize: "[POLISPEC internal] #{OVERSIZE_REASON}" }
+      [harness, texts.to_h { |kind, text| [kind, [format(shape, text).freeze, status].freeze] }.freeze]
+    end.freeze
     USAGE = "usage: polispec hook pretool|session|posttool|prompt --harness <claude|codex|hermes|pi|deepseek|antigravity>\n       polispec hook git <pre-commit|pre-push|reference-transaction|install|uninstall> [args...]"
+
+    attr_reader :pending_record
 
     def self.run(args)
       new.run(args)
     end
 
     def run(args)
+      Judgments.hold_settle!
       sub = args.shift
       return GitHook.run(args) if sub == "git"
 
@@ -114,6 +123,8 @@ module Polispec
     def judge_request(mode, harness, raw)
       raise Polispec::Error, "unknown hook mode #{mode}" unless %w[pretool session posttool posttool-closed].include?(mode)
       raise Polispec::Error, "unknown harness #{harness}" unless HARNESSES.include?(harness)
+      Judgments.hold_settle!
+      @recorder = true
       return after_call(harness, raw) if mode == "posttool"
       return closed_after_call(harness, raw) if mode == "posttool-closed"
 
@@ -135,11 +146,28 @@ module Polispec
           end
         end
       end
+    rescue Timeout::Error
+      rendered_in_time(adapter) || raise
     ensure
       flush_events
     end
 
+    def persist(record)
+      DeferredEvents.active = true
+      Judgments.persist(record)
+    ensure
+      @deadline = clock + HOOK_BUDGET
+      flush_events
+    end
+
     private
+
+    def rendered_in_time(adapter)
+      return nil unless @recorder && @rendered
+
+      record_judgment(adapter, @input, @started, @rendered.first) unless @pending_record
+      [adapter.exit_status.to_i, @rendered.first.to_s]
+    end
 
     def usage
       warn USAGE
@@ -200,6 +228,7 @@ module Polispec
 
     def flush_events
       return DeferredEvents.queue.clear if @explain
+      return keep_events if @recorder
       queue = DeferredEvents.queue.dup
       DeferredEvents.queue.clear
       DeferredEvents.active = false
@@ -213,6 +242,21 @@ module Polispec
     rescue StandardError => error
       warn "polispec: #{__method__} failed (#{error.class})"
       nil
+    end
+
+    def keep_events
+      queue = DeferredEvents.queue.dup
+      DeferredEvents.queue.clear
+      DeferredEvents.active = false
+      return if queue.empty?
+
+      @pending_record ||= spool_record(nil, nil)
+      @pending_record["events"].concat(queue)
+      nil
+    end
+
+    def spool_record(body, ask)
+      { "schema" => Judgments::Spool::SCHEMA, "body" => body, "events" => [], "ask" => ask }
     end
 
     def detached(queue)
@@ -304,9 +348,36 @@ module Polispec
       output = exfil_compose(adapter, input, output)
       output = walled(adapter, input, output)
       output = noticed(adapter, input, output)
+      @rendered = [output]
+      @recorder = false if @recorder && shadowed?
       @judgment = record_judgment(adapter, input, started, output)
       note_ask(input)
       output
+    end
+
+    def shadowed?
+      ENV["POLISPEC_SHADOW"] != Shadow::OFF && File.file?(Shadow.config_path)
+    end
+
+    def keep_record
+      return Judgments.record { yield } unless @recorder
+
+      body = Judgments.body(yield)
+      @pending_record = spool_record(body, pending_ask(body))
+      nil
+    rescue StandardError => error
+      Judgments.unrecorded(error)
+    end
+
+    def pending_ask(body)
+      outcome = body["outcome"]
+      return nil unless outcome["rendered"] == "ask" || outcome["allow_once_id"]
+
+      project, tier = AskLog.placement(body, @ledger, working_directory(@input))
+      { "tool_use_id" => AskLog.tool_use_id(@raw_input), "project" => project, "tier" => tier }
+    rescue *AskLog::FAILURES => failure
+      Trace.info("ask not logged", error: "#{failure.class}: #{failure.message}") if Trace.on?
+      nil
     end
 
     def note_ask(input)
@@ -655,8 +726,12 @@ module Polispec
 
     def hard_deny(harness, error)
       return usage unless @subcommand == "pretool" && HARNESSES.include?(harness)
-      bytes, status = FIXED_DENIALS.fetch(harness)
-      bytes = bytes.sub("guard unavailable; call denied. Run polispec doctor", OVERSIZE_REASON) if error.is_a?(Polispec::InputTooLarge)
+      kind = case error
+             when Polispec::InputTooLarge then :oversize
+             when Timeout::Error then :busy
+             else :failed
+             end
+      bytes, status = FIXED_DENIALS.fetch(harness).fetch(kind)
       $stdout.write(bytes)
       record_failure(harness, error, bytes)
       status
@@ -1268,7 +1343,7 @@ module Polispec
 
     def record_judgment(adapter, input, started, output)
       judged = @judged || {}
-      Judgments.record do
+      keep_record do
         cwd = input.cwd.to_s.empty? ? Dir.pwd : input.cwd.to_s
         {
           "action" => Judgments.action(tool: input.tool_name, harness: adapter.name, event: input.event, session_id: input.session_id, agent_type: input.agent_type, cwd: cwd, arguments: input.tool_input, raw: judged["raw"]),
@@ -1282,7 +1357,7 @@ module Polispec
     def record_failure(harness, error, bytes)
       input = @input || Harness::Input.new(tool_name: nil, tool_input: nil, cwd: nil, session_id: nil, agent_type: nil, event: nil)
       judged = @judged || {}
-      Judgments.record do
+      keep_record do
         cwd = input.cwd.to_s.empty? ? Dir.pwd : input.cwd.to_s
         verdict = Verdict.new(level: "deny", rule_id: Judgments::INTERNAL_RULE, reason: "#{error.class}: #{error.message.to_s[0, 200]}")
         {

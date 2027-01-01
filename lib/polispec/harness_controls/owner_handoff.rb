@@ -231,7 +231,7 @@ module Polispec
       private_class_method :runtime_directory
 
       def protected_paths(plane)
-        values = Array(plane["authority_files"])
+        values = Array(plane["authority_files"]).dup
         values.concat(plane["controls"].values) if plane["controls"].is_a?(Hash)
         values << plane["operator_records"]
         values.concat(["/etc/polispec", "/usr/local/lib/polispec", "/var/lib/polispec"])

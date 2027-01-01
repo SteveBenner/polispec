@@ -1,0 +1,114 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/judge
+summary: while another process holds the journal lock every call through the launcher still gets its own verdict at once and its record waits in the spool, the recorder writes each record exactly once when the lock is free, also after the recorder was killed, a command that reads the journal sees records a stopped recorder has not written, with no usable spool directory or with the recorder off every call is still answered and recorded, and the chain verifies at each stage
+requires: [harness_controls, bash5]
+fixture:
+  enforce: enforce
+  projects:
+    - id: shop
+      variant: service
+      status: live
+  files:
+    "calls.sh": |
+      #!/bin/bash
+      prefix="$1"; count="$2"; dir="$SMOKE_SCRATCH/calls/$prefix"
+      mkdir -p "$dir"
+      for i in $(seq 1 "$count"); do
+        (
+          body="{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push origin main:stable\"},\"cwd\":\"$SMOKE_SHOP\",\"session_id\":\"$prefix-$i\"}"
+          from="${EPOCHREALTIME/./}"
+          printf '%s' "$body" | "$SMOKE_GUARD" pretool --harness claude >"$dir/out.$i" 2>/dev/null
+          echo "$(( ( ${EPOCHREALTIME/./} - from ) / 1000 ))" >"$dir/ms.$i"
+        ) &
+      done
+      wait
+      verdicts="$(cat "$dir"/out.* | grep '"permissionDecision":"deny"' | grep -vc 'guard unavailable')"
+      echo "verdicts=$verdicts slowest_ms=$(cat "$dir"/ms.* | sort -n | tail -n 1)"
+      [ "$verdicts" = "$count" ]
+    "recorded.sh": |
+      #!/bin/bash
+      prefix="$1"; count="$2"; tries="${3:-100}"; i=0
+      while :; do
+        lines="$(cat "$SMOKE_SCRATCH/state/judgments.jsonl" 2>/dev/null | grep -o "\"session_id\":\"$prefix-[0-9]*\"" | wc -l)"
+        each="$(cat "$SMOKE_SCRATCH/state/judgments.jsonl" 2>/dev/null | grep -o "\"session_id\":\"$prefix-[0-9]*\"" | sort -u | wc -l)"
+        if [ "$lines" = "$count" ] && [ "$each" = "$count" ]; then echo "recorded=$lines distinct=$each"; exit 0; fi
+        i=$((i+1)); if [ "$i" -ge "$tries" ]; then echo "recorded=$lines distinct=$each wanted=$count"; exit 1; fi
+        sleep 0.1
+      done
+    "hold.sh": |
+      #!/bin/bash
+      rm -f "$SMOKE_SCRATCH/held"
+      ruby -e 'File.open(ARGV[0], File::RDWR | File::CREAT, 0o600) { |f| f.flock(File::LOCK_EX); File.write(ARGV[1], "held"); sleep ARGV[2].to_f }' "$SMOKE_SCRATCH/state/judgments.lock" "$SMOKE_SCRATCH/held" "$1" >/dev/null 2>&1 &
+      i=0; until [ -s "$SMOKE_SCRATCH/held" ]; do i=$((i+1)); [ "$i" -lt 100 ] || exit 1; sleep 0.05; done
+      echo "$!" >"$SMOKE_SCRATCH/holder"
+    "serve.sh": |
+      #!/bin/bash
+      rm -f "$SMOKE_SCRATCH/state/judge.json"
+      "$POLISPEC_BIN" judge serve </dev/null >/dev/null 2>&1 &
+      i=0; until "$POLISPEC_BIN" judge status >/dev/null 2>&1; do i=$((i+1)); [ "$i" -lt 100 ] || exit 1; sleep 0.2; done
+      bash "${0%/*}/calls.sh" "$1" 4 >/dev/null
+      echo up
+    "recorder.sh": |
+      #!/bin/bash
+      sed -n 's/.*"recorder":\([0-9]*\).*/\1/p' "$SMOKE_SCRATCH/state/judge.json"
+steps:
+  - name: link the candidate binary outside the shim directory
+    run: [ln, -sfn, "{{polispec}}", "{{files}}/polispec"]
+    expect: { exit: 0 }
+  - name: a judge with a recorder comes up and answers
+    run: [bash, "{{files}}/serve.sh", warm]
+    env: { SMOKE_SCRATCH: "{{scratch}}", SMOKE_SHOP: "{{project.shop}}", SMOKE_GUARD: "{{tree}}/bin/polispec-guard", POLISPEC_BIN: "{{files}}/polispec", POLISPEC_JUDGE_WORKERS: "4", POLISPEC_JUDGE_IDLE: "0", POLISPEC_JUDGE_SPOOL: "{{scratch}}/spool" }
+    timeout: 60
+    stop: true
+    expect:
+      exit: 0
+      stdout_includes: ["up"]
+  - name: with the journal locked ten calls get their own verdict well before the lock is free and wait in the spool
+    run: [bash, -c, 'bash "$1/recorded.sh" warm 4 || exit 1; bash "$1/hold.sh" 8 || exit 2; bash "$1/calls.sh" locked 10 || exit 3; slow="$(cat "$SMOKE_SCRATCH"/calls/locked/ms.* | sort -n | tail -n 1)"; kill -0 "$(cat "$SMOKE_SCRATCH/holder")" || exit 4; [ "$slow" -lt 5000 ] || exit 5; if bash "$1/recorded.sh" locked 10 1; then exit 6; fi; "$POLISPEC_BIN" judge status | grep -x "spooled: 10"', bash, "{{files}}"]
+    env: { SMOKE_SCRATCH: "{{scratch}}", SMOKE_SHOP: "{{project.shop}}", SMOKE_GUARD: "{{tree}}/bin/polispec-guard", POLISPEC_BIN: "{{files}}/polispec", POLISPEC_JUDGE_WORKERS: "4", POLISPEC_JUDGE_IDLE: "0", POLISPEC_JUDGE_SPOOL: "{{scratch}}/spool" }
+    timeout: 40
+    expect:
+      exit: 0
+      stdout_includes: ["verdicts=10", "spooled: 10"]
+  - name: when the lock is free the recorder writes each record once and the chain verifies
+    run: [bash, -c, 'bash "$1/recorded.sh" locked 10 150 && "$POLISPEC_BIN" judge status | grep -x "spooled: 0" && "$POLISPEC_BIN" judgments verify', bash, "{{files}}"]
+    env: { SMOKE_SCRATCH: "{{scratch}}", SMOKE_SHOP: "{{project.shop}}", SMOKE_GUARD: "{{tree}}/bin/polispec-guard", POLISPEC_BIN: "{{files}}/polispec", POLISPEC_JUDGE_WORKERS: "4", POLISPEC_JUDGE_IDLE: "0", POLISPEC_JUDGE_SPOOL: "{{scratch}}/spool" }
+    timeout: 40
+    expect:
+      exit: 0
+      stdout_includes: ["recorded=10 distinct=10", "spooled: 0"]
+  - name: a recorder killed while records wait is replaced and no record is lost or doubled
+    run: [bash, -c, 'bash "$1/hold.sh" 4 || exit 2; bash "$1/calls.sh" killed 6 || exit 3; old="$(bash "$1/recorder.sh")"; kill -9 "$old" || exit 4; bash "$1/recorded.sh" killed 6 200 || exit 5; new="$(bash "$1/recorder.sh")"; [ -n "$new" ] && [ "$new" != "$old" ] && echo "replaced" && "$POLISPEC_BIN" judgments verify', bash, "{{files}}"]
+    env: { SMOKE_SCRATCH: "{{scratch}}", SMOKE_SHOP: "{{project.shop}}", SMOKE_GUARD: "{{tree}}/bin/polispec-guard", POLISPEC_BIN: "{{files}}/polispec", POLISPEC_JUDGE_WORKERS: "4", POLISPEC_JUDGE_IDLE: "0", POLISPEC_JUDGE_SPOOL: "{{scratch}}/spool" }
+    timeout: 60
+    expect:
+      exit: 0
+      stdout_includes: ["verdicts=6", "recorded=6 distinct=6", "replaced"]
+  - name: a command that reads the journal first writes what a stopped recorder left in the spool
+    run: [bash, -c, 'pid="$(bash "$1/recorder.sh")"; kill -STOP "$pid" || exit 2; bash "$1/calls.sh" stopped 5; rc=$?; "$POLISPEC_BIN" judgments verify || rc=3; bash "$1/recorded.sh" stopped 5 1 || rc=4; kill -CONT "$pid"; exit "$rc"', bash, "{{files}}"]
+    env: { SMOKE_SCRATCH: "{{scratch}}", SMOKE_SHOP: "{{project.shop}}", SMOKE_GUARD: "{{tree}}/bin/polispec-guard", POLISPEC_BIN: "{{files}}/polispec", POLISPEC_JUDGE_WORKERS: "4", POLISPEC_JUDGE_IDLE: "0", POLISPEC_JUDGE_SPOOL: "{{scratch}}/spool" }
+    timeout: 60
+    expect:
+      exit: 0
+      stdout_includes: ["verdicts=5", "recorded=5 distinct=5"]
+  - name: stop leaves nothing in the spool
+    run: [bash, -c, 'bash "$1/calls.sh" last 5 || exit 2; "$POLISPEC_BIN" judge stop; i=0; while [ -e "$SMOKE_SCRATCH/state/judge.json" ]; do i=$((i+1)); [ "$i" -lt 100 ] || exit 3; sleep 0.1; done; bash "$1/recorded.sh" last 5 1 || exit 4; [ -z "$(ls "$SMOKE_SCRATCH/spool")" ] && "$POLISPEC_BIN" judgments verify', bash, "{{files}}"]
+    env: { SMOKE_SCRATCH: "{{scratch}}", SMOKE_SHOP: "{{project.shop}}", SMOKE_GUARD: "{{tree}}/bin/polispec-guard", POLISPEC_BIN: "{{files}}/polispec", POLISPEC_JUDGE_WORKERS: "4", POLISPEC_JUDGE_IDLE: "0", POLISPEC_JUDGE_SPOOL: "{{scratch}}/spool" }
+    timeout: 60
+    expect:
+      exit: 0
+      stdout_includes: ["verdicts=5", "recorded=5 distinct=5"]
+  - name: a spool directory that is a symbolic link is refused and every call is still answered and recorded
+    run: [bash, -c, 'mkdir -p "$SMOKE_SCRATCH/elsewhere" && ln -sfn "$SMOKE_SCRATCH/elsewhere" "$SMOKE_SCRATCH/linked" && bash "$1/serve.sh" linkwarm && bash "$1/calls.sh" linked 5 && bash "$1/recorded.sh" linked 5 && [ -z "$(ls "$SMOKE_SCRATCH/elsewhere")" ] && "$POLISPEC_BIN" judge stop && "$POLISPEC_BIN" judgments verify', bash, "{{files}}"]
+    env: { SMOKE_SCRATCH: "{{scratch}}", SMOKE_SHOP: "{{project.shop}}", SMOKE_GUARD: "{{tree}}/bin/polispec-guard", POLISPEC_BIN: "{{files}}/polispec", POLISPEC_JUDGE_WORKERS: "4", POLISPEC_JUDGE_IDLE: "0", POLISPEC_JUDGE_SPOOL: "{{scratch}}/linked" }
+    timeout: 60
+    expect:
+      exit: 0
+      stdout_includes: ["verdicts=5", "recorded=5 distinct=5"]
+  - name: with the recorder off every call is answered and recorded and status shows none
+    run: [bash, -c, 'i=0; while [ -e "$SMOKE_SCRATCH/state/judge.json" ]; do i=$((i+1)); [ "$i" -lt 100 ] || exit 2; sleep 0.1; done; bash "$1/serve.sh" offwarm && "$POLISPEC_BIN" judge status && bash "$1/calls.sh" off 5 && bash "$1/recorded.sh" off 5 && "$POLISPEC_BIN" judge stop && "$POLISPEC_BIN" judgments verify', bash, "{{files}}"]
+    env: { SMOKE_SCRATCH: "{{scratch}}", SMOKE_SHOP: "{{project.shop}}", SMOKE_GUARD: "{{tree}}/bin/polispec-guard", POLISPEC_BIN: "{{files}}/polispec", POLISPEC_JUDGE_WORKERS: "4", POLISPEC_JUDGE_IDLE: "0", POLISPEC_JUDGE_RECORDER: "off", POLISPEC_JUDGE_SPOOL: "{{scratch}}/spool" }
+    timeout: 60
+    expect:
+      exit: 0
+      stdout_includes: ["recorder: none", "verdicts=5", "recorded=5 distinct=5"]

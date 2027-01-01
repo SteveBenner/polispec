@@ -39,6 +39,8 @@ module Polispec
     LOG_LIMIT = 1_048_576
     LOG_ATTEMPTS = 3
     STATM_RESIDENT = 1
+    RECORDER_TOGGLE = "POLISPEC_JUDGE_RECORDER"
+    LOG_PIPE_BYTES = RUBY_PLATFORM.include?("linux") ? 4096 : 512
     BYTES_PER_MB = 1_048_576
     ENV_FIXED = %w[CLAUDE_CONFIG_DIR CODEX_HOME HOME RPLUGINS_HOME RPLUGIN_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME].freeze
     ENV_PREFIXES = %w[POLISPEC_ RPLUGIN_POLISPEC_].freeze
@@ -49,7 +51,7 @@ module Polispec
     HEADER = /\A#{Regexp.escape(PROTOCOL)} (\h{32}) (pretool|posttool|posttool-closed|session|code-pre|code-post|code-session|code-stop) ([a-z]+) (\S.*?)(?: env=(\d+))?(?: caller=(\d+))? (\d+)\z/.freeze
     PRELOAD = %w[
       Resolve PolicySource Engine Fastpath Canonical Judgments Journal Freeze Roster Controls Description Effect Editions
-      Sessions Changes HookMemo Notice Chain Trace Exposure Ledger Catalog Layers Exceptions Events State NativeSettings
+      Sessions Changes HookMemo Notice Chain Trace Exposure Ledger Catalog Layers Exceptions Events EventLog State NativeSettings
       Harness::Claude Harness::Codex Harness::Generic Harness::Hermes Harness::Antigravity
       HarnessControls::Plane HarnessControls::Lifecycle HarnessControls::Evaluate HarnessControls::Authorizations
       Code::Settings Code::Paths Code::GitSource Code::DirSource Code::Pack Code::Detector Code::Chain Code::Composer
@@ -66,6 +68,7 @@ module Polispec
       Environment=POLISPEC_JUDGE_IDLE=0
       Restart=always
       RestartSec=1
+      MemorySwapMax=0
       Slice=polispec-guard.slice
 
       [Install]
@@ -144,9 +147,16 @@ module Polispec
       Digest::SHA256
     end
 
+    def recorder?
+      ENV[RECORDER_TOGGLE].to_s.strip.downcase != "off"
+    end
+
     def append_log(record)
+      append_log_text("#{JSON.generate(record)}\n")
+    end
+
+    def append_log_text(text)
       path = log_path
-      line = "#{JSON.generate(record)}\n"
       LOG_ATTEMPTS.times do
         file = File.open(path, File::WRONLY | File::APPEND | File::CREAT, 0o600)
         begin
@@ -154,7 +164,7 @@ module Polispec
             rotate_log(file, path)
             next
           end
-          file.syswrite(line)
+          file.syswrite(text)
           return true
         ensure
           file.close
@@ -176,5 +186,6 @@ module Polispec
 end
 
 require_relative "judge/freshness"
+require_relative "judge/recorder"
 require_relative "judge/worker"
 require_relative "judge/server"

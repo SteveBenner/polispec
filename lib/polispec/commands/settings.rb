@@ -112,7 +112,7 @@ module Polispec
       end
       value = Trace.step("validate key and value", key: key, value_length: (raw.to_s.length if Trace.on?)) { NativeSettings.coerce(key, raw) }
       before = Changes.epoch
-      data = Trace.step("read settings file", path: settings_path) { NativeSettings.read }
+      data = Trace.step("read settings file", path: settings_path) { NativeSettings.read.dup }
       data[key] = value
       file = Trace.step("write settings file", key: key) { NativeSettings.write(data) }
       Changes.record(kind: "settings.set", subject: { "key" => key }, epoch_before: before)
@@ -130,7 +130,7 @@ module Polispec
         return 1
       end
       before = Changes.epoch
-      data = Trace.step("read settings file", path: settings_path) { NativeSettings.read }
+      data = Trace.step("read settings file", path: settings_path) { NativeSettings.read.dup }
       data.delete(key)
       file = Trace.step("write settings file", key: key) { NativeSettings.write(data) }
       Changes.record(kind: "settings.set", subject: { "key" => key }, epoch_before: before)

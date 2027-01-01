@@ -24,6 +24,7 @@ module Polispec
       REF_DIRS = %w[refs refs/heads refs/tags refs/remotes].freeze
       SHA_PATTERN = /\A\h{40,64}\z/.freeze
       RECOVERABLE = [Polispec::Error, SystemCallError, IOError, JSON::ParserError, Psych::Exception, ArgumentError, TypeError, KeyError].freeze
+      PLANE_ENTRY = %i[hook_memo plane_resolve].freeze
       RefEntry = Struct.new(:files, :dirs, :value, :racy, keyword_init: true)
 
       attr_reader :mode
@@ -48,11 +49,13 @@ module Polispec
         return compute_key unless stat?
 
         saved = Thread.current[HookMemo::SLOT]
-        Thread.current[HookMemo::SLOT] = {}
+        own = {}
+        Thread.current[HookMemo::SLOT] = own
         begin
           compute_key
         ensure
           Thread.current[HookMemo::SLOT] = saved
+          saved[PLANE_ENTRY] = own[PLANE_ENTRY] if saved.is_a?(Hash) && own.key?(PLANE_ENTRY)
         end
       end
 

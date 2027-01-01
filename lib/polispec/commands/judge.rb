@@ -75,6 +75,8 @@ module Polispec
         puts "version: #{state['version']}"
         puts "started: #{state['started']}"
         puts "workers: #{state['workers']}" if state["workers"]
+        puts "recorder: #{state['recorder'] || 'none'}"
+        puts "spooled: #{::Polispec::Judgments::Spool.count}"
         puts "listening: #{listening ? 'yes' : 'no'}"
         listening ? 0 : 1
       end

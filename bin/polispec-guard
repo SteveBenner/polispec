@@ -27,7 +27,9 @@ shield_post=0
 self_dir=""
 deadline=8
 UNCHECKED="[POLISPEC] This output was withheld: it could not be checked for protected text. Only the owner of the folder decides. Do not look for another way."
-DOWN="[POLISPEC internal] guard unavailable; call denied. Run polispec doctor"
+BUSY="[POLISPEC internal] guard unavailable: it is busy and did not answer in time. This is not a policy decision. Wait 5 seconds and send the same call again, unchanged. If it fails three times, stop and tell the user."
+FAILED="[POLISPEC internal] guard unavailable: it could not start or it failed. This is not a policy decision. Send the same call once more, unchanged. If it fails again, stop and tell the user, who can run polispec doctor."
+COLD_MIN=3
 PROMPT_DOWN="[POLISPEC internal] guard unavailable, so the files named with @ cannot be checked against the closed folders; send the prompt without them or run polispec doctor"
 if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
   stamp_iso() { TZ=UTC printf -v stamped '%(%Y-%m-%dT%H:%M:%SZ)T' -1; }
@@ -98,8 +100,16 @@ record_launcher() {
   stamp_iso
   { printf '{"ts":"%s","tool":"%s","session":"%s","harness":"%s","mode":"%s","cause":"%s","decision":"%s"}\n' "$stamped" "$safe_tool" "$safe_session" "$safe_harness" "$mode" "$1" "$2" >> "$state/launcher.jsonl"; } 2>/dev/null
 }
+record_later() {
+  umask 077
+  { exec </dev/null >/dev/null 2>&1; record_launcher "$1" "$2"; } &
+}
 deny_unavailable() {
-  local decision=deny session=""
+  local decision=deny session="" text
+  case "$1" in
+    timeout | judge_timeout | judge_error | judge_busy) text="$BUSY" ;;
+    *) text="$FAILED" ;;
+  esac
   if [ "$mode" != pretool ] || [ "$read_call" = 1 ]; then decision=pass; fi
   if [ "$mode" = prompt ]; then
     decision=pass
@@ -114,28 +124,35 @@ deny_unavailable() {
   elif [ "$mode" = posttool ] && [ -z "$shielded" ]; then
     case "$harness" in claude | claude-code | codex) decision=seen; withhold_static ;; esac
   fi
-  record_launcher "$1" "$decision"
-  if [ "$decision" = pass ] || [ "$decision" = seen ]; then finish 0; fi
-  if [ "$mode" = prompt ]; then
-    printf '{"decision":"block","reason":"%s"}\n' "$PROMPT_DOWN"
-    finish 0
-  fi
-  case "$harness" in
-    claude | claude-code | codex)
-      printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$DOWN"
+  case "$decision" in
+    pass)
+      record_later "$1" pass
       finish 0 ;;
-    hermes)
-      printf '{"action":"block","message":"%s"}\n' "$DOWN"
-      finish 2 ;;
-    antigravity)
-      printf '{"decision":"deny","reason":"%s"}\n' "$DOWN"
-      finish 0 ;;
-    pi | deepseek | deepseek-tui)
-      printf '{"decision":"block","reason":"%s"}\n' "$DOWN"
+    seen)
+      record_later "$1" seen
       finish 0 ;;
   esac
-  echo "$DOWN" >&2
-  finish 2
+  local status=0
+  if [ "$mode" = prompt ]; then
+    printf '{"decision":"block","reason":"%s"}\n' "$PROMPT_DOWN"
+  else
+    case "$harness" in
+      claude | claude-code | codex)
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$text" ;;
+      hermes)
+        printf '{"action":"block","message":"%s"}\n' "$text"
+        status=2 ;;
+      antigravity)
+        printf '{"decision":"deny","reason":"%s"}\n' "$text" ;;
+      pi | deepseek | deepseek-tui)
+        printf '{"decision":"block","reason":"%s"}\n' "$text" ;;
+      *)
+        echo "$text" >&2
+        status=2 ;;
+    esac
+  fi
+  record_later "$1" "$decision"
+  finish "$status"
 }
 guard_last() {
   [ "$concluded" = 1 ] && return 0
@@ -312,7 +329,7 @@ case "$mode" in
   *) finish 0 ;;
 esac
 launcher_note() {
-  record_launcher "$1" pass
+  record_later "$1" pass
 }
 code_env_set() {
   exported="$(compgen -e)"
@@ -507,8 +524,10 @@ if [ -z "$code_cold" ] && { [ "$shield_post" = 0 ] || [ -n "$closed_digest" ]; }
   judge_start=0
   judge_written=0
   if ! judge_attempt; then
+    left="$deadline"
+    if [ "$judge_start" != 0 ]; then left=$(( deadline - ( ${EPOCHREALTIME//[!0-9]/} - judge_start + 999999 ) / 1000000 )); fi
     if [ "$judge_extended" = 1 ]; then
-      deadline=$(( deadline - ( ${EPOCHREALTIME//[!0-9]/} - judge_start + 999999 ) / 1000000 ))
+      deadline="$left"
       [ "$deadline" -ge 1 ] || deadline=1
     fi
     if [ -n "$saved_lc_set" ]; then LC_ALL="$saved_lc"; else unset LC_ALL; fi
@@ -521,7 +540,16 @@ if [ -z "$code_cold" ] && { [ "$shield_post" = 0 ] || [ -n "$closed_digest" ]; }
     fi
     launcher_note "$judge_cause"
     case "$judge_cause" in judge_absent | judge_refused | judge_stale) judge_spawn ;; esac
-    if [ -z "$code_phase" ] && [ "$judge_cause" = judge_timeout ] && [ "$judge_extended" = 1 ] && [ "$deadline" -lt 2 ]; then deny_unavailable judge_timeout; fi
+    if [ -z "$code_phase" ]; then
+      case "$judge_cause" in
+        judge_timeout | judge_error | judge_busy)
+          if [ "$mode" = pretool ] && [ "$read_call" = 0 ]; then
+            [ "$left" -ge "$COLD_MIN" ] || deny_unavailable "$judge_cause"
+          elif [ "$judge_cause" = judge_timeout ] && [ "$judge_extended" = 1 ] && [ "$deadline" -lt 2 ]; then
+            deny_unavailable judge_timeout
+          fi ;;
+      esac
+    fi
   fi
 fi
 if [ -n "$code_phase" ]; then

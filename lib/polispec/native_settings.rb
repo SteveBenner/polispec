@@ -50,7 +50,7 @@ module Polispec
     end
 
     def read
-      HookMemo.copy(:native_read, path) { read_uncached }
+      HookMemo.share(:native_read, path) { read_uncached }
     end
 
     def read_uncached

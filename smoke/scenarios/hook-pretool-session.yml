@@ -90,7 +90,7 @@ steps:
     stdin: '{"tool_name":"Bash","tool_input":{"command":"ls"}}'
     expect:
       exit: 0
-      stdout_includes: ["[POLISPEC internal] guard unavailable; call denied."]
+      stdout_includes: ["[POLISPEC internal] guard unavailable: it could not start or it failed. This is not a policy decision."]
   - name: claude session start prints the environment context
     hook:
       harness: claude

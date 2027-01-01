@@ -1,6 +1,6 @@
 schema: polispec.smoke-scenario/v1
 unit: commands/hook pretool|session
-summary: when polispec gives no verdict the launcher denies every non-read call with the harness's fixed reply, passes reads, stops waiting at its deadline, records each failure in launcher.jsonl, denies byte for byte what the Ruby hook denies, and the hook judges a 70 KiB write but denies one over 8 MiB with the size reason
+summary: when polispec gives no verdict the launcher denies every non-read call with the harness's fixed reply, which says the guard was busy or failed, passes reads, stops waiting at its deadline, starts no second Ruby behind a judge that took the call and stayed silent, records each failure in launcher.jsonl, denies byte for byte what the Ruby hook denies, and the hook judges a 70 KiB write but denies one over 8 MiB with the size reason
 fixture:
   enforce: enforce
   projects:
@@ -13,72 +13,86 @@ steps:
     run: [sh, -c, 'mkdir -p "$1/real" "$1/fail" "$1/slow" && ln -sfn "$2" "$1/real/polispec" && printf "#!/bin/sh\nexit 1\n" > "$1/fail/polispec" && printf "#!/bin/sh\nsleep 20\n" > "$1/slow/polispec" && chmod +x "$1/fail/polispec" "$1/slow/polispec"', sh, "{{files}}", "{{polispec}}"]
     expect: { exit: 0 }
   - name: a failing binary denies a Bash call for claude with the fixed reply and logs it
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", claude, claude, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-claude\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", claude, claude, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-claude\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
-      stdout_includes: ["\"permissionDecision\":\"deny\"","guard unavailable; call denied."]
+      stdout_includes: ["\"permissionDecision\":\"deny\"","guard unavailable: it could not start or it failed."]
   - name: a failing binary denies a Bash call for claude-code with the fixed reply and logs it
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", claude-code, claude, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-claude-code\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", claude-code, claude, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-claude-code\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
-      stdout_includes: ["\"permissionDecision\":\"deny\"","guard unavailable; call denied."]
+      stdout_includes: ["\"permissionDecision\":\"deny\"","guard unavailable: it could not start or it failed."]
   - name: a failing binary denies a Bash call for codex with the fixed reply and logs it
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", codex, codex, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-codex\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", codex, codex, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-codex\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
-      stdout_includes: ["\"permissionDecision\":\"deny\"","guard unavailable; call denied."]
+      stdout_includes: ["\"permissionDecision\":\"deny\"","guard unavailable: it could not start or it failed."]
   - name: a failing binary denies a terminal call for hermes with the fixed reply and logs it
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", hermes, hermes, "{\"hook_event_name\":\"pre_tool_call\",\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-hermes\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", hermes, hermes, "{\"hook_event_name\":\"pre_tool_call\",\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-hermes\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 2
-      stdout_includes: ["\"action\":\"block\"","guard unavailable; call denied."]
+      stdout_includes: ["\"action\":\"block\"","guard unavailable: it could not start or it failed."]
   - name: a failing binary denies a Bash call for antigravity with the fixed reply and logs it
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", antigravity, antigravity, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-antigravity\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", antigravity, antigravity, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-antigravity\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
-      stdout_includes: ["\"decision\":\"deny\"","guard unavailable; call denied."]
+      stdout_includes: ["\"decision\":\"deny\"","guard unavailable: it could not start or it failed."]
   - name: a failing binary denies a Bash call for pi with the fixed reply and logs it
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", pi, pi, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-pi\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", pi, pi, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-pi\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
-      stdout_includes: ["\"decision\":\"block\"","guard unavailable; call denied."]
+      stdout_includes: ["\"decision\":\"block\"","guard unavailable: it could not start or it failed."]
   - name: a failing binary denies a Bash call for deepseek with the fixed reply and logs it
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", deepseek, deepseek, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-deepseek\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", deepseek, deepseek, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-deepseek\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
-      stdout_includes: ["\"decision\":\"block\"","guard unavailable; call denied."]
+      stdout_includes: ["\"decision\":\"block\"","guard unavailable: it could not start or it failed."]
   - name: a failing binary denies a Bash call for deepseek-tui with the fixed reply and logs it
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", deepseek-tui, deepseek, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-deepseek-tui\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", deepseek-tui, deepseek, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-deepseek-tui\"}", "{{scratch}}/state/launcher.jsonl", exit_1, deny]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
-      stdout_includes: ["\"decision\":\"block\"","guard unavailable; call denied."]
+      stdout_includes: ["\"decision\":\"block\"","guard unavailable: it could not start or it failed."]
   - name: a failing binary lets a Read call through and logs the pass
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", claude, claude, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"/etc/hostname\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-read\"}", "{{scratch}}/state/launcher.jsonl", exit_1, pass]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", claude, claude, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"/etc/hostname\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-read\"}", "{{scratch}}/state/launcher.jsonl", exit_1, pass]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
       stdout_excludes: ["deny", "block"]
   - name: a failing binary lets a Hermes read_file call through
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", hermes, hermes, "{\"hook_event_name\":\"pre_tool_call\",\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"/etc/hostname\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-hread\"}", "{{scratch}}/state/launcher.jsonl", exit_1, pass]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", hermes, hermes, "{\"hook_event_name\":\"pre_tool_call\",\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"/etc/hostname\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-hread\"}", "{{scratch}}/state/launcher.jsonl", exit_1, pass]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
     expect:
       exit: 0
       stdout_excludes: ["deny", "block"]
   - name: a binary that sleeps past the deadline is denied within the step timeout
-    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; grep -q \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\" || exit 9; exit $rc", "{{tree}}/bin/polispec-guard", claude, claude, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-slow\"}", "{{scratch}}/state/launcher.jsonl", timeout, deny]
+    run: [sh, -c, "out=$(printf \"%s\" \"$3\" | \"$0\" pretool --harness \"$1\"); rc=$?; printf \"%s\\n\" \"$out\"; i=0; until grep -qs \"\\\"harness\\\":\\\"$2\\\",\\\"mode\\\":\\\"pretool\\\",\\\"cause\\\":\\\"$5\\\",\\\"decision\\\":\\\"$6\\\"\" \"$4\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 9; sleep 0.1; done; exit $rc", "{{tree}}/bin/polispec-guard", claude, claude, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-slow\"}", "{{scratch}}/state/launcher.jsonl", timeout, deny]
     env: { POLISPEC_BIN: "{{files}}/slow/polispec", POLISPEC_GUARD_DEADLINE: "2" }
     timeout: 12
     expect:
       exit: 0
-      stdout_includes: ['"permissionDecision":"deny"', "guard unavailable; call denied."]
+      stdout_includes: ['"permissionDecision":"deny"', "guard unavailable: it is busy and did not answer in time."]
+  - name: a failing binary gives exactly the failed text
+    run: [sh, -c, "out=$(printf \"%s\" \"$2\" | \"$1\" pretool --harness claude); rc=$?; printf \"%s\\n\" \"$out\"; test \"$rc\" = 0 && test \"$out\" = \"$3\"", sh, "{{tree}}/bin/polispec-guard", "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-text\"}", "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"[POLISPEC internal] guard unavailable: it could not start or it failed. This is not a policy decision. Send the same call once more, unchanged. If it fails again, stop and tell the user, who can run polispec doctor.\"}}"]
+    env: { POLISPEC_BIN: "{{files}}/fail/polispec" }
+    expect: { exit: 0 }
+  - name: a binary past the deadline gives exactly the busy text
+    run: [sh, -c, "out=$(printf \"%s\" \"$2\" | \"$1\" pretool --harness claude); rc=$?; printf \"%s\\n\" \"$out\"; test \"$rc\" = 0 && test \"$out\" = \"$3\"", sh, "{{tree}}/bin/polispec-guard", "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-text\"}", "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"[POLISPEC internal] guard unavailable: it is busy and did not answer in time. This is not a policy decision. Wait 5 seconds and send the same call again, unchanged. If it fails three times, stop and tell the user.\"}}"]
+    env: { POLISPEC_BIN: "{{files}}/slow/polispec", POLISPEC_GUARD_DEADLINE: "2" }
+    timeout: 12
+    expect: { exit: 0 }
+  - name: a judge that takes the call and stays silent gets the busy text and no second Ruby starts
+    requires: [bash5]
+    run: [sh, -c, "st=\"$3/silent/state\"; mark=\"$3/silent/started\"; mkdir -p \"$st\" && printf '#!/bin/sh\\n: > \"%s\"\\n' \"$mark\" > \"$3/silent/polispec\" && chmod +x \"$3/silent/polispec\" || exit 2\nruby -rsocket -e 'server = TCPServer.new(\"127.0.0.1\", 0); File.write(ARGV[0], %({\"port\":#{server.addr[1]},\"token\":\"#{\"0\" * 32}\"})); held = server.accept; sleep 30' \"$st/judge.json\" >/dev/null 2>&1 &\nlistener=$!\ni=0; until [ -s \"$st/judge.json\" ]; do i=$((i+1)); [ \"$i\" -lt 100 ] || { kill \"$listener\"; exit 3; }; sleep 0.1; done\nout=$(printf \"%s\" \"$2\" | POLISPEC_STATE_HOME=\"$st\" POLISPEC_BIN=\"$3/silent/polispec\" POLISPEC_JUDGE=on POLISPEC_JUDGE_WAIT=5 \"$1\" pretool --harness claude); rc=$?\nkill \"$listener\" 2>/dev/null\nprintf \"%s\\n\" \"$out\"\n[ ! -e \"$mark\" ] || exit 4\ni=0; until grep -qs '\"cause\":\"judge_timeout\",\"decision\":\"deny\"' \"$st/launcher.jsonl\"; do i=$((i+1)); [ \"$i\" -lt 50 ] || exit 5; sleep 0.1; done\ntest \"$rc\" = 0 && test \"$out\" = \"$4\"\n", sh, "{{tree}}/bin/polispec-guard", "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-text\"}", "{{files}}", "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"[POLISPEC internal] guard unavailable: it is busy and did not answer in time. This is not a policy decision. Wait 5 seconds and send the same call again, unchanged. If it fails three times, stop and tell the user.\"}}"]
+    timeout: 20
+    expect: { exit: 0 }
   - name: the launcher read-tool list equals the lower-cased READ_TOOLS of the hook
     run: [sh, -c, 'a=$("$1" --read-tools | sort) && b=$(ruby -I"$2/lib" -e "require %q(polispec); require %q(polispec/harness/base); puts Polispec::Harness::Base::READ_TOOLS.map(&:downcase)" | sort) && test -n "$a" && test "$a" = "$b"', sh, "{{tree}}/bin/polispec-guard", "{{tree}}"]
     expect: { exit: 0 }
@@ -112,7 +126,7 @@ steps:
     stdin: "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"cwd\":\"{{project.shop}}\",\"session_id\":\"fc-unknown\"}"
     expect:
       exit: 2
-      stderr_includes: ["guard unavailable; call denied."]
+      stderr_includes: ["guard unavailable: it could not start or it failed."]
   - name: session mode with a failing binary exits 0 with no stdout
     run: ["{{tree}}/bin/polispec-guard", session, --harness, claude]
     env: { POLISPEC_BIN: "{{files}}/fail/polispec" }

@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.71.0] - 2027-01-01
+
+The guard answers before it writes its journal, uses about a third of the CPU for each call, and says so when it was only busy. No policy verdict changes, except that a write into the new spool directory is refused like a write into the state home. The text of the two denials that carry no verdict changes.
+
+### Added
+
+- A recorder process in the resident judge. A worker puts the record of a call into a spool in the runtime directory, answers, and leaves the journal to the recorder. Before, the journal was written first, inside the time limit, so a slow disk turned a finished verdict into a refusal. The chain, the ids, and the format of `judgments.jsonl` are unchanged. A crash of the judge loses no record. A power cut or a restart can lose the records still in the spool. `POLISPEC_JUDGE_RECORDER=off` turns it off.
+- `polispec judge status` shows the recorder and the number of spooled records.
+- Smoke scenario `guard-latency`: with the journal locked every call still gets its own verdict, and each record is written exactly once, also after the recorder was killed.
+
+### Changed
+
+- A denial without a verdict starts with `[POLISPEC internal] guard unavailable` and says what to do. When the guard was busy, the agent waits 5 seconds and sends the same call again, unchanged, and stops after three failures. When the guard failed or could not start, it sends the call once more. It no longer tells every agent to run `polispec doctor`, which loaded a busy computer further. The call stays refused. `rules/polispec.md` and `docs/agent-guide.md` allow the unchanged call to be sent again.
+- The launcher starts no second Ruby for a call that the judge took and did not answer, unless at least 3 seconds are left. Read tools keep the cold run.
+- The launcher writes `launcher.jsonl` in the background, after the answer.
+- A judge worker keeps the rplugin ports that it reads harness installations through, and builds them again only when a file or a probe behind them changed. `POLISPEC_JUDGE_PORT_CACHE=off` builds them for every call.
+- Settings and the sealed plane are checked once for each call and shared without copies. Protected paths are resolved once for each call.
+- `polispec judge unit` prints `MemorySwapMax=0`. `docs/operator.md` says to put `CPUWeight` on `polispec.slice`, because systemd places `polispec-guard.slice` inside it.
+
+### Fixed
+
+- A verdict that was finished when the time limit ran out is given, and not replaced by a refusal.
+
 ## [0.70.0] - 2026-12-30
 
 Verdicts change for hosts with a closed folder. On every host, a git push that was inspected in full no longer asks, a production checkout, data folder, or secret that the ledger or a policy names through a symbolic link is now protected, and on a Mac so is a token written to `/var/tmp`. The entries under Fixed name the smaller corrections.

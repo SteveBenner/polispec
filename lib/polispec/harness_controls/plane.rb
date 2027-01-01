@@ -21,7 +21,7 @@ module Polispec
       module_function
 
       def resolve
-        HookMemo.copy(:plane_resolve) { cached_fixed_root_resolve }
+        HookMemo.share(:plane_resolve) { cached_fixed_root_resolve }
       end
 
       def cached_fixed_root_resolve

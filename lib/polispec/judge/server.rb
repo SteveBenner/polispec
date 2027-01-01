@@ -9,7 +9,8 @@ module Polispec
       CHILD_BYTE = "c"
       STOP_SIGNALS = %w[TERM INT HUP USR1].freeze
       DRAIN_BYTES = 4096
-      TAKEOVER_WAIT = HookCommand::HOOK_BUDGET + 3
+      RECORDER_WAIT = Recorder::EMIT_DRAIN + 1
+      TAKEOVER_WAIT = HookCommand::HOOK_BUDGET + 3 + RECORDER_WAIT
       TAKEOVER_POLL = 0.1
 
       attr_reader :token
@@ -27,6 +28,12 @@ module Polispec
         @early = 0
         @stopping = false
         @published = false
+        @recording = Judge.recorder?
+        @recorder_pid = nil
+        @recorder_born = nil
+        @recorder_due = nil
+        @recorder_early = 0
+        @started = Time.now.utc.iso8601
       end
 
       def run
@@ -45,9 +52,12 @@ module Polispec
         @wake_r, @wake_w = IO.pipe
         @activity_r, @activity_w = IO.pipe
         @life_r, @life_w = IO.pipe
+        @notify_r, @notify_w, @log_r, @log_w = [*IO.pipe, *IO.pipe] if @recording
         STOP_SIGNALS.each { |name| Signal.trap(name) { wake(STOP_BYTE) } }
         Signal.trap("CHLD") { wake(CHILD_BYTE) }
+        Judgments.hold_settle!
         Judge.preload
+        fork_recorder if @recording
         publish
         @count.times { fork_worker }
         supervise
@@ -108,7 +118,8 @@ module Polispec
       end
 
       def publish
-        record = { "port" => @listener.addr[1], "token" => @token, "pid" => Process.pid, "runtime" => Judge.own_runtime, "version" => Polispec.version, "started" => Time.now.utc.iso8601, "workers" => @count }
+        record = { "port" => @listener.addr[1], "token" => @token, "pid" => Process.pid, "runtime" => Judge.own_runtime, "version" => Polispec.version, "started" => @started, "workers" => @count }
+        record["recorder"] = @recorder_pid if @recorder_pid
         write_atomic(Judge.state_path, JSON.generate(record))
         write_atomic(Judge.supervised_path, Process.pid.to_s) if Judge.supervised?
         @published = true
@@ -126,8 +137,8 @@ module Polispec
           status = 1
           begin
             (STOP_SIGNALS + %w[CHLD]).each { |name| Signal.trap(name, "DEFAULT") }
-            [@wake_r, @wake_w, @activity_r, @life_w].each(&:close)
-            status = Worker.new(listener: @listener, token: @token, master: Process.ppid, life: @life_r, activity: @activity_w).run
+            [@wake_r, @wake_w, @activity_r, @life_w, @notify_r, @log_r].compact.each(&:close)
+            status = Worker.new(listener: @listener, token: @token, master: Process.ppid, life: @life_r, activity: @activity_w, notify: @notify_w, log: @log_w).run
           ensure
             warn "polispec: judge worker failed: #{$!.class}" if $!
             exit!(status)
@@ -137,6 +148,25 @@ module Polispec
       rescue SystemCallError => error
         warn "polispec: judge worker fork failed: #{error.class}"
         @due << clock + RESPAWN_BACKOFF
+      end
+
+      def fork_recorder
+        pid = fork do
+          status = 1
+          begin
+            (STOP_SIGNALS + %w[CHLD]).each { |name| Signal.trap(name, "DEFAULT") }
+            [@listener, @wake_r, @wake_w, @activity_r, @activity_w, @life_w, @notify_w, @log_w].each(&:close)
+            status = Recorder.new(notify: @notify_r, log: @log_r, life: @life_r).run
+          ensure
+            warn "polispec: judge recorder failed: #{$!.class}: #{$!.message.to_s[0, 200]}" if $!
+            exit!(status)
+          end
+        end
+        @recorder_pid = pid
+        @recorder_born = clock
+      rescue SystemCallError => error
+        warn "polispec: judge recorder fork failed: #{error.class}"
+        @recorder_due = clock + RESPAWN_BACKOFF
       end
 
       def supervise
@@ -156,6 +186,7 @@ module Polispec
       def timeout
         waits = [POLL]
         waits << (@due.min - clock) unless @due.empty?
+        waits << (@recorder_due - clock) if @recorder_due
         waits << (@last_activity + @idle - clock) unless @idle == IDLE_NEVER
         [waits.min, 0.0].max
       end
@@ -175,11 +206,24 @@ module Polispec
           pid, status = Process.wait2(-1, Process::WNOHANG)
           break unless pid
 
-          started = @children.delete(pid)
-          schedule_respawn(started, status) if started && !@stopping
+          if pid == @recorder_pid
+            lost_recorder
+          else
+            started = @children.delete(pid)
+            schedule_respawn(started, status) if started && !@stopping
+          end
         end
       rescue Errno::ECHILD
         nil
+      end
+
+      def lost_recorder
+        born = @recorder_born
+        @recorder_pid = nil
+        return if @stopping
+
+        @recorder_early = clock - born < EARLY_DEATH ? @recorder_early + 1 : 0
+        @recorder_due = clock + (@recorder_early >= EARLY_DEATH_LIMIT ? RESPAWN_BACKOFF : RESPAWN_DELAY)
       end
 
       def schedule_respawn(started, status)
@@ -202,6 +246,34 @@ module Polispec
         now = clock
         ready, @due = @due.partition { |at| at <= now }
         ready.each { fork_worker }
+        respawn_recorder if @recorder_due && @recorder_due <= now
+      end
+
+      def respawn_recorder
+        @recorder_due = nil
+        fork_recorder
+        state = Judge.read_state
+        publish if state && state["token"] == @token
+      rescue SystemCallError => error
+        warn "polispec: judge state not rewritten: #{error.class}"
+      end
+
+      def retire_recorder
+        return unless @recorder_pid
+
+        signal(@recorder_pid, "TERM")
+        stop = clock + RECORDER_WAIT
+        until Process.wait(@recorder_pid, Process::WNOHANG)
+          if clock >= stop
+            signal(@recorder_pid, "KILL")
+            Process.wait(@recorder_pid)
+            break
+          end
+          sleep(0.02)
+        end
+        @recorder_pid = nil
+      rescue Errno::ECHILD
+        @recorder_pid = nil
       end
 
       def retire
@@ -209,6 +281,7 @@ module Polispec
         @children.each_key { |pid| signal(pid, "TERM") }
         @listener.close if @listener && !@listener.closed?
         wait_children
+        retire_recorder
         return unless @published
 
         state = Judge.read_state
@@ -239,6 +312,7 @@ module Polispec
             break
           end
           if pid
+            lost_recorder if pid == @recorder_pid
             @children.delete(pid)
           elsif clock >= stop
             @children.each_key { |left| signal(left, "KILL") }

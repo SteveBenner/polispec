@@ -1,5 +1,7 @@
 require "timeout"
 require "etc"
+require_relative "../hook_memo"
+require_relative "port_cache"
 require_relative "contracts"
 require_relative "backends"
 require_relative "files"
@@ -192,7 +194,7 @@ module Polispec
           identity = operator_identity!("harness.uninstall.overlay")
           plane = resolve_plane
           bind_operator_plane!(identity, plane)
-          profile = OwnerHandoff.profile(owner: owner, scope: scope, project: project, state_home: state_home, plane: plane)
+          profile = OwnerHandoff.profile(owner: owner, scope: scope, project: project, state_home: state_home, plane: writable_plane(plane))
           outcome = OwnerHandoff.run(profile) do |selected, ports|
             state = state_adapter(false, nil, ports, read_only: dry_run)
             uninstall_from_state(installation_id, state, ports, nil, dry_run, selected, plane)
@@ -375,7 +377,7 @@ module Polispec
           identity = operator_identity!("harness.receipt.overlay")
           plane = resolve_plane
           bind_operator_plane!(identity, plane)
-          profile = OwnerHandoff.profile(owner: owner, scope: scope, project: project, state_home: state_home, plane: plane)
+          profile = OwnerHandoff.profile(owner: owner, scope: scope, project: project, state_home: state_home, plane: writable_plane(plane))
           return OwnerHandoff.run(profile) do |selected, ports|
             state = state_adapter(false, nil, ports, read_only: true)
             records = read_records(state, nil)
@@ -637,9 +639,19 @@ module Polispec
       end
       private_class_method :current_user_home
 
+      def writable_plane(plane)
+        plane.merge("authority_files" => Array(plane["authority_files"]).dup)
+      end
+      private_class_method :writable_plane
+
       def protected_paths_for(plane)
+        HookMemo.fetch(:lifecycle_protected_paths, plane) { build_protected_paths(plane) }.dup
+      end
+      private_class_method :protected_paths_for
+
+      def build_protected_paths(plane)
         values = stringify(plane)
-        paths = Array(values["authority_files"])
+        paths = Array(values["authority_files"]).dup
         paths.concat(values["controls"].values) if values["controls"].is_a?(Hash)
         paths << values["operator_records"]
         paths.concat(Array(values["runtime_argv"]).select { |item| item.to_s.start_with?("/") })
@@ -648,7 +660,7 @@ module Polispec
         paths.concat(["/etc/polispec", "/usr/local/lib/polispec", "/var/lib/polispec", "/run/polispec"])
         paths.compact.map { |path| canonical_path(path) }.uniq.sort
       end
-      private_class_method :protected_paths_for
+      private_class_method :build_protected_paths
 
       def absolute_values(value)
         case value
@@ -661,6 +673,10 @@ module Polispec
       private_class_method :absolute_values
 
       def canonical_path(path)
+        HookMemo.fetch(:evaluate_canonical, path.to_s) { canonical_path_uncached(path) }
+      end
+
+      def canonical_path_uncached(path)
         expanded = File.expand_path(path.to_s)
         existing = expanded
         existing = File.dirname(existing) until File.exist?(existing) || existing == "/"
@@ -669,7 +685,7 @@ module Polispec
       rescue SystemCallError
         expanded
       end
-      private_class_method :canonical_path
+      private_class_method :canonical_path, :canonical_path_uncached
 
       def validate_document!(document)
         errors = Controls.validate(document)
@@ -954,17 +970,25 @@ module Polispec
       private_class_method :installation_source
 
       def sdk_ports
-        return Rplugin::Ports.for(ID, root: ROOT) if defined?(Rplugin::Ports)
-        home = ENV["RPLUGIN_HOME"]
-        home = File.expand_path(home && !home.empty? ? home : "~/.rplugin")
-        entry = File.join(home, "lib", "rplugin.rb")
-        return nil unless File.file?(entry)
-        require entry
-        defined?(Rplugin::Ports) ? Rplugin::Ports.for(ID, root: ROOT) : nil
+        return nil unless sdk_loaded?
+        return Rplugin::Ports.for(ID, root: ROOT) unless HookMemo.active? && PortCache.enabled?
+
+        PortCache.fetch(root: ROOT) { Rplugin::Ports.for(ID, root: ROOT) }
       rescue StandardError, LoadError, SyntaxError
         nil
       end
       private_class_method :sdk_ports
+
+      def sdk_loaded?
+        return true if defined?(Rplugin::Ports)
+
+        entry = PortCache.sdk_entry
+        return false unless File.file?(entry)
+
+        require entry
+        !defined?(Rplugin::Ports).nil?
+      end
+      private_class_method :sdk_loaded?
 
       def resolve_plane
         load_plane_implementation

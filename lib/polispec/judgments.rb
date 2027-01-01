@@ -6,6 +6,7 @@ require_relative "canonical"
 require_relative "runtime"
 require_relative "judgments/verification"
 require_relative "judgments/archive"
+require_relative "judgments/spool"
 
 module Polispec
   module Judgments
@@ -25,6 +26,10 @@ module Polispec
     WINDOW_SECONDS = 14 * 24 * 3600
     RENDERED = %w[allow ask deny context none].freeze
     INTERNAL_RULE = "POLISPEC-INTERNAL"
+    DRAIN_LINE_BYTES = TAIL_BYTES / 3
+    SETTLE_SECONDS = 2
+    LOCK_POLL = 0.005
+    DRAIN_FAILURES = [Polispec::Error, SystemCallError, IOError, JSON::JSONError, EncodingError, ArgumentError, TypeError].freeze
 
     module_function
 
@@ -197,13 +202,29 @@ module Polispec
       "none"
     end
 
+    def body(fields)
+      { "schema" => SCHEMA, "ts" => Time.now.utc.iso8601(3) }.merge(fields)
+    end
+
     def record
-      body = { "schema" => SCHEMA, "ts" => Time.now.utc.iso8601(3) }.merge(yield)
-      entry = append(body)
+      commit(body(yield))
+    rescue StandardError => error
+      unrecorded(error)
+    end
+
+    def commit(record_body)
+      entry = append(record_body)
       emit(entry)
       entry
     rescue StandardError => error
       unrecorded(error)
+    end
+
+    def persist(spooled)
+      Array(spooled["events"]).each { |type, fields| Events.emit(type, fields) }
+      entry = spooled["body"] && commit(spooled["body"])
+      note_ask(entry, spooled["ask"])
+      entry
     end
 
     def unrecorded(error)
@@ -243,9 +264,13 @@ module Polispec
       Trace.info("stall marker not cleared", error: "#{failure.class}: #{failure.message}") if Trace.on?
     end
 
-    def emit(entry)
+    def event_of(entry)
       action = entry["action"].is_a?(Hash) ? entry["action"].reject { |key, _| key == "raw" } : entry["action"]
-      Events.emit(EVENT, entry.merge("action" => action))
+      entry.merge("action" => action)
+    end
+
+    def emit(entry)
+      Events.emit(EVENT, event_of(entry))
     end
 
     def seal(body)
@@ -256,27 +281,204 @@ module Polispec
 
     def append(body)
       State.ensure_dirs
+      drained = []
       rotated = false
-      recorded = File.open(lock_path, File::RDWR | File::CREAT, 0o600) do |lock|
-        lock.flock(File::LOCK_EX)
-        head = read_head
-        if File.file?(path) && File.size(path) > ROTATE_BYTES
-          rotate!
-          rotated = true
+      recorded = nil
+      begin
+        recorded = locked do
+          drained, rotated, failure = drain_quietly
+          head = read_head
+          entry = seal(body.merge("prev" => head && head["digest"]))
+          rotated = write_lines(head, [entry]) || rotated
+          report_drain_failure(failure) if failure
+          entry
         end
-        entry = seal(body.merge("prev" => head && head["digest"]))
-        line = "#{torn_tail?(path) ? "\n" : ''}#{JSON.generate(entry)}\n"
-        File.open(path, File::WRONLY | File::APPEND | File::CREAT, 0o600) do |file|
-          written = file.syswrite(line)
-          raise Polispec::Error, "judgment append was incomplete; the head anchor was not advanced" unless written == line.bytesize
-        end
-        write_head("digest" => entry["digest"], "count" => (head ? head["count"].to_i : 0) + 1, "file" => File.basename(path))
-        rotate_skips
-        clear_stall
-        entry
+      ensure
+        dispatch(drained)
       end
       archive_after_rotation if rotated
       recorded
+    end
+
+    def drain(wait: nil)
+      return [] unless Spool.pending?
+
+      rotated = false
+      pairs = locked(wait) do
+        list, rotated = drain_held
+        list
+      end
+      archive_after_rotation if rotated
+      pairs
+    end
+
+    def locked(wait = nil)
+      State.ensure_dirs
+      File.open(lock_path, File::RDWR | File::CREAT, 0o600) do |lock|
+        next nil unless take_lock(lock, wait)
+
+        yield
+      end
+    end
+
+    def take_lock(lock, wait)
+      return lock.flock(File::LOCK_EX) == 0 unless wait
+
+      deadline = monotonic + wait
+      until lock.flock(File::LOCK_EX | File::LOCK_NB)
+        return false if monotonic >= deadline
+
+        sleep LOCK_POLL
+      end
+      true
+    end
+
+    def monotonic
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    end
+
+    def drain_quietly
+      return [[], false, nil] unless Spool.pending?
+
+      pairs, rotated = drain_held
+      [pairs, rotated, nil]
+    rescue *DRAIN_FAILURES => error
+      [[], false, error]
+    end
+
+    def report_drain_failure(error)
+      note_stall(error)
+      warn "polispec: judgment spool not drained (#{error.class})"
+    end
+
+    def drain_held
+      pairs = []
+      taken = Spool.take(Spool::DRAIN_BATCH, bytes: DRAIN_LINE_BYTES) { |name, reason| pairs << [nil, unreadable(name, reason)] }
+      return [pairs, false] if taken.empty?
+
+      head = read_head
+      known = journaled(taken.filter_map { |_, spooled| spooled["body"] && spooled["body"]["ts"] })
+      previous = head && head["digest"]
+      fresh = []
+      names = []
+      taken.each do |name, spooled|
+        record_body = spooled["body"]
+        entry = record_body && claim(known, record_body)
+        if record_body && !entry
+          begin
+            entry = seal(record_body.merge("prev" => previous))
+          rescue JSON::JSONError, EncodingError => error
+            pairs << [nil, unreadable(name, "cannot be sealed (#{error.class})")] if Spool.reject(name)
+            next
+          end
+          previous = entry["digest"]
+          fresh << entry
+        end
+        names << name
+        pairs << [entry, spooled]
+      end
+      rotated = false
+      if fresh.empty?
+        repair_head(head)
+      else
+        rotated = write_lines(head, fresh)
+      end
+      Spool.drop(names)
+      [pairs, rotated]
+    end
+
+    def write_lines(head, entries)
+      rotated = false
+      if File.file?(path) && File.size(path) > ROTATE_BYTES
+        rotate!
+        rotated = true
+      end
+      text = entries.map { |entry| "#{JSON.generate(entry)}\n" }.join
+      text = "\n#{text}" if torn_tail?(path)
+      File.open(path, File::WRONLY | File::APPEND | File::CREAT, 0o600) do |file|
+        written = file.syswrite(text)
+        raise Polispec::Error, "judgment append was incomplete; the head anchor was not advanced" unless written == text.bytesize
+      end
+      write_head("digest" => entries.last["digest"], "count" => (head ? head["count"].to_i : 0) + entries.length, "file" => File.basename(path))
+      rotate_skips
+      clear_stall
+      rotated
+    end
+
+    def journaled(stamps)
+      return [] if stamps.empty?
+
+      wanted = stamps.to_h { |stamp| [stamp, true] }
+      tail_lines.filter_map do |line|
+        stamp = line[/"ts":"([^"\\]*)"/, 1]
+        parse_record(line.dup.force_encoding(Encoding::UTF_8)) if stamp && wanted.key?(stamp)
+      end
+    end
+
+    def claim(known, record_body)
+      wanted = record_body.except("id", "prev", "digest")
+      index = known.index { |entry| entry.except("id", "prev", "digest") == wanted }
+      index && known.delete_at(index)
+    end
+
+    def repair_head(head)
+      return unless head
+
+      stored = head_file
+      write_head(head) unless stored && stored["digest"] == head["digest"]
+    end
+
+    def unreadable(name, reason)
+      fields = { "project" => nil, "kind" => "spool_record_unreadable", "detail" => "#{name}: #{reason}", "policy_source" => nil }
+      { "body" => nil, "events" => [["polispec.finding", fields]], "ask" => nil }
+    end
+
+    def dispatch(pairs)
+      pairs.each do |entry, spooled|
+        emit(entry) if entry
+        Array(spooled["events"]).each { |type, fields| Events.emit(type, fields) }
+        note_ask(entry, spooled["ask"])
+      end
+    end
+
+    def note_ask(entry, ask)
+      return nil unless entry && ask.is_a?(Hash)
+
+      require_relative "ask_log"
+      begin
+        AskLog.asked(judgment: entry, tool_use_id: ask["tool_use_id"], ledger: nil, cwd: nil, placement: [ask["project"], ask["tier"]], now: stamp_of(entry) || Time.now)
+      rescue *AskLog::FAILURES => failure
+        Trace.info("ask not logged", error: "#{failure.class}: #{failure.message}") if Trace.on?
+        nil
+      end
+    end
+
+    def hold_settle!
+      @settle_held = true
+    end
+
+    def settle_once
+      return nil if @settle_held || @settled
+
+      @settled = true
+      settle
+    end
+
+    def settle
+      deadline = monotonic + SETTLE_SECONDS
+      while Spool.pending?
+        left = deadline - monotonic
+        break unless left.positive?
+
+        pairs = drain(wait: left)
+        break if pairs.nil? || pairs.empty?
+
+        dispatch(pairs)
+      end
+      nil
+    rescue *DRAIN_FAILURES => error
+      report_drain_failure(error)
+      nil
     end
 
     def torn_tail?(file)
@@ -313,7 +515,7 @@ module Polispec
     def read_head
       stored = head_file
       tail = tail_digest
-      raise Polispec::Error, "judgment journal tail is unreadable; preserve the journal and investigate before appending" if tail.nil? && complete_bytes(files.last).positive?
+      raise Polispec::Error, "judgment journal tail is unreadable; preserve the journal and investigate before appending" if tail.nil? && complete_bytes(stream_files.last).positive?
       return stored if stored && (tail.nil? || tail == stored["digest"])
       return nil unless tail
       return { "digest" => tail, "count" => count_records, "file" => File.basename(path) } unless stored
@@ -372,7 +574,7 @@ module Polispec
     end
 
     def tail_lines
-      file = files.last
+      file = stream_files.last
       return [] unless file
 
       size = File.size(file)
@@ -407,7 +609,7 @@ module Polispec
 
     def count_records
       total = 0
-      each_record { total += 1 }
+      stream_files.each { |file| each_line_of(file) { |line| total += 1 if classify(line).first } }
       total
     end
 
@@ -429,6 +631,11 @@ module Polispec
     end
 
     def files
+      settle_once
+      stream_files
+    end
+
+    def stream_files
       rotated_files + (File.file?(path) ? [path] : [])
     end
 
@@ -502,6 +709,7 @@ module Polispec
     end
 
     def verify(schema: true, full: false)
+      settle_once
       snapshot = capture
       begin
         verify_snapshot(schema: schema, full: full, snapshot: snapshot)

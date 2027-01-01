@@ -66,6 +66,11 @@ module Polispec
       end
 
       def protected_paths(plane, documents, ledger = nil)
+        ledger_path = ledger && ledger.respond_to?(:path) ? ledger.path : nil
+        HookMemo.fetch(:evaluate_protected_paths, plane, documents, ledger_path, $LOADED_FEATURES.size) { build_protected_paths(plane, documents, ledger_path) }.dup
+      end
+
+      def build_protected_paths(plane, documents, ledger_path)
         paths = []
         values = stringify(plane)
         paths.concat(Array(values["authority_files"]))
@@ -74,7 +79,7 @@ module Polispec
         paths.concat(runtime_paths(values.dig("provenance", "runtime")))
         paths.concat(Array(values["runtime_argv"]).select { |item| item.to_s.start_with?("/") })
         paths.concat(Array(documents).flat_map { |entry| Array(stringify(entry)["owned_paths"]) })
-        paths << ledger.path if ledger && ledger.respond_to?(:path)
+        paths << ledger_path
         paths << exceptions_path
         paths << Catalog.state_dir
         paths << File.join(State.home, "proof")
@@ -82,11 +87,23 @@ module Polispec
         paths << File.join(State.home, "exfil.key")
         program = File.expand_path($PROGRAM_NAME.to_s)
         paths << program if File.file?(program)
-        paths.concat($LOADED_FEATURES.select { |path| path.include?("/rplugin/") && path.start_with?("/") })
+        paths.concat(sdk_features)
         paths.concat(%w[/etc/polispec /usr/local/lib/polispec /var/lib/polispec /run/polispec])
         paths << Authorizations::DISABLED_PATH if defined?(Authorizations::DISABLED_PATH)
         paths.compact.map { |path| canonical_path(path) }.uniq.sort
       end
+      private_class_method :build_protected_paths
+
+      def sdk_features
+        size = $LOADED_FEATURES.size
+        held = @sdk_features
+        return held.last if held && held.first == size
+
+        selected = $LOADED_FEATURES.select { |path| path.include?("/rplugin/") && path.start_with?("/") }.freeze
+        @sdk_features = [size, selected].freeze
+        selected
+      end
+      private_class_method :sdk_features
 
       def exceptions_path
         Exceptions.path

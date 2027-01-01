@@ -1,0 +1,194 @@
+schema: rstack.blueprint/v1
+task: guard-latency
+version: 0.71.0
+intent: >
+  The guard must answer as soon as it has a verdict, whatever the disk does, and must spend its CPU on judging and not
+  on building the same objects again. Measured on 0.68.0 on a loaded host: one call costs 82 to 104 ms of CPU, 46% of it
+  parsing the same rplugin YAML files; the journal append takes 0.9 ms at p50 and 2.7 s at worst; it runs inside the 7 s
+  budget, under one global lock, before the reply, so a disk stall throws away a finished verdict and the launcher
+  refuses the call. When the guard still cannot answer, the call stays refused, but the text says that no verdict was
+  given and that the same call can be sent again.
+harness: claude-code
+worker: { model: sonnet, effort: high }
+constraints:
+  - Read AGENTS.md, rules/polispec-stewardship.md, and docs/smoke.md first.
+  - Work only in the worktree of the branch guard-latency, and only in the owns_paths of your slice. Another slice edits the same worktree at the same time. Never write to the installed polispec, to /etc/polispec, or to the live state home.
+  - Verify through `bin/polispec smoke run --only <scenario> --out <scratch>` (read `bin/polispec smoke run --help` for the exact flag), which builds its own fixture, or through a Ruby script under .scratch/ that overrides Polispec::State.home before anything is judged. POLISPEC_STATE_HOME is ignored on a sealed host.
+  - Write no unit tests, no comments, no docstrings, and no agent attribution. Do not commit, tag, push, promote, or install. Do not run polispec doctor.
+  - Ruby standard library only. It runs on Ruby 3.3 and 4.0, and on macOS. The launcher runs on bash 5, and refuses cleanly on bash 3.2.
+  - No personal path, name, or project id in shipped files. Every read, loop, and process has a bound, as a named constant. No error disappears.
+  - Every verdict stays identical for every input. Only the two denial texts named below change.
+decisions:
+  D1_reply_order: >
+    In the resident judge a verdict never waits for the state home. The record of a call goes to a spool in the runtime
+    directory (memory-backed on Linux) before the reply, and one recorder process moves it into the journal. Where no
+    runtime directory is usable, or the spool write fails or is over its cap, the worker replies first and then runs the
+    inline append of today. The cold path (`polispec hook`) keeps the inline append of today, before its output.
+  D2_chain: >
+    The journal format, the chain, the ids, and the head file do not change. A spooled body carries no id, prev, or
+    digest; they are computed when it is appended, under judgments.lock, in spool order.
+  D3_loss: >
+    A crash of a worker, of the recorder, or of the master loses no record: the spool is drained when the recorder
+    starts, by every inline append, and by every command that reads the journal. A power cut or reboot can lose what was
+    not yet drained. docs/operator.md says so.
+  D4_cache_rule: >
+    Nothing is cached by time. Each cache is checked against the stat tuples of its inputs once per request, after the
+    request has arrived, so a change is seen by the first judgment that starts after the write returns.
+  D5_no_cold_rescue: >
+    When the judge took the call and did not answer, the launcher does not start a second Ruby unless at least
+    COLD_MIN = 3 seconds of the deadline are left. It refuses with the busy text.
+toggles:
+  POLISPEC_JUDGE_RECORDER: "on or off, default on. off: the worker replies first and appends inline."
+  POLISPEC_JUDGE_PORT_CACHE: "on or off, default on. off: the port set is built for every call, as today."
+  POLISPEC_JUDGE_SPOOL: "an absolute directory used as the spool, for smoke runs; ignored while a sealed plane is active."
+texts:
+  busy: "[POLISPEC internal] guard unavailable: it is busy and did not answer in time. This is not a policy decision. Wait 5 seconds and send the same call again, unchanged. If it fails three times, stop and tell the user."
+  failed: "[POLISPEC internal] guard unavailable: it could not start or it failed. This is not a policy decision. Send the same call once more, unchanged. If it fails again, stop and tell the user, who can run polispec doctor."
+  busy_when: "launcher causes timeout, judge_timeout, judge_error, judge_busy; in HookCommand.hard_deny, Timeout::Error"
+  failed_when: every other cause, for example no_binary, exit_N, guard_died, guard_child_died, no_git_hold
+  rule: The words "guard unavailable" stay, because other tools search for them. The text for files named with @ in a prompt stays. An input over 8 MiB keeps its own text.
+slices:
+  - id: recorder
+    worker: coding-worker-high
+    owns_paths:
+      - lib/polispec/judgments.rb
+      - lib/polispec/judgments/spool.rb
+      - lib/polispec/judge.rb
+      - lib/polispec/judge/server.rb
+      - lib/polispec/judge/worker.rb
+      - lib/polispec/judge/recorder.rb
+      - lib/polispec/commands/hook.rb
+      - lib/polispec/ask_log.rb
+      - lib/polispec/protected_state.rb
+      - lib/polispec/commands/judgments.rb
+    deliverable: Judgments::Spool, Judge::Recorder, and a worker that answers before the journal is written.
+    detail:
+      spool: |
+        module Polispec::Judgments::Spool
+          dir            -> String or nil. POLISPEC_JUDGE_SPOOL when absolute and the plane is not active; else
+                            /run/user/<uid> when it is a directory owned by this uid; else $XDG_RUNTIME_DIR when it is one;
+                            else nil. Below it: polispec/<first 16 hex of SHA-256 of State.home>/spool, mode 0700. Refuse
+                            (nil) when the directory is a symlink, or is not owned by this uid, or is open to others.
+          put(record)    -> true or false. Writes one JSON file, temp name then rename, mode 0600. Name:
+                            <20 digit CLOCK_REALTIME ns>-<pid>-<6 digit sequence>.json, so that names sort by time. No fsync.
+                            false on SystemCallError, over SPOOL_FILES = 20_000 files, or over SPOOL_RECORD_BYTES = 1 MiB.
+                            Count the files at most once per COUNT_EVERY = 64 puts.
+          take(limit)    -> the oldest DRAIN_BATCH = 256 complete records with their file names.
+          drop(names)
+        A record is {"schema":"polispec.spool/v1","body":BODY or null,"events":[[type, fields]...],"ask":ASK or null}.
+        A file that does not parse is moved to <dir>/../rejected (cap 100 files) and reported as one polispec.finding of
+        kind spool_record_unreadable. It never stops the drain.
+      journal: |
+        Judgments.append(body) keeps its signature and result. Under judgments.lock it first drains the spool, then
+        appends its own body. Judgments.drain appends up to DRAIN_BATCH bodies under ONE lock with ONE write of all lines
+        and ONE head rename, returns the appended entries with their spool records, drops the files after the head is
+        written, and releases the lock before anything else happens. Rotation, torn tail, skips rotation, and the stall
+        marker behave as today. A crash between the head write and drop must not append twice: before appending, compare
+        each body of the batch with the tail records (TAIL_BYTES window) on ts, action.call_digest, action.session_id,
+        and action.tool, and only drop the file when it is there already.
+        Judgments.settle drains until the spool is empty or SETTLE_SECONDS = 2 passed. `polispec judgments`, digest,
+        replay, plan, status, and doctor see the journal through Judgments.records and files: call settle once at the
+        first read of a process, and never inside the judge.
+      hook: |
+        HookCommand gets a recorder mode, set only by judge_request (the cold `run` never uses it). In that mode decide
+        builds the same record body as now, and keeps {body, events, ask} on the instance in place of calling
+        Judgments.record, AskLog.asked, and flush_events. ask is nil unless the rendered output is an ask or the call was
+        queued; otherwise it is {tool_use_id, project, tier}, with placement computed while the ledger is at hand.
+        AskLog.asked gains placement: as an optional keyword, and uses it when given. judge_request returns
+        [status, body] as today and exposes the pending record through a reader, pending_record.
+        Shadow.handoff needs entry["id"]: when a shadow is configured, use the inline append for that call.
+        When judging fails inside the budget, record_failure goes the same way. When Timeout::Error is raised after the
+        verdict was rendered, the rendered verdict is returned. Posttool, session, and posttool-closed have no judgment;
+        their deferred events go into a record with a null body.
+      worker: |
+        handle: judge, put the pending record into the spool, reply, close the connection, then, only when put returned
+        false, run the inline append and the event emit of today. Then notify the recorder. The judge.log line is sent to
+        the recorder through a pipe (one line, at most PIPE_BUF bytes, write_nonblock) and written directly when the pipe
+        is full or gone.
+        run_judge resolves the sealed plane once per request: set HookMemo::SLOT to a fresh hash before @freshness.key,
+        and carry its [:hook_memo, :plane_resolve] entry into @memo after the key check, so that freshness and judging
+        share one validation. Every other entry of that hash is dropped. prune still removes plane_resolve after the call.
+      recorder: |
+        Judge::Recorder is forked by the master beside the workers, respawned like them, and not counted as a worker.
+        Loop: wait on the notify pipe, the life pipe, and the stop signal, at most DRAIN_WAIT = 1 s; drain all batches;
+        then, outside the lock, for each appended entry emit its events (Judgments.emit for the judgment first, then the
+        queued ones) and AskLog.asked. Emission runs on its own thread with a queue of EMIT_QUEUE = 10_000 entries, so
+        a slow event port never holds up the journal; over the cap it writes the event with EventLog.append.
+        On stop: drain, then give the emitter EMIT_DRAIN = 2 s, then write the rest with EventLog.append.
+        It writes judge.log lines in batches with Judge.append_log. It rescues only named errors, and one failed drain
+        is noted with Judgments.note_stall and tried again after the wait.
+        `polispec judge status` prints recorder: <pid> and spooled: <count>.
+      protection: ProtectedState.paths gains the spool directory, so that a write into it is judged like a write into the state home.
+      denial: FIXED_DENIALS carries the two texts above. hard_deny picks busy for Timeout::Error and failed for the rest.
+    acceptance:
+      - "With a scratch judge under load, a second process holds an exclusive flock on judgments.lock for 10 s: every call during that time is answered with its verdict in under 300 ms, and after the release the journal holds one record per call and `polispec judgments verify` is clean."
+      - "kill -9 of the recorder and of a worker under load loses no record and appends none twice; verify is clean."
+      - "With POLISPEC_JUDGE_RECORDER=off, and with no usable spool directory, every call is answered and recorded."
+      - "smoke scenarios judge, judgments, judgments-archive, ask-outcomes, effect, noise, explain, replay, guard-failclosed, and guard-broken pass."
+  - id: cpu
+    worker: coding-worker-high
+    owns_paths:
+      - lib/polispec/hook_memo.rb
+      - lib/polispec/engine.rb
+      - lib/polispec/native_settings.rb
+      - lib/polispec/harness_controls/plane.rb
+      - lib/polispec/harness_controls/lifecycle.rb
+      - lib/polispec/harness_controls/evaluate.rb
+      - lib/polispec/harness_controls/port_cache.rb
+    deliverable: A warm call that builds no port set, copies nothing with Marshal, and resolves each path once.
+    detail:
+      ports: |
+        Lifecycle.sdk_ports goes through HarnessControls::PortCache while HookMemo.active?, unless the toggle is off.
+        The cache holds one port set and its key. The key is checked once per request (HookMemo.fetch) and holds the
+        PlaneCache-style stat rows of: Rplugin::Extensions.catalogue_path, every <catalogue>/*/extension.yml found by a
+        fresh glob, every adapter file those extensions name, ROOT/extensions and its */extension.yml, the plugin
+        manifest under ROOT that Rplugin::Manifest.load reads, each settings file Rplugin's Configuration reads (read its
+        source in the SDK and list them), and the SDK entry file. It also holds the vector of extension.detected? for
+        the Extension objects kept from the last build, since a probe can change without any file above changing. An
+        error while building the key means no cache for that call, and is traced. Do not change the SDK.
+      share: |
+        HookMemo.share(*key) { } deep-freezes the value (Hash, Array, String, recursively, bounded by the value) and
+        returns the same object each time in a request; without an active memo it returns the yielded value unfrozen, as
+        copy does. Plane.resolve, Settings.snapshot, and NativeSettings.read use it in place of copy. Before switching,
+        read every caller of these three (grep for Plane.resolve, snapshot, NativeSettings.read, and plane[) and give
+        each one that mutates a copy of its own. Known: Lifecycle.protected_paths_for does
+        Array(values["authority_files"]) and then concat, which mutates the plane's own array; it needs dup.
+        PlaneCache::SHARED must go on handing out values that a caller outside a request may mutate.
+      paths: |
+        Lifecycle.canonical_path uses HookMemo.fetch(:evaluate_canonical, path.to_s) with the rule Evaluate uses.
+        Prove first that both functions return the same text for the same input; if not, use a key of its own.
+        The $LOADED_FEATURES selection in Evaluate.protected_paths is kept per process while $LOADED_FEATURES.size is the same.
+        Evaluate.protected_paths and Lifecycle.protected_paths_for are each computed once per request for equal inputs.
+    acceptance:
+      - "A script under .scratch/ that runs Worker#run_judge in a loop, with State.home overridden, reports CPU per call for a small Bash call, an Edit, and a Read at or under 35 ms on the host where the base measures 80 to 105 ms. Report both numbers, measured at the same time."
+      - "Touching, rewriting, adding, and removing an extension.yml in a scratch copy of the catalogue each rebuilds the port set on the next call; an unchanged one is not rebuilt."
+      - "For every recorded payload of the smoke corpus the output is byte-identical with the toggles on and off."
+      - "smoke scenarios harness-controls, harness, judge, and protected-folder pass."
+  - id: launcher
+    worker: coding-worker
+    owns_paths:
+      - bin/polispec-guard
+      - smoke/scenarios/guard-failclosed.yml
+      - smoke/scenarios/guard-broken.yml
+    deliverable: A launcher that never wastes a second Ruby on a busy judge and says what to do next.
+    detail:
+      text: DOWN becomes BUSY and FAILED with the texts above. deny_unavailable picks by its cause argument. The per-harness JSON shapes and exit codes stay. The texts hold no character that JSON must escape.
+      cold: >
+        After judge_attempt fails with judge_timeout, judge_error, or judge_busy, compute the seconds left of the deadline
+        from judge_start whether or not the wait was extended. Under COLD_MIN=3, call deny_unavailable with that cause at
+        once. The other causes (absent, refused, stale, malformed, budget) fall to the cold path as today.
+      notes: >
+        record_launcher with decision pass runs in the background with stdin, stdout, and stderr on /dev/null, so that the
+        answer does not wait for the disk. A deny stays in the foreground, and its line is written after the answer was
+        printed where the structure allows it. The background job must survive the kill of the watcher group and must not
+        keep the command substitution open.
+      scenarios: Update the steps that compare the old text. Add one step per text, and one step that proves no second Ruby starts when the judge accepted the call and stays silent (a listener that accepts and never answers, a judge.json that names it, and POLISPEC_BIN set to a script that leaves a mark when run).
+    acceptance:
+      - "smoke scenarios guard-failclosed, guard-broken, guard-silent or its nearest equivalent, and judge pass."
+      - "bash -n and shellcheck, when installed, report nothing new."
+primary:
+  - specs/app.yml, specs/features.yml, VERSION and every other version string, CHANGELOG.md, FEATURES.md, docs/operator.md, docs/cli.md, docs/agent-guide.md, rules/polispec.md
+  - a new smoke scenario, guard-latency.yml, that holds the journal lock and expects the verdict at once
+  - the unit printed by `polispec judge unit` gains MemorySwapMax=0
+  - review of every slice, the replay of the recorded calls against the installed release, and the full smoke run
+out_of_scope: [a fail-open mode, a longer harness timeout, a change to the rplugin SDK, a rewrite in another language, changes to the send check]

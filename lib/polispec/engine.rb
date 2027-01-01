@@ -254,7 +254,7 @@ module Polispec
       end
 
       def snapshot
-        HookMemo.copy(:settings_snapshot) { snapshot_uncached }
+        HookMemo.share(:settings_snapshot) { snapshot_uncached }
       end
 
       def snapshot_uncached

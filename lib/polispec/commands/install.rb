@@ -151,7 +151,7 @@ module Polispec
         return
       end
 
-      data = NativeSettings.read
+      data = NativeSettings.read.dup
       if chosen == Exfil::Classifier::COMMAND && command.to_s.empty? && data[Exfil::COMMAND_KEY].to_s.empty?
         warn "polispec: exfil classifier not set; --classifier command needs --classifier-command"
         return

@@ -222,7 +222,7 @@ steps:
     expect: { exit: 0 }
   - name: the master and four workers come up
     requires: [bash5]
-    run: [bash, -c, 'st="$1/state"; i=0; while [ "$i" -lt 150 ]; do pid="$(sed -n "s/.*\"pid\":\([0-9]*\).*/\1/p" "$st/judge.json" 2>/dev/null)"; if [ -n "$pid" ] && [ "$(pgrep -P "$pid" | wc -l)" -eq 4 ]; then echo "master $pid has 4 workers"; exit 0; fi; i=$((i+1)); sleep 0.1; done; exit 1', bash, "{{scratch}}"]
+    run: [bash, -c, 'st="$1/state"; i=0; while [ "$i" -lt 150 ]; do pid="$(sed -n "s/.*\"pid\":\([0-9]*\).*/\1/p" "$st/judge.json" 2>/dev/null)"; rec="$(sed -n "s/.*\"recorder\":\([0-9]*\).*/\1/p" "$st/judge.json" 2>/dev/null)"; if [ -n "$pid" ] && [ -n "$rec" ] && [ "$(pgrep -P "$pid" | grep -cvx "$rec")" -eq 4 ]; then echo "master $pid has 4 workers"; exit 0; fi; i=$((i+1)); sleep 0.1; done; exit 1', bash, "{{scratch}}"]
     timeout: 40
     expect:
       exit: 0
@@ -263,7 +263,7 @@ steps:
       stdout_includes: ["bad=0", "denied=0"]
   - name: killing a worker with SIGKILL brings a replacement within one second
     requires: [bash5]
-    run: [bash, -c, 'st="$1/state"; pid="$(sed -n "s/.*\"pid\":\([0-9]*\).*/\1/p" "$st/judge.json")"; victim="$(pgrep -P "$pid" | head -n 1)"; kill -9 "$victim"; i=0; while [ "$i" -lt 20 ]; do if [ "$(pgrep -P "$pid" | grep -vx "$victim" | wc -l)" -eq 4 ]; then echo "replaced after about $((i * 50)) ms"; exit 0; fi; i=$((i+1)); sleep 0.05; done; exit 1', bash, "{{scratch}}"]
+    run: [bash, -c, 'st="$1/state"; pid="$(sed -n "s/.*\"pid\":\([0-9]*\).*/\1/p" "$st/judge.json")"; rec="$(sed -n "s/.*\"recorder\":\([0-9]*\).*/\1/p" "$st/judge.json")"; victim="$(pgrep -P "$pid" | grep -vx "$rec" | head -n 1)"; kill -9 "$victim"; i=0; while [ "$i" -lt 20 ]; do if [ "$(pgrep -P "$pid" | grep -vx "$victim" | grep -cvx "$rec")" -eq 4 ]; then echo "replaced after about $((i * 50)) ms"; exit 0; fi; i=$((i+1)); sleep 0.05; done; exit 1', bash, "{{scratch}}"]
     expect:
       exit: 0
       stdout_includes: ["replaced after about"]

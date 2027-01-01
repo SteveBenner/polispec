@@ -8,6 +8,7 @@ require_relative "stewardship"
 require_relative "runtime"
 require_relative "exceptions"
 require_relative "code/paths"
+require_relative "judgments/spool"
 
 module Polispec
   module ProtectedState
@@ -18,6 +19,7 @@ module Polispec
       list << entry { File.join(State.home, "exposure.key") }
       list << entry { File.join(State.home, "exfil.key") }
       list << entry { File.join(State.home, "exfil") }
+      list << entry { Judgments::Spool.location }
       list << entry { ledger.pauses_log } if ledger.respond_to?(:pauses_log)
       list << entry { ledger.allow_once_log } if ledger.respond_to?(:allow_once_log)
       list << entry { NativeSettings.path }

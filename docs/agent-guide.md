@@ -30,6 +30,7 @@ Composition: the global shelf, its modules, the project policy and nested child 
 1. Before writing in a project: `polispec resolve .`. Obey the verdict.
 2. On `warn`: ask the user with the question tool, say what and why, proceed only on an explicit yes.
 3. On `deny`: stop and relay the next step. Never retry in another shape, never change tools to reach the same effect, never edit the ledger or `specs/polispec/**` to change a verdict.
+   A denial that starts with `[POLISPEC internal] guard unavailable` is no verdict. Send the same call again, unchanged, as its text says, then stop and tell the user.
 4. Never self-redeem `allow-once`, pause, promote to stable, deploy stable, seal or activate. Give the operator the exact command.
 5. Never edit the running polispec. Develop in a separate worktree with scratch state.
 6. A draft is not trusted policy. The trust ref in effect is what judges.

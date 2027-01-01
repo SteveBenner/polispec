@@ -22,7 +22,7 @@ module Polispec
       module_function
 
       def host_wide
-        forms([State.home, *settings_places, *code_places, *harness_files, *shell_files])
+        forms([State.home, *spool_places, *settings_places, *code_places, *harness_files, *shell_files])
       end
 
       def open_places
@@ -35,7 +35,7 @@ module Polispec
         Shield.ensure_dir(records) if prepare
         hold_places if prepare && !mac?
         project = project_of(cwd)
-        keep = [state, *settings_places, *code_places, *harness_files, *shell_files, *path_dirs, *gem_places]
+        keep = [state, *spool_places, *settings_places, *code_places, *harness_files, *shell_files, *path_dirs, *gem_places]
         keep.concat(Later.project_places(project))
         keep.concat(Later.linked_targets([claude_home, codex_home, File.join(project, ".claude")]))
         keep.concat(Later.named(project, claude_home, codex_home))
@@ -55,6 +55,11 @@ module Polispec
          *HOME_SOCKETS.map { |name| File.join(Dir.home, name) }]
       end
 
+      def spool_places
+        require_relative "../judgments"
+        [Judgments::Spool.location].compact
+      end
+
       def placeholders
         claude = PROJECT_FILES.to_h { |name| [File.join(claude_home, name), "{}\n"] }
         claude.merge(File.join(Dir.home, ".claude.json") => "{}\n", File.join(codex_home, "config.toml") => "", File.join(codex_home, "hooks.json") => "{\"hooks\":{}}\n")
@@ -70,6 +75,7 @@ module Polispec
         placeholder_dirs.each do |dir|
           unless_read_only { FileUtils.mkdir_p(dir, mode: 0o700) } unless File.exist?(dir) || File.symlink?(dir)
         end
+        unless_read_only { Judgments::Spool.dir }
         placeholders.each do |file, text|
           next if File.exist?(file) || File.symlink?(file)
 

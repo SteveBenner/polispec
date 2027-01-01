@@ -32,7 +32,7 @@ steps:
     stdin: "{\"hook_event_name\":\"pre_tool_call\",\"tool_name\":\"terminal\",\"cwd\":\"{{project.shop}}\",\"session_id\":\"shim-hermes-malformed\"}"
     expect:
       exit: 2
-      stdout_includes: ["\"action\":\"block\"", "guard unavailable; call denied."]
+      stdout_includes: ["\"action\":\"block\"", "guard unavailable: it could not start or it failed. This is not a policy decision."]
   - name: a Claude Code write into the stable checkout is denied through the shim
     run: ["{{tree}}/bin/polispec-guard", pretool, --harness, claude-code]
     env: { POLISPEC_BIN: "{{files}}/polispec" }
