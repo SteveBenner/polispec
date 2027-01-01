@@ -172,6 +172,8 @@ Errors from gates:
 
 Environment checkouts are separate clones at `<envs_root>/<project>/<env>` (`envs_root` from the ledger, overridden by `POLISPEC_ENVS_ROOT`). The clone source is the ledger `remote`, or the repo's `origin` when the ledger has none.
 
+An environment folder may be a symbolic link. The folder it points to then counts as that checkout only under these names: `test`, `stable`, `prod`, `releases`, and the project's trust ref. A link with any other name inside `<envs_root>/<project>/`, such as a repository a build needs or a `shared` folder, stays outside the project. A real folder inside `<envs_root>/<project>/` belongs to the project whatever its name is.
+
 - `test` follows the branch tip: `git checkout test` (tracking `origin/test`) and `merge --ff-only origin/test`.
 - `stable` is a detached checkout of a tag. The tag is `--tag`, or the highest `v*` tag on stable's tip. It must be an ancestor of `origin/<stable>` (`tag_not_promoted`), so only promoted tags run in production.
 - `stable` needs an interactive terminal and the typed phrase `deploy {project} to prod`, unless the call comes from an operator-confirmed `promote --to stable`. `prod` is accepted as an alias for `stable`. `--tag` on `test` is refused.
