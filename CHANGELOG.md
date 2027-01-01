@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.70.0] - 2026-12-30
 
-Verdicts change for hosts with a closed folder, and a git push that was inspected in full no longer asks. Every other verdict is unchanged.
+Verdicts change for hosts with a closed folder. On every host, a git push that was inspected in full no longer asks, a production checkout, data folder, or secret that the ledger or a policy names through a symbolic link is now protected, and on a Mac so is a token written to `/var/tmp`. The entries under Fixed name the smaller corrections.
 
 Read this before you update a host that closes a folder. On Linux, every agent shell command is refused while a polispec, Claude Code, or Codex settings file or folder is reached through a symbolic link. Dotfile setups make such links, and so does an `rplugin install` of polispec. The refusal and `polispec doctor` name the link. On every system, an agent's shell command can no longer change `~/.claude`, `~/.codex`, or the other files listed in `docs/closed-folders.md`, so it cannot install a skill, a hook, or a plugin while a folder is closed.
 
