@@ -32,8 +32,8 @@ module Polispec
       leak_text: "the call holds protected text",
       leak_file: "a local file of the call holds protected text",
       leak_session: "this session met protected text; its owner lets it send again with `polispec no-entry clear %n`",
-      index: "the index of the folder is missing or not usable; its owner runs `polispec no-entry index %s` to build it, and `polispec no-entry clear %n` for a session whose result was withheld meanwhile",
-      absent: "the closed folder %p of entry %s does not exist, so nothing can be checked against it; its owner creates the folder or removes the entry"
+      index: "no usable index: its owner runs `polispec no-entry index %s`, and `polispec no-entry clear %n` after a withheld result",
+      absent: "nothing can be checked against it; its owner creates the folder or removes the entry"
     }.freeze
 
     Folder = Struct.new(:id, :path, :real, :dev, :ino, :kinds, :nocase, :stray, :origin) do
@@ -112,6 +112,7 @@ module Polispec
       marked: "%s lies in a folder marked as closed",
       entry: "%s is a closed folder"
     }.freeze
+    ABSENT_REASON = "does not exist: closed folder %s"
     LINK_HOPS = 8
 
     Result = Struct.new(:actions, :folders, :failure, :findings, :standing)
@@ -467,8 +468,8 @@ module Polispec
 
     def action(folder, klass, digest, note = nil, extra = {}, session = nil)
       text = "#{folder.origin == :entry ? 'entry' : 'folder'} #{folder.id}, call #{digest.to_s.sub('sha256:', '')[0, 12]}"
-      text = "#{text}; #{NOTES[note].gsub(/%[spn]/, '%s' => folder.id.to_s, '%p' => folder.path.to_s, '%n' => clearable(session))}" if note && NOTES[note]
-      why = format(REASONS.fetch(folder.origin), folder.path)
+      text = "#{text}; #{NOTES[note].gsub(/%[sn]/, '%s' => folder.id.to_s, '%n' => clearable(session))}" if note && NOTES[note]
+      why = format(note == :absent ? ABSENT_REASON : REASONS.fetch(folder.origin), folder.path)
       Action.new(class: klass, env_hint: { "path" => folder.path, "shield" => folder.id, "barred" => why, "entry" => folder.origin == :entry }.merge(extra), raw: text)
     end
 

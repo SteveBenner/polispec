@@ -29,7 +29,7 @@ module Polispec
 
       def unusable(folders, session)
         gone, unready = folders.partition { |folder| Shield.absent?(folder) }
-        said = gone.map { |folder| "the closed folder #{folder.path} of entry #{folder.id} does not exist, so the output could not be checked. Its owner creates the folder or removes the entry." }
+        said = gone.map { |folder| "the closed folder of entry #{folder.id} does not exist, so the output could not be checked. Its owner creates the folder or removes the entry. The folder is #{folder.path}." }
         unless unready.empty?
           said << "the index of the protected folder of entry #{unready.map(&:id).join(', ')} is missing or not usable, so the output could not be checked. Its owner runs `polispec no-entry index` to build it, and `polispec no-entry clear #{Shield.clearable(session)}` to let this session send again."
         end
