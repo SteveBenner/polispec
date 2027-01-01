@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.71.2] - 2027-01-01
+
+No policy verdict changes.
+
+### Fixed
+
+- After a restart of `polispec-judge.service` the guard could be left without a judge. A guard call in the first second of the restart started a second judge outside the service. The one that started last owned `judge.json`, the service's judge never noticed, and when the outside judge ended, every call ran cold. The service's judge now claims its place before it loads, and a judge started outside the service gives way to it.
+- A judge checks every 5 seconds that `judge.json` still names it. The service's judge takes its place back and restores a missing `judge.supervised`. Any other judge stops when somebody else has the place, and publishes again when `judge.json` is missing or names a judge that no longer answers.
+
+### Changed
+
+- A judge that the service starts beside a running one answers first and stops the other one afterwards. Before, it stopped the other one first and waited for it, so calls ran cold in between.
+
 ## [0.71.1] - 2027-01-01
 
 No policy verdict changes.

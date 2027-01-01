@@ -45,6 +45,7 @@ decisions:
   S6_place: Exactly one judge owns judge.json. A supervised judge always wins over an unsupervised one. A judge that is displaced finds out within OWNER_CHECK seconds and acts on it.
 slices:
   - id: live-records
+    status: deferred, not part of 0.71.2
     worker: coding-worker-high
     owns_paths:
       - lib/polispec/live_store.rb
@@ -139,6 +140,7 @@ slices:
       - A script under .scratch/steady runs 8 processes that update 4 sessions 200 times each, with and without deferral, while another calls sync in a loop, and shows that no row is lost, that no lock is left held, and that every durable copy is in step at the end.
       - ruby -c on each changed file with Ruby 3.3 and 4.0.
   - id: judge-place
+    status: done in 0.71.2
     worker: coding-worker
     owns_paths:
       - lib/polispec/judge/server.rb
@@ -160,9 +162,9 @@ slices:
         wait loop when nothing uses them any more.
       keep_place: >
         supervise calls keep_place at most once per OWNER_CHECK = 5.0 s. It reads judge.json and returns when the token is
-        its own. A supervised judge publishes again and then sends TERM to the named pid when judge_process? holds for it.
+        its own and, for a supervised judge, judge.supervised names it too. A supervised judge publishes again and then sends TERM to the named pid when judge_process? holds for it.
         An unsupervised judge stops itself when the named judge listens or when judge.supervised names another live judge,
-        and publishes again when judge.json is missing. A failed publish is reported once per error class and tried again
+        and publishes again in every other case. A failed publish is reported once per error class and tried again
         at the next check. timeout already wakes at least every POLL seconds; keep that.
       unchanged: The recorder, the workers, the token, the stale reply, the idle time, and the launcher stay as they are.
       scenario: >
@@ -171,7 +173,8 @@ slices:
         and the other has exited. (2) With a supervised judge running, judge.json is replaced by one that names an
         unsupervised judge started by hand with an older judge.json: the supervised one takes its place back within 8 s.
         (3) judge.json deleted under a running judge: it is back within 8 s and a launcher call is answered by the judge.
-        Clean up every process that a step starts. Update the summary line.
+        (4) judge.json names a judge that is gone: an unsupervised judge publishes again. judge.supervised deleted under a
+        supervised judge: it is back. Clean up every process that a step starts. Update the summary line.
     acceptance:
       - bin/polispec smoke run on judge, guard-latency, and guard-shim; no step fails that passes on v0.71.1.
       - Steps 1 and 3 fail on v0.71.1 (a git archive export under .scratch/steady/base-place) and pass here. Say so if step 1 passes by luck on v0.71.1 and how often in ten tries.
