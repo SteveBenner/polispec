@@ -1,0 +1,183 @@
+schema: rstack.blueprint/v1
+task: guard-steady
+version: 0.71.2
+intent: >
+  Two faults are left after 0.71.1, both measured on a live host on 2027-01-01. First, a call whose reads or findings
+  belong in the session record of the data-loss guard writes that record to the state home before the reply, with an
+  fsync, under one lock for all sessions. During a disk stall three calls of three sessions waited 7 to 14 s and were
+  refused in the same second, while the recorder of 0.71.0 waited 9.9 s without delaying anyone. In a sample of 15
+  minutes the workers waited over a second nine times, up to 12.4 s: on exfil/.lock and the fsync behind it, on
+  exfil/health.lock, on listing exfil/, on reading a record (relatime turns a read into a journal write), and on
+  code/sessions/<id>.json of the code hook. Second, after
+  `systemctl --user restart polispec-judge.service` a guard call in the first second starts a judge of its own outside
+  the service. The last of the two to publish owns judge.json, the service's judge never notices, and when the outside
+  judge leaves nobody answers and every call runs cold.
+harness: claude-code
+worker: { model: sonnet, effort: high for live-records, medium for judge-place }
+constraints:
+  - Read AGENTS.md, rules/polispec-stewardship.md, and docs/smoke.md first. Read specs/guard-latency.impl.yml for the spool and the recorder that this builds on.
+  - Work only in the worktree of the branch guard-latency and only in the owns_paths of your slice. Another slice edits the same worktree at the same time. Never write to the installed polispec, to /etc/polispec, to /run/user, or to the live state home ~/.local/state/polispec. Never restart, stop, or signal the live judge.
+  - Verify with `bin/polispec smoke run --scenarios <dir> --no-record --out <scratch>` from this worktree, or with a Ruby script under .scratch/ that overrides Polispec::State.home before anything is judged. POLISPEC_STATE_HOME is ignored on a sealed host outside the smoke sandbox. Scratch output goes under .scratch/steady/.
+  - If the guard refuses a command, do not send it in another shape. Report the refusal and go on with what you can do. Only a refusal that says "guard unavailable" may be sent again unchanged, at most three times.
+  - Write no unit tests, no comments, no docstrings, and no agent attribution. Do not commit, tag, push, promote, or install. Do not run polispec doctor. Delete nothing that you did not create.
+  - Ask veins before you grep for a symbol.
+  - Ruby standard library only. It runs on Ruby 3.3 and 4.0, and on macOS. Every read, loop, and process has a bound, as a named constant. No error disappears.
+  - No verdict changes for any input.
+decisions:
+  S1_live_record: >
+    A session record, of the data-loss guard and of the code hook, has a live copy in the runtime directory (memory-backed on Linux) and a durable copy in the state
+    home. Every write goes to the live copy, before the reply. The durable copy follows. A later call of any process sees
+    the live copy at once, so what a session has read is known to the next call exactly as today.
+  S2_who_persists: >
+    In a judge worker with a recorder the durable write is deferred: the recorder copies changed live files to the state
+    home. Every other process (the cold path, the CLI, the classifier child outside a worker, a worker with
+    POLISPEC_JUDGE_RECORDER=off) writes the live copy and then the durable copy itself, with the fsync of today.
+  S3_no_runtime_directory: Where Judgments::Spool finds no usable runtime directory (macOS, a symbolic link, wrong owner or mode), everything behaves as today, on the state home only.
+  S4_loss: A crash loses nothing, because the live copy outlives every process. A power cut, a reboot, or the end of the last login session can lose what the recorder had not copied yet, which is about 2 s of records, or longer while the disk is stalled.
+  S5_order_of_truth: >
+    The durable copy carries the mtime of the live copy it was made from. Equal mtimes mean in step. Live newer means not
+    yet copied. Durable newer means that a process without the runtime directory wrote it; then both are read and merged
+    with Session.merge, so nothing known is dropped. A corrupt copy that takes part makes the view broken, as today.
+  S7_hot_path: >
+    Before a reply, a worker with a recorder takes no lock, writes no file, and lists no directory in the state home for
+    these records. A durable record is read only when there is no live copy or the durable one is newer, and then without
+    an access time update.
+  S6_place: Exactly one judge owns judge.json. A supervised judge always wins over an unsupervised one. A judge that is displaced finds out within OWNER_CHECK seconds and acts on it.
+slices:
+  - id: live-records
+    worker: coding-worker-high
+    owns_paths:
+      - lib/polispec/live_store.rb
+      - lib/polispec/exfil/live.rb
+      - lib/polispec/exfil/guard.rb
+      - lib/polispec/code/session.rb
+      - lib/polispec/exfil/session.rb
+      - lib/polispec/exfil/remotes.rb
+      - lib/polispec/exfil.rb
+      - lib/polispec/judgments/spool.rb
+      - lib/polispec/judge/worker.rb
+      - lib/polispec/judge/recorder.rb
+      - lib/polispec/protected_state.rb
+      - lib/polispec/wall/guarded.rb
+      - lib/polispec/commands/exfil.rb
+      - smoke/scenarios/guard-latency.yml
+    deliverable: No call waits for the state home to record what a session read, sent, or was told.
+    detail:
+      spool: >
+        Add Spool.neighbor(name). With the POLISPEC_JUDGE_SPOOL override in force it returns "#{forced}-#{name}",
+        otherwise File.join(File.dirname(location), name); nil when location is nil. Share the create-and-check code of
+        Spool.dir and Spool.existing, so the same owner, mode, and symbolic link rules hold for the neighbor.
+      live_module: >
+        New class Polispec::LiveStore in lib/polispec/live_store.rb, the only code that knows two places exist. It is
+        built with an area name for Spool.neighbor, a callable for the durable directory, the pattern of allowed names,
+        and fsync true or false. Polispec::Exfil::Live in lib/polispec/exfil/live.rb holds the instance for the area
+        exfil (fsync true) and forwards to it. For exfil the pattern matches `<64 hex>.json`, `remotes-<64 hex>`, and `health.json`; any other name is refused with
+        ArgumentError. Functions: dir (creates), existing (does not create), durable(name) and live(name) paths,
+        copies(name) which returns the paths to read, newest first, as follows: only the live path when it exists and its
+        mtime is equal to or newer than the durable one or the durable one is absent; both paths when the durable one is
+        newer; only the durable path when there is no live one; an empty list when there is neither. A path that is a
+        symbolic link counts as present, so that parse still finds it corrupt. lock(name) { } takes flock on
+        `.lock-<two hex>` in the live directory (64 locks, chosen from the SHA256 of the name), or the durable `.lock` of
+        today when there is no live directory. store(name, text) writes a temp file in the live directory with mode 0600
+        and O_EXCL, renames it, and then calls persist(name) unless deferred. When the live write fails with a
+        SystemCallError it writes the durable copy directly, with fsync. names lists the union of both places.
+        remove(name) holds lock(name) and the durable lock and deletes both copies.
+        read(path) opens a durable path with File::NOATIME where Ruby defines it and falls back to a plain open on
+        Errno::EPERM; the same size cap and file checks as today apply to what was opened.
+      persist: >
+        persist(name) takes the durable `.lock`, reads the live file, returns when it is gone or when the durable mtime is
+        equal or newer, writes a temp file in the durable directory with fsync, sets its mtime to the live mtime with
+        File.utime (nanoseconds kept), and renames it. Lock order is always the live lock, then the durable lock; persist
+        itself never takes a live lock.
+      sync: >
+        sync persists every live file whose durable copy is missing or older. One failing file is reported with warn, once
+        per name and error class, and does not stop the others. sync also removes a live file that is in step and older
+        than EVICT_SECONDS = 3600, under its live lock and after checking both mtimes again, and runs Session.prune at
+        most once per PRUNE_EVERY = 3600 s. At most SYNC_FILES = 5000 names per round.
+      deferred: >
+        Live.deferred is a module flag, false by default. Worker#run sets it to true when @recording is true. The recorder
+        process and every other process leave it false. The classifier child forked by a worker inherits true, which is
+        right, because the recorder copies its result.
+      session: >
+        single, parse, update, all, remove, record_files, and prune go through Live. current(session_id, secret) returns
+        the data of the merged copies, :corrupt when one that takes part is corrupt, or nil. update holds Live.lock for
+        the whole read, change, and store. A corrupt record becomes fresh with "tampered" => true, as today. prune is no
+        longer called from update when Live.deferred is true. record_files returns one path per session, from
+        either place. The schema, the HMAC, the caps, and the TTL stay as they are.
+      hot_path: >
+        Guard.wait_for_classifier no longer lists the records; Session.view(...).pending? answers the same question. Look
+        for every other listing or durable write that a judged call can reach in lib/polispec/exfil and remove it from
+        the path of a worker, or name it in the report.
+      code_session: >
+        Code::Session keeps its JSON in a LiveStore of the area code (fsync false, durable directory Paths.sessions_dir,
+        names as Session#initialize makes them plus .json). read and save go through it; save no longer prunes when
+        deferred, sync does, with the KEEP_DAYS of today. When both copies take part the newest readable one wins. A
+        snapshot goes to `<id>.before` in the live directory only, when it is at most SNAPSHOT_LIVE_BYTES = 1048576, and
+        to the durable place of today otherwise or without a live directory; take_snapshot looks in both and deletes what
+        it took; sync removes live snapshots older than a day. The API of Session does not change.
+      remotes: load and save go through Live, with the name "remotes-<digest>". When both copies take part the newest readable one wins; no merge.
+      health: record_health and health in lib/polispec/exfil.rb go through Live with the name health.json, under Live.lock instead of health.lock. health_path stays as the durable path, because status prints it.
+      recorder: >
+        Recorder#step calls sync of both stores at most once per SYNC_EVERY = 1.0 s, after drain_spool, and #run calls it once
+        at the start. #finish calls it after the last drain. Exfil::Live is loaded in Judge.preload already through
+        exfil/guard; require the code session file in the recorder. Do not edit judge.rb. A failure inside sync never stops the drain of the spool.
+      protection: ProtectedState.paths and Guarded.spool_places add both live directories, and Guarded.hold_places creates them, the same way as for the spool.
+      scenario: >
+        Extend smoke/scenarios/guard-latency.yml. With a process holding flock on the durable exfil/.lock and the recorder
+        on: a claude posttool call whose result holds a token, a pretool call that reads a sensitive path, and a send of
+        that token in the same session are all answered in under 2 s each, and the send is denied with
+        POLISPEC-EXFIL-MATCH, while the durable record does not exist yet. After the lock is released the durable record
+        appears within 10 s and is equal to the live one. After the live directory is removed (a reboot), a new judge
+        still denies the send. With the durable code/sessions directory on hold in the same way (its files replaced by
+        ones that cannot be written is enough), a code-pre call for a Write is answered and the next one in the session
+        does not repeat the rules it was shown. `polispec exfil` forgets a session from both places. Use the token shapes of
+        smoke/scenarios/exfil.yml, built at run time, so that no literal secret is in the file. Update the summary line.
+    acceptance:
+      - bin/polispec smoke run on guard-latency, exfil, no-entry-free parts of protected-folder-leak, judge, judgments, code-hook, code-code-hook-specs, and the scenarios that name exfil; no step fails that passes on v0.71.1.
+      - The new steps fail on v0.71.1 (a git archive export under .scratch/steady/base) and pass here.
+      - A strace-free proof of S7: a script runs a worker's judge_request for a sensitive read, a posttool call with a finding, a send, and a code-pre call, with File, Dir, and IO wrapped to log each path under the state home that is written, locked, or listed before the reply. The log holds none of these records.
+      - A script under .scratch/steady runs 8 processes that update 4 sessions 200 times each, with and without deferral, while another calls sync in a loop, and shows that no row is lost, that no lock is left held, and that every durable copy is in step at the end.
+      - ruby -c on each changed file with Ruby 3.3 and 4.0.
+  - id: judge-place
+    worker: coding-worker
+    owns_paths:
+      - lib/polispec/judge/server.rb
+      - smoke/scenarios/judge.yml
+    deliverable: After any order of starts, restarts, and stops the supervised judge owns judge.json within a few seconds, and an unsupervised judge never outlives it.
+    detail:
+      claim_first: >
+        In Server#run a supervised judge writes judge.supervised right after the first state check and before the listener
+        and the preload, whether or not another judge listens.
+      give_way: >
+        An unsupervised judge checks, before the preload and again right before publish, whether judge.supervised names a
+        live judge process other than itself (use judge_process?). If so it prints one warn line and returns 0 without
+        publishing and without deleting any file.
+      publish_then_stop: >
+        When a supervised judge starts while another judge listens, it no longer stops it first. It checks judge_process?
+        as today and returns 1 with the message of today when that fails, then prepares, publishes, forks its workers, and
+        only then sends TERM to the other pid. The other's retire deletes judge.json only when the token is its own, so
+        nothing is lost. Keep the "taking over from unsupervised judge" line. Remove TAKEOVER_WAIT, TAKEOVER_POLL, and the
+        wait loop when nothing uses them any more.
+      keep_place: >
+        supervise calls keep_place at most once per OWNER_CHECK = 5.0 s. It reads judge.json and returns when the token is
+        its own. A supervised judge publishes again and then sends TERM to the named pid when judge_process? holds for it.
+        An unsupervised judge stops itself when the named judge listens or when judge.supervised names another live judge,
+        and publishes again when judge.json is missing. A failed publish is reported once per error class and tried again
+        at the next check. timeout already wakes at least every POLL seconds; keep that.
+      unchanged: The recorder, the workers, the token, the stale reply, the idle time, and the launcher stay as they are.
+      scenario: >
+        Extend smoke/scenarios/judge.yml, next to the takeover step that exists. (1) An unsupervised and a supervised judge
+        started at the same moment, three times over: within 8 s judge.json and judge.supervised name the supervised one
+        and the other has exited. (2) With a supervised judge running, judge.json is replaced by one that names an
+        unsupervised judge started by hand with an older judge.json: the supervised one takes its place back within 8 s.
+        (3) judge.json deleted under a running judge: it is back within 8 s and a launcher call is answered by the judge.
+        Clean up every process that a step starts. Update the summary line.
+    acceptance:
+      - bin/polispec smoke run on judge, guard-latency, and guard-shim; no step fails that passes on v0.71.1.
+      - Steps 1 and 3 fail on v0.71.1 (a git archive export under .scratch/steady/base-place) and pass here. Say so if step 1 passes by luck on v0.71.1 and how often in ten tries.
+      - During a takeover a loop of launcher calls sees no call that runs cold after the supervised judge has published.
+      - ruby -c on server.rb with Ruby 3.3 and 4.0.
+shared_surfaces:
+  - VERSION, polispec.rplugin.yml, the plugin JSON files, CHANGELOG.md, FEATURES.md, specs/app.yml, specs/features.yml, docs/ and proofs/ belong to the session, not to a worker.
+out_of_scope:
+  - The CPU cost of the data-loss scan, predicates that start a command, the launcher, and the closed-folder scenarios that fail on a host with linked installs.
