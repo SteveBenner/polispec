@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.71.1] - 2027-01-01
+
+No policy verdict changes.
+
+### Fixed
+
+- `rplugin install polispec --ref v0.71.0` pinned the release and then stopped with a permission error, so the native plugin copies stayed at the earlier version. The `UserPromptSubmit` hook of 0.70.0 was only in the generated `hooks/hooks.json`, and the installer tried to write that file again inside the read-only release. The hook is now declared in `hooks/polispec.hooks.yml`. The generated Codex hooks carry it too; the launcher answers a prompt check from any harness other than Claude Code at once, without judging it.
+
 ## [0.71.0] - 2027-01-01
 
 The guard answers before it writes its journal, uses about a third of the CPU for each call, and says so when it was only busy. No policy verdict changes, except that a write into the new spool directory is refused like a write into the state home. The text of the two denials that carry no verdict changes.

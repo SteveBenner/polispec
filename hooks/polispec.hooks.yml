@@ -4,4 +4,5 @@ hooks:
   - { event: post_tool, match: any, run: ["${PLUGIN_ROOT}/bin/polispec-guard", "posttool", "--harness", "${HARNESS}"], timeout_s: 10, blocking: false }
   - { event: post_tool_failure, match: any, run: ["${PLUGIN_ROOT}/bin/polispec-guard", "posttool", "--harness", "${HARNESS}"], timeout_s: 10, blocking: false }
   - { event: session_start, run: ["${PLUGIN_ROOT}/bin/polispec-guard", "session", "--harness", "${HARNESS}"], timeout_s: 10, blocking: false }
+  - { event: prompt_submit, run: ["${PLUGIN_ROOT}/bin/polispec-guard", "prompt", "--harness", "${HARNESS}"], timeout_s: 10, blocking: false }
   - { event: subagent_start, run: ["${PLUGIN_ROOT}/bin/polispec-guard", "session", "--harness", "${HARNESS}"], timeout_s: 10, blocking: false }
