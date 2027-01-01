@@ -6,7 +6,6 @@ module Polispec
   module PathForms
     GLOB = /[*?\[{]/.freeze
     META = /[*?\[\]{}\\]/.freeze
-    CHILDREN = 256
 
     module_function
 
@@ -36,16 +35,15 @@ module Polispec
       [expanded, "#{real.gsub(META) { |meta| "\\#{meta}" }}#{expanded[literal.length..-1]}"]
     end
 
-    def linked_child(base, path)
-      Dir.children(base).first(CHILDREN).find do |name|
-        full = File.join(base, name)
-        next false unless File.symlink?(full) && File.directory?(full)
+    def linked_child(base, path, names)
+      held = names.filter_map do |name|
+        full = File.join(base, name.to_s)
+        next unless File.symlink?(full) && File.directory?(full)
 
         target = physical(full)
-        target != "/" && (path == target || path.start_with?("#{target}/"))
+        [name, target.length] if target != "/" && (path == target || path.start_with?("#{target}/"))
       end
-    rescue Errno::ENOENT, Errno::ENOTDIR, Errno::EACCES
-      nil
+      held.max_by(&:last)&.first
     end
   end
 end

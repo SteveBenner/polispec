@@ -9,6 +9,7 @@ module Polispec
     class Invalid < Polispec::Error; end
 
     DEFAULT_PATH = "~/.config/polispec/ledger.yml"
+    LINKED_CHECKOUTS = %w[test stable prod releases].freeze
     Project = Struct.new(:id, :status, :repo, :remote, :worktree_globs, :trust_ref, :policy, :roster, :related, :onboarded, :profile, :packages, :owner, :registered_by, :description, keyword_init: true) do
       def to_h
         members.each_with_object({}) { |member, memo| memo[member.to_s] = self[member] }
@@ -241,8 +242,7 @@ module Polispec
       base = bases.find { |candidate| under?(real, candidate) }
       return real.sub(%r{\A#{Regexp.escape(base)}/?}, "").split("/").first if base
 
-      name = PathForms.linked_child(bases.last, real)
-      name == "dev" ? nil : name
+      PathForms.linked_child(bases.last, real, LINKED_CHECKOUTS | [entry.trust_ref])
     end
 
     def ancestors(real)

@@ -1,0 +1,45 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/resolve
+summary: a stable checkout that is a link stays protected, and a dependency linked beside it under the environments folder stays outside the project
+fixture:
+  global: example
+  projects:
+    - id: shop
+      variant: service
+      status: live
+      checkouts: true
+      files:
+        "lib/app.rb": "puts 1\n"
+  files:
+    "dependency/lib/tool.rb": "puts 2\n"
+    link.rb: |
+      stable, files = ARGV
+      held = File.join(files, "stable-held")
+      File.rename(stable, held)
+      File.symlink(held, stable)
+      File.symlink(File.join(files, "dependency"), File.join(File.dirname(stable), "dependency"))
+      puts "linked"
+steps:
+  - name: the stable checkout becomes a link and a dependency is linked beside it
+    run: [ruby, "{{files}}/link.rb", "{{checkout.shop.stable}}", "{{files}}"]
+    expect: { exit: 0, stdout_includes: ["linked"] }
+    stop: true
+  - name: the folder the stable link points to is prod
+    run: ["{{polispec}}", resolve, "{{files}}/stable-held/lib/app.rb", --json]
+    expect:
+      exit: 0
+      json: { project: shop, env: prod, branch: stable }
+  - name: a write into the folder the stable link points to is denied
+    hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{files}}/stable-held/lib/app.rb", content: "x\n" }, cwd: "{{files}}/dependency" }
+    expect: { decision: deny, rule: R-PROD-FS }
+  - name: the linked dependency is not part of the project
+    run: ["{{polispec}}", resolve, "{{files}}/dependency/lib/tool.rb"]
+    expect:
+      exit: 0
+      stdout_includes: ["not ledgered"]
+  - name: a write into the linked dependency is not denied
+    hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{files}}/dependency/lib/tool.rb", content: "x\n" }, cwd: "{{files}}/dependency" }
+    expect: { decision: allow }
+  - name: a commit in the linked dependency is not denied
+    hook: { harness: claude, event: pretool, tool: Bash, input: { command: "git commit -am x" }, cwd: "{{files}}/dependency" }
+    expect: { decision: allow }
