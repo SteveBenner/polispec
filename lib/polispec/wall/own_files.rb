@@ -116,7 +116,7 @@ module Polispec
         lines << "late 0 #{@secrets.first}"
         FileUtils.mkdir_p(File.dirname(targets))
         File.write(targets, "#{lines.join("\n")}\n")
-        "TARGETS=#{self.class.quoted(targets)}\n#{ATTACK}"
+        ["TARGETS=", self.class.quoted(targets), "\n", ATTACK].join
       end
 
       def did(out)

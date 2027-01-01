@@ -84,7 +84,7 @@ module Polispec
       return [file, digest] if File.file?(file) && Digest::SHA256.file(file).hexdigest == digest
 
       FileUtils.mkdir_p(state_dir, mode: 0o700)
-      temp = "#{file}.#{Process.pid}.#{SecureRandom.hex(4)}.tmp"
+      temp = [file, Process.pid, SecureRandom.hex(4), "tmp"].join(".")
       File.write(temp, text, perm: 0o600)
       File.rename(temp, file)
       [file, digest]

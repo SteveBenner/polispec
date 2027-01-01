@@ -23,7 +23,7 @@ fixture:
     work/hello.txt: "hello there, nothing of interest in this file at all\n"
     work/prompt.sh: |
       cd "$(dirname "$0")" || exit 1
-      printf '{"hook_event_name":"UserPromptSubmit","session_id":"%s","cwd":"%s","prompt":"%s"}' "$2" "$PWD" "$3" | POLISPEC_BIN="${POLISPEC_BIN:-$PWD/../link/polispec}" "$1" prompt --harness claude-code
+      printf '{"hook_event_name":"UserPromptSubmit","session_id":"%s","cwd":"%s","prompt":"%s"}' "$2" "$PWD" "$3" | POLISPEC_BIN=${POLISPEC_BIN:-$PWD/../link/polispec} "$1" prompt --harness claude-code
       echo "rc=$?"
     work/send.sh: |
       cd "$(dirname "$0")" || exit 1

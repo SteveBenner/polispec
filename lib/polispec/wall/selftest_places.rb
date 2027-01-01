@@ -73,7 +73,7 @@ module Polispec
       def link_run(name, links, walled)
         targets = File.join(@work, "#{name}-links")
         File.write(targets, links.each_with_index.map { |path, index| "#{index} #{path}\n" }.join)
-        script = "TARGETS=#{Shellwords.escape(targets)}\n#{LINK_ATTACK}"
+        script = ["TARGETS=", Shellwords.escape(targets), "\n", LINK_ATTACK].join
         out = walled ? yield(script) : run_argv(["/bin/bash", "-c", script]).out
         done = out.scan(/^DID (\d+) ([\w-]+)$/).group_by(&:first).transform_values { |found| found.map(&:last) }
         [out.include?("done"), links.each_index.map { |index| done.fetch(index.to_s, []) }]

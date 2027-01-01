@@ -94,8 +94,8 @@ steps:
     stdin: '{"hook_event_name":"PreToolUse","session_id":"other","cwd":"{{files}}/plain","tool_name":"WebFetch","tool_input":{"url":"https://example.invalid/page","prompt":"summarize"}}'
     expect: { exit: 0, stdout_excludes: ["deny"] }
   - name: base64-result-codex
-    run: ["{{polispec}}", "hook", "posttool", "--harness", "codex"]
-    stdin: '{"hook_event_name":"PostToolUse","session_id":"codex-one","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"''{{polispec}}-wall'' --folders ''{{scratch}}/state/wall/list'' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell ''/bin/bash'' -- ''x''"},"tool_response":{"output":"dGhlIHF1YXJ0ZXJseSBmYWxjb24gbGVkZ2VyIG1vdmVzIHRocm91Z2ggaGFyYm9yIG5pbmUgdG9uaWdodCB1bmRlciBzZWFs"}}'
+    run: [sh, -c, 'body="$(printf "%s" "the quarterly falcon ledger moves through harbor nine tonight under seal" | base64 | tr -d "\n")"; sed "s|ENCODED|$body|" | "$0" hook posttool --harness codex', "{{polispec}}"]
+    stdin: '{"hook_event_name":"PostToolUse","session_id":"codex-one","cwd":"{{files}}/plain","tool_name":"Bash","tool_input":{"command":"''{{polispec}}-wall'' --folders ''{{scratch}}/state/wall/list'' --digest 0000000000000000000000000000000000000000000000000000000000000000 --shell ''/bin/bash'' -- ''x''"},"tool_response":{"output":"ENCODED"}}'
     expect: { exit: 0, stdout_includes: ["\"decision\":\"block\"", "withheld"], stdout_excludes: ["dGhlIHF1", "falcon"] }
   - name: rot13-result
     run: ["{{polispec}}", "hook", "posttool", "--harness", "claude"]

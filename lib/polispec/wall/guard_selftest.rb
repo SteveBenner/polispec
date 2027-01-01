@@ -42,7 +42,7 @@ module Polispec
       def initialize(path)
         @path = path
         @rows = []
-        @mark = "GUARDMARK-#{SecureRandom.hex(8)}"
+        @mark = ["GUARDMARK", SecureRandom.hex(8)].join("-")
         @sessions = 0
       end
 

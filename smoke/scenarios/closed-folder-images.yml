@@ -32,7 +32,7 @@ fixture:
       end
       secret = "the quarterly falcon ledger moves through harbor nine tonight"
       { "small" => 20_000, "middle" => 150_000, "large" => 700_000, "huge" => 3_000_000 }.each { |name, size| File.binwrite("#{out}/#{name}.png", png.call(size)) }
-      File.binwrite("#{files}/VaultZq9Secret/photo.png", png.call(50_000))
+      File.binwrite(File.join(files, "VaultZq9Secret", "photo.png"), png.call(50_000))
       File.binwrite("#{out}/copied.png", png.call(50_000))
       File.binwrite("#{out}/renamed.png", "#{secret}\n")
       File.binwrite("#{out}/appended.png", png.call(30_000) + "\n#{secret}\n".b)
