@@ -48,5 +48,6 @@ steps:
     run: [sh, -c, 'cd "$2" && cp judgments.20250102T000000000Z.jsonl.gz "$3/keep.gz" && gzip -dc "$3/keep.gz" | sed "5s/\"n\":4/\"n\":9/" | gzip > judgments.20250102T000000000Z.jsonl.gz && "$1" judgments verify | grep -q digest_mismatch && cp "$3/keep.gz" judgments.20250102T000000000Z.jsonl.gz', sh, "{{polispec}}", "{{scratch}}/state", "{{files}}"]
     expect: { exit: 0 }
   - name: a rotation compresses two old files and leaves the third for the next one
+    timeout: 120
     run: [sh, -c, 'cd "$2" && gunzip judgments.*.jsonl.gz && ruby -I "$1/lib" -r polispec -e "12_000.times { |i| Polispec::Judgments.append({ \"ts\" => Time.now.utc.iso8601(3), \"n\" => i, \"pad\" => \"x\" * 1500 }) }" && test "$(ls judgments.*.jsonl.gz | wc -l)" -eq 2 && test -e judgments.20250103T000000000Z.jsonl && ruby -I "$1/lib" -r polispec -e "r = Polispec::Judgments.verify(schema: false, full: true); puts %q(ok=) + r[%q(ok)].to_s + %q( records=) + r[%q(records)].to_s"', sh, "{{tree}}", "{{scratch}}/state"]
     expect: { exit: 0, stdout_includes: ["ok=true records=12500"] }
