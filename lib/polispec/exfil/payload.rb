@@ -20,6 +20,7 @@ module Polispec
       GIT_SECONDS = 1.0
       SOURCES_SHOWN = 3
       LOOSE_KINDS = (Patterns::ALL.select(&:generic).map(&:kind) + %w[url_password email_address]).uniq.freeze
+      SYSTEM_ROOTS = %w[/usr/bin/ /usr/sbin/ /usr/lib/ /usr/lib64/ /usr/libexec/ /bin/ /sbin/ /System/].freeze
       LFS_POINTER = "version https://git-lfs.github.com/spec/"
 
       Result = Struct.new(:hits, :findings, :inspectable, :truncated, keyword_init: true) do
@@ -30,8 +31,8 @@ module Polispec
 
       module_function
 
-      def findings(text, path: nil, key:)
-        expansions, truncated = Decode.expand(text)
+      def findings(text, path: nil, key:, expanded: nil)
+        expansions, truncated = expanded || Decode.expand(text)
         found = expansions.flat_map do |label, expanded|
           list, capped = Detect.scan(expanded, path: path, key: key)
           list = list.reject { |finding| LOOSE_KINDS.include?(finding.kind) } if altered?(label)
@@ -102,6 +103,13 @@ module Polispec
         end
       end
 
+      def system_file?(path, stat)
+        return false unless stat.uid.zero? && (stat.mode & 0o004).positive? && (stat.mode & 0o022).zero?
+
+        real = Sinks.real_path(path)
+        SYSTEM_ROOTS.any? { |root| real.start_with?(root) }
+      end
+
       def altered?(label)
         !(label.split(">") & Decode::ONCE).empty?
       end
@@ -141,17 +149,27 @@ module Polispec
           found && { "category" => found[0], "kind" => found[1], "from" => Exfil.scrubbed(path) }
         end
 
-        def scan(parts, label)
-          state = { hits: [], findings: [], inline: [], documents: [], inspectable: true, truncated: false, room: FILE_LIMIT }
+        def scan(parts, label, deadline: nil)
+          state = { hits: [], findings: [], inline: [], documents: [], inspectable: true, truncated: false, room: FILE_LIMIT, deadline: deadline, expanded: {} }
           parts.each { |part| gather(part, state) }
           inline = state[:inline].reject(&:empty?).join("\n")
           heuristics(inline, nil, label, state) unless inline.empty?
-          state[:documents].each { |path, text| heuristics(text, path, path, state) }
+          state[:documents].each do |path, text|
+            break if late?(state)
+
+            heuristics(text, path, path, state)
+          end
           overlap([inline] + state[:documents].map(&:last), state)
           Result.new(hits: state[:hits].uniq, findings: state[:findings], inspectable: state[:inspectable] && !state[:truncated], truncated: state[:truncated])
         end
 
         private
+
+        def late?(state)
+          return false unless state[:deadline] && Fingerprint.clock > state[:deadline]
+
+          state[:truncated] = true
+        end
 
         def gather(part, state)
           case part.type
@@ -168,6 +186,7 @@ module Polispec
 
           stat = File.stat(path)
           return state[:inspectable] = false unless stat.file? && !Shield.sealed?(path)
+          return if Payload.system_file?(path, stat)
 
           document(path, stat.size, state)
         rescue SystemCallError
@@ -175,6 +194,8 @@ module Polispec
         end
 
         def document(path, size, state)
+          return if late?(state)
+
           if state[:room] <= 0
             state[:truncated] = true
             return
@@ -262,7 +283,9 @@ module Polispec
         end
 
         def heuristics(text, path, from, state)
-          found, cut = Payload.findings(text, path: path, key: @key)
+          expanded = Decode.expand(text)
+          state[:expanded] = { text => expanded }
+          found, cut = Payload.findings(text, path: path, key: @key, expanded: expanded)
           state[:truncated] = true if cut
           found.each do |finding|
             state[:findings] << finding
@@ -282,9 +305,10 @@ module Polispec
           return if !state[:hits].empty? || (stored["values"].empty? && stored["shingles"].empty?)
 
           joined = texts.reject(&:empty?).join("\n")
-          return if joined.empty?
+          return if joined.empty? || late?(state)
 
-          found = Fingerprint.overlap(joined, stored, key: @key)
+          seconds = state[:deadline] ? [state[:deadline] - Fingerprint.clock, Fingerprint::PROBE_SECONDS].min : Fingerprint::PROBE_SECONDS
+          found = Fingerprint.overlap(joined, stored, key: @key, seconds: seconds, expanded: state[:expanded][joined])
           state[:truncated] = true if found[:truncated]
           return unless found[:value] || found[:shingles] >= 3
 

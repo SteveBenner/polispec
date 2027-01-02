@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.72.1] - 2027-01-02
+
+The check on outgoing data no longer runs out of time on ordinary commands.
+
+### Fixed
+
+- `POLISPEC-EXFIL-UNAVAILABLE` asked about commands that always needed more than the 1.5 s limit, so repeating them never helped. Content that one call sends several times is now scanned once, text is decoded once instead of twice, and the operating system's own programs, such as `/usr/bin/grep`, are no longer scanned because a script names them.
+- Large local copies used up the time meant for a send. They now have 0.4 s of their own. In one case this hid a leak: a send of a token after such a copy ended in a question, and is now denied.
+
+### Changed
+
+- **Loosened:** a command inside `bwrap` with `--unshare-all` or `--unshare-net` has no network and is no longer judged as a send. One with `--share-net`, or with a bind that could hold a socket (`/`, `/run`, `/tmp`, `/var/lib`, or the home folder), still is.
+- **Loosened:** the part of a large local copy that was not read within 0.4 s no longer causes a question. Nothing from that part is recorded; the content is scanned when it is sent. A large copy into an archive format that polispec cannot open, such as zip, can hide what it holds from that later scan.
+- The limit for the whole check is 3 s instead of 1.5 s, and the message no longer advises a retry.
+
 ## [0.72.0] - 2027-01-01
 
 polispec backs up the configuration of every harness before it changes anything. No policy verdict changes, except that a write into the backup folder is refused like a write into polispec's other protected folders.

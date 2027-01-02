@@ -200,7 +200,9 @@ module Polispec
           name = "python" if name.match?(/\Apython(?:\d(?:\.\d+)?)?\z/)
           args = cmd.args
           note_writes(cmd, name, args)
+          sends = @sends.length
           route(cmd, name, args, line, depth, via)
+          @sends.slice!(sends..-1) if cmd.offline
         end
 
         def note_reads(cmd)

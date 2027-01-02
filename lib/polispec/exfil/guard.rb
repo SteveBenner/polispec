@@ -16,7 +16,8 @@ require_relative "classifier"
 module Polispec
   module Exfil
     module Guard
-      BUDGET = 1.5
+      BUDGET = 3.0
+      LOCAL_SECONDS = 0.4
       READ_BUDGET = 5.0
       PENDING_WAIT = 1.0
       HALF_READ = 1024 * 1024
@@ -109,6 +110,7 @@ module Polispec
           open_session
           @rows = { paths: sensitive, files: [], findings: [] }
           sensitive.each { |row| @scanner.taint(row["path"], row) }
+          @local_deadline = Fingerprint.clock + LOCAL_SECONDS
           exposed = @analysis.writes.map { |write| judge_write(write) }.compact.first
           judged = exposed || judge_sends(live)
           Outcome.new(verdict: judged, commit: commit)
@@ -174,7 +176,14 @@ module Polispec
         def judge_write(write)
           sources = write.sources.map { |path| Sinks::Part.new(type: File.directory?(path) ? :dir : :file, value: path) }
           sources.reject! { |part| part.type == :file && !File.exist?(part.value) && !@scanner.file_mark(part.value) }
-          result = @scanner.scan(write.parts + sources, "the content written")
+          result = @scanner.scan(write.parts + sources, "the content written", deadline: @local_deadline)
+          if !result.match? && Fingerprint.clock > @local_deadline
+            if Sinks.exposure(write, Exfil.trusted)
+              result = @scanner.scan(write.parts + sources, "the content written")
+            elsif result.truncated
+              Exfil.note("exfil_scan_truncated", "a copy that stays on this computer was not read to its end")
+            end
+          end
           return nil unless result.match?
 
           lead = result.hits.first
@@ -199,8 +208,9 @@ module Polispec
 
         def judge_sends(live)
           unclear = nil
+          scanned = {}
           live.each do |item|
-            result = @scanner.scan(item.parts, "the #{item.route} call")
+            result = scanned[item.parts] ||= @scanner.scan(item.parts, "the #{item.route} call")
             next if item.gate && (result.match? || marked?) && !item.gate.call
             return match(result.hits, named_route(item.route), named_destination(item.destination, item.hosts)) if result.match?
             next if item.quiet

@@ -75,7 +75,7 @@ module Polispec
     end
 
     def unavailable(cause)
-      Verdict.new(level: ask_level, rule_id: UNAVAILABLE_RULE, reason: "the exfiltration check did not finish for this send: #{cause}", next_step: "Retry the call; if it repeats, run polispec doctor.")
+      Verdict.new(level: ask_level, rule_id: UNAVAILABLE_RULE, reason: "the exfiltration check did not finish for this send: #{cause}", next_step: "Approve only if this call should send data. The same call is likely to run out again; send less at once, and if small sends fail too, run polispec doctor.")
     end
 
     def dir

@@ -97,16 +97,16 @@ module Polispec
         chosen.keys
       end
 
-      def overlap(payload_text, stored, key:)
+      def overlap(payload_text, stored, key:, seconds: PROBE_SECONDS, expanded: nil)
         require_relative "decode"
         exact, windows = index(stored["values"] || [])
         wanted = (stored["shingles"] || []).map { |item| [item, true] }.to_h
         return { value: false, shingles: 0, truncated: false } if exact.empty? && windows.empty? && wanted.empty?
 
-        search = { exact: exact, windows: windows, groups: {}, seen: {}, mac: hasher(key), deadline: clock + PROBE_SECONDS,
+        search = { exact: exact, windows: windows, groups: {}, seen: {}, mac: hasher(key), deadline: clock + seconds,
                    windows_left: PROBE_WINDOWS, candidates_left: PROBE_CANDIDATES, words_left: PROBE_WORDS,
                    values_left: PROBE_VALUES, shared: {}, value: false, cut: false }
-        expansions, truncated = Decode.expand(payload_text)
+        expansions, truncated = expanded || Decode.expand(payload_text)
         expansions.each do |_label, text|
           break if expired?(search)
 

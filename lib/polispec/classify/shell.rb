@@ -87,7 +87,7 @@ module Polispec
         end
       end
 
-      Command = Struct.new(:argv, :cwd, :redirects, :env, :pipeline, :index, :text, :sudo, :host, :xargs, :syntax_only, :recursive, :reads, keyword_init: true) do
+      Command = Struct.new(:argv, :cwd, :redirects, :env, :pipeline, :index, :text, :sudo, :host, :xargs, :syntax_only, :recursive, :reads, :offline, keyword_init: true) do
         def name
           File.basename(argv.first.to_s)
         end
@@ -488,7 +488,7 @@ module Polispec
 
         attr_reader :commands, :opaque, :followed, :unparsed, :sourced, :loops
         attr_writer :loop_choice
-        attr_accessor :vars, :cwd, :written, :unknown_writes, :switched, :recursive
+        attr_accessor :vars, :cwd, :written, :unknown_writes, :switched, :recursive, :offline
 
         def initialize(text, cwd, vars, depth, budget = nil, following = false)
           @budget = budget || FollowBudget.new(0, nil, false)
@@ -517,6 +517,7 @@ module Polispec
           @links = {}
           @previous = nil
           @recursive = false
+          @offline = false
           @nesting = 0
           @case_frames = []
         end
@@ -532,6 +533,7 @@ module Polispec
           child = Parser.new(source.to_s, @cwd, @vars.dup.merge(vars || {}), @depth + 1, @budget, following)
           child.switched = @switched
           child.recursive = recursive
+          child.offline = @offline
           begin
             child.run
           ensure
@@ -553,6 +555,7 @@ module Polispec
           child.written = @written.dup
           child.unknown_writes = @unknown_writes
           child.switched = @switched
+          child.offline = @offline
           begin
             child.run
           ensure
@@ -1438,6 +1441,7 @@ module Polispec
           xargs = false
           reads = []
           outer = nil
+          networked = @offline
           loop do
             return keep_redirects(redirects, env, text, sudo) if words.empty?
             break if syntax_invocation(words, env)
@@ -1449,6 +1453,7 @@ module Polispec
             xargs ||= File.basename(words.first) == "xargs"
             reads.concat(Wrappers.xargs_files(words)) if File.basename(words.first) == "xargs"
             outer ||= @cwd if handler == :bwrap
+            @offline ||= handler == :bwrap && Wrappers.bwrap_offline?(words)
             words = Wrappers.public_send(handler, words, self, env)
             mark_unparsed!("redirect around a bwrap --chdir") if outer && outer != @cwd && !redirects.empty?
             return keep_redirects(redirects, env, text, sudo) if words.nil?
@@ -1456,6 +1461,7 @@ module Polispec
           finalize(words, redirects, env, text, sudo, xargs, reads)
         ensure
           @cwd = outer if outer
+          @offline = networked
         end
 
         def finalize(words, redirects, env, text, sudo, xargs = false, reads = [])
@@ -1900,7 +1906,7 @@ module Polispec
           distrust_written_patch(words)
           words, redirects = apply_links(words, redirects) unless @links.empty?
           @pipe ||= []
-          cmd = Command.new(argv: words, cwd: @cwd, redirects: redirects, env: env, pipeline: @pipe, index: @pipe.length, text: text, sudo: sudo, xargs: xargs, recursive: @recursive, reads: reads)
+          cmd = Command.new(argv: words, cwd: @cwd, redirects: redirects, env: env, pipeline: @pipe, index: @pipe.length, text: text, sudo: sudo, xargs: xargs, recursive: @recursive, reads: reads, offline: @offline)
           return halt_following unless !@following || @budget.spend
 
           @pipe << cmd
@@ -2068,6 +2074,8 @@ module Polispec
         BWRAP_TWO = %w[--setenv --bind --bind-try --dev-bind --dev-bind-try --ro-bind --ro-bind-try --bind-fd --ro-bind-fd --file --bind-data --ro-bind-data --symlink --chmod].freeze
         BWRAP_BINDS = %w[--bind --bind-try --dev-bind --dev-bind-try --ro-bind --ro-bind-try].freeze
         BWRAP_UNREADABLE = %w[--args --bind-fd --ro-bind-fd --overlay --overlay-src --tmp-overlay --ro-overlay --file --bind-data --ro-bind-data --chmod].freeze
+        SOCKET_ROOTS = %w[/run /var/run /tmp /var/tmp /var/lib].freeze
+        SOCKET_HOMES = %w[.ssh .gnupg .docker .cache .config .local .1password].freeze
         BWRAP_POLISPEC = %r{(?:\A|[\s;&|(/])bin/polispec(?:-guard)?(?:[\s;&|)]|\z)|(?:\A|[\s;&|(])polispec(?:-guard)?[\s]}.freeze
         SUDO_LONG_VALUE = %w[--user --group --host --prompt --close-from --chroot --role --type --command-timeout --other-user --login-class --chdir].freeze
         UNSHARE_VALUE = %w[-R --root -w --wd -S -G --propagation --setgroups --map-user --map-group --map-users --map-groups].freeze
@@ -2249,6 +2257,29 @@ module Polispec
           args.shift if args.first.to_s == "--"
           parser.mark_unparsed!("runs polispec inside a bwrap sandbox") if bwrap_runs_polispec?(args)
           args.empty? ? ["true"] : args
+        end
+
+        def bwrap_offline?(words)
+          args = words.drop(1)
+          closed = false
+          while args.first.to_s.start_with?("-") && args.first.to_s != "--"
+            option = args.shift
+            arity = bwrap_arity(option.to_s)
+            return false if arity.nil? || BWRAP_UNREADABLE.include?(option.to_s) || option.to_s == "--share-net"
+
+            values = args.shift(arity)
+            closed ||= %w[--unshare-all --unshare-net].include?(option.to_s)
+            return false if option.to_s.include?("bind") && !socketless?(values.first)
+          end
+          closed
+        end
+
+        def socketless?(source)
+          return false if source.respond_to?(:dynamic?) && source.dynamic?
+
+          path = File.expand_path(source.to_s)
+          roots = SOCKET_ROOTS + SOCKET_HOMES.map { |name| File.join(Dir.home, name) }
+          roots.none? { |root| path == root || path.start_with?("#{root}/") || root.start_with?("#{path.chomp('/')}/") }
         end
 
         def bwrap_arity(option)

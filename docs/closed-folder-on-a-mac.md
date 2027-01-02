@@ -124,7 +124,7 @@ Shell commands of other agent programs are refused.
 The checks have time limits, and a check that runs out of time does not let the call through. While a folder is closed, a harmless call can then be refused:
 
 - `This output was withheld: it could not be checked for protected text.` The agent does not see the result of a call that did run. This happens first with large results, of some hundred kilobytes and more.
-- `POLISPEC-EXFIL-UNAVAILABLE ... it ran out of its 1.5 s`. Claude Code asks you to approve a call that could send data, for example a search tool.
+- `POLISPEC-EXFIL-UNAVAILABLE ... it ran out of its 3.0 s`. Claude Code asks you to approve a call that could send data, for example a search tool.
 - `guard unavailable: it is busy and did not answer in time`. The call did not run, and nothing was decided about it. The agent sends it again by itself, up to three times.
 
 Try again when the computer is less busy. If a message keeps coming on a computer that is not busy, run `polispec doctor`. These were seen with made load on a Linux computer; the times on your Mac differ.
