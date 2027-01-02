@@ -216,7 +216,7 @@ module Polispec
             next if item.quiet
 
             if marked?
-              next if result.inspectable && item.inspectable && verified? && settled?(item)
+              next if result.inspectable && item.inspectable && settled?(item)
 
               unclear ||= unclear_verdict(item, result)
             elsif !(result.inspectable && item.inspectable)
@@ -227,9 +227,9 @@ module Polispec
         end
 
         def settled?(item)
-          return item.complete && recorded?(item) if item.parts.any? { |part| part.type == :git }
+          return verified? && item.complete && recorded?(item) if item.parts.any? { |part| part.type == :git }
 
-          Exfil.ask_level == "warn"
+          intact? && Exfil.ask_level == "warn"
         end
 
         def recorded?(item)
@@ -238,7 +238,11 @@ module Polispec
         end
 
         def verified?
-          !@view.broken && !@view.unverified? && !(@view.data && @view.data["tampered"] == true)
+          intact? && !@view.unverified?
+        end
+
+        def intact?
+          !@view.broken && !(@view.data && @view.data["tampered"] == true)
         end
 
         def match(hits, route, destination)

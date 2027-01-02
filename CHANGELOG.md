@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.73.2] - 2027-01-02
+
+### Changed
+
+- **Loosened:** one read that could not be checked made `POLISPEC-EXFIL-UNCLEAR` ask about every later send of that session, so the change in 0.72.1 did not reach long sessions. Now a send that was inspected in full and matches nothing passes there too. What the unchecked read held is unknown, so a secret that only that read contained, and that has no recognizable form, can leave without a question. A match is still denied, and a push or a send that cannot be inspected still asks.
+
 ## [0.73.1] - 2027-01-02
 
 ### Fixed

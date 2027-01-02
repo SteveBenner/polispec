@@ -222,6 +222,24 @@ steps:
   - name: a push of a ref that cannot be resolved still asks
     run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, marked, push-unknown]
     expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"] }
+  - name: a read of the marked session could not be checked
+    run: [ruby, -I, "{{tree}}/lib", -e, 'require "polispec"; require "polispec/exfil/guard"; Polispec::Exfil::Guard.unverified("marked"); exit Polispec::Exfil::Session.view("marked").unverified?']
+    expect: { exit: 0 }
+  - name: after an unchecked read, a send that was inspected in full and matches nothing is untouched
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, marked, clean]
+    expect: { exit: 0, stdout_includes: ["allow none"] }
+  - name: after an unchecked read, an ssh command that matches nothing is untouched
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, marked, ssh]
+    expect: { exit: 0, stdout_includes: ["allow none"] }
+  - name: after an unchecked read, sending the token is denied
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, marked, send]
+    expect: { exit: 0, stdout_includes: ["deny POLISPEC-EXFIL-MATCH"] }
+  - name: after an unchecked read, a send that cannot be inspected asks
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, marked, opaque]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"] }
+  - name: after an unchecked read, a push still asks
+    run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, marked, push]
+    expect: { exit: 0, stdout_includes: ["ask POLISPEC-EXFIL-UNCLEAR"] }
   - name: the off switch stops the guard
     run: [ruby, "{{files}}/drive.rb", "{{polispec}}", "{{files}}", pretool, claude, marked, send]
     env: { POLISPEC_EXFIL: "off" }
