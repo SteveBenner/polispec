@@ -4,11 +4,12 @@
 
 require_relative "../harness_controls/plane"
 require_relative "../directory_pauses"
+require_relative "../global_pause"
 
 module Polispec
   class PauseCommand
     MAX_MINUTES = 240
-    USAGE = "usage: polispec pause <project> --minutes N --reason TEXT | polispec pause DIR"
+    USAGE = "usage: polispec pause <project> --minutes N --reason TEXT | polispec pause DIR | polispec pause --all"
 
     def self.run(args, **streams)
       new(args, **streams).run
@@ -26,6 +27,7 @@ module Polispec
         @out.puts USAGE
         return 0
       end
+      return GlobalPause.change("pause", out: @out) if args == ["--all"]
       return DirectoryPauses.change("pause", args.first, out: @out) if args.length == 1 && DirectoryPauses.operand?(args.first)
 
       project_id, minutes, reason = parse(args)
@@ -83,4 +85,4 @@ module Polispec
   end
 end
 
-Polispec::CLI.register("pause", Polispec::PauseCommand, summary: "pause a directory until resume, or a project for up to 240 minutes (operator)")
+Polispec::CLI.register("pause", Polispec::PauseCommand, summary: "pause everything or a directory until resume, or a project for up to 240 minutes (operator)")

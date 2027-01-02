@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT
 
 require_relative "../directory_pauses"
+require_relative "../global_pause"
 
 module Polispec
   class ResumeCommand
-    USAGE = "usage: polispec resume DIR"
+    USAGE = "usage: polispec resume DIR | polispec resume --all"
 
     def self.run(args, **streams)
       new(args, **streams).run
@@ -22,6 +23,8 @@ module Polispec
         @out.puts USAGE
         return 0
       end
+      return GlobalPause.change("resume", out: @out) if @args == ["--all"]
+
       unless @args.length == 1 && DirectoryPauses.operand?(@args.first)
         @err.puts USAGE
         return 2
@@ -35,4 +38,4 @@ module Polispec
   end
 end
 
-Polispec::CLI.register("resume", Polispec::ResumeCommand, summary: "remove a manual directory pause (operator)")
+Polispec::CLI.register("resume", Polispec::ResumeCommand, summary: "remove a global or manual directory pause (operator)")

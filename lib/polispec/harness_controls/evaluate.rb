@@ -83,6 +83,7 @@ module Polispec
         paths << exceptions_path
         paths << Catalog.state_dir
         paths << File.join(State.home, "proof")
+        paths << File.join(State.home, "paused")
         paths << File.join(State.home, "exfil")
         paths << File.join(State.home, "exfil.key")
         program = File.expand_path($PROGRAM_NAME.to_s)

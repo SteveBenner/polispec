@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 require "timeout"
+require_relative "../global_pause"
 require_relative "../harness/hermes"
 require_relative "../directory_pauses"
 require_relative "../harness/antigravity"
@@ -93,6 +94,8 @@ module Polispec
     end
 
     def run(args)
+      return 0 if GlobalPause.since && !(args.first == "git" && %w[install uninstall].include?(args[1]))
+
       Judgments.hold_settle!
       sub = args.shift
       return GitHook.run(args) if sub == "git"

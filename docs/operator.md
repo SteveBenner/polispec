@@ -67,6 +67,14 @@ Inspect the command and its target before running it.
 
 The installed summary includes conditions and a pointer to the full rule. A route names an event, a matcher, and a supported handler. Use `pretool` for PreToolUse or `session` for SessionStart. A local script must be an executable .sh file in the harness hooks directory, owned by the operator or root, with group and world writes disabled. Missing routes produce warnings. A hooks-only request needs an eligible hook. Keep the catalog and handlers available when removing directives. Review manually changed blocks before reinstalling.
 
+## Pause everything
+
+`polispec pause --all` switches every polispec check off in every harness and project until you run `polispec resume --all`. Hooks answer at once without judging, so nothing is denied, asked, withheld, or recorded. Closed folders, the data-loss guard, harness controls, and the git hooks are off too. Use it when polispec itself is in the way.
+
+Run it in your own terminal and type `pause polispec everywhere`. An agent cannot start it. Resuming needs no phrase. `polispec status` and `polispec doctor` say when a global pause is on.
+
+The pause is the file `paused` in polispec's state folder. On a sealed host it is `/etc/polispec/paused`, which only root can create, and both commands ask for your `sudo` password. It survives a restart and an upgrade. Permission rules that polispec wrote into a harness's own settings stay in force, because the harness applies them itself.
+
 ## Directory pauses
 
 If another terminal changes the pause while you are confirming it, the command refuses the stale change. Run `polispec status .` to check the current state before trying again.

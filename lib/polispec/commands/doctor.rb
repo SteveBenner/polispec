@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 require "digest"
+require_relative "../global_pause"
 require_relative "../validate_profiles"
 require_relative "../packages"
 require_relative "../native_pin"
@@ -756,6 +757,7 @@ module Polispec
 
     def print_text(findings, all = false, backups = nil)
       puts "runtime: #{Runtime.kind}#{Runtime.release_kind == 'native' ? ' (native)' : ''} #{Runtime.commit ? Runtime.commit[0, 12] : '-'} #{Runtime.root}"
+      puts GlobalPause.notice if GlobalPause.notice
       puts "harness backups: #{backups['count']} (#{HostBackup.human(backups['bytes'])}) in #{backups['folder']}" if backups
       blocking = findings.reject { |item| NONBLOCKING.include?(item["severity"]) }
       if findings.empty?

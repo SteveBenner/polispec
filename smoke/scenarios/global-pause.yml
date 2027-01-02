@@ -1,0 +1,50 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/global pause
+summary: A terminal operator switches every check off until resume, and a refused or wrong confirmation changes nothing.
+fixture:
+  global: files
+  global_files:
+    global.yml: |
+      schema: polispec.global/v1
+      summary: Prove that a global pause changes a real decision.
+      rules:
+        - { id: SMOKE-WRITE, match: { class: [fs.write] }, verdict: deny, reason: "Protected example file" }
+  enforce: enforce
+  projects:
+    - id: shop
+      variant: service
+      status: live
+      checkouts: true
+steps:
+  - name: an agent shell cannot pause everything
+    run: ["{{polispec}}", pause, --all]
+    expect: { exit: 1, stderr_includes: ["not_tty"] }
+  - name: a wrong phrase changes nothing
+    run: ["{{polispec}}", pause, --all]
+    tty: ["yes"]
+    expect: { exit: 1, stdout_includes: ["confirmation_failed"] }
+  - name: the hook still denies a write
+    hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "before" }, cwd: "{{scratch}}/projects" }
+    expect: { decision: deny, rule: SMOKE-WRITE }
+  - name: the operator pauses everything
+    run: ["{{polispec}}", pause, --all]
+    tty: ["pause polispec everywhere"]
+    expect: { exit: 0, stdout_includes: ["polispec is PAUSED everywhere since"] }
+  - name: pausing again leaves it paused
+    run: ["{{polispec}}", pause, --all]
+    expect: { exit: 0, stdout_includes: ["polispec is PAUSED everywhere since"] }
+  - name: the same hook lets the write through
+    hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "during" }, cwd: "{{scratch}}/projects" }
+    expect: { decision: allow }
+  - name: another harness is paused too
+    hook: { harness: codex, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "during" }, cwd: "{{scratch}}/projects" }
+    expect: { decision: allow }
+  - name: status says so
+    run: ["{{polispec}}", status]
+    expect: { exit: 0, stderr_includes: ["polispec is PAUSED everywhere since"] }
+  - name: resume needs no phrase
+    run: ["{{polispec}}", resume, --all]
+    expect: { exit: 0, stdout_includes: ["polispec is on again everywhere"] }
+  - name: the hook denies the write again
+    hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "after" }, cwd: "{{scratch}}/projects" }
+    expect: { decision: deny, rule: SMOKE-WRITE }

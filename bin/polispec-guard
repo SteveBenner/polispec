@@ -183,6 +183,11 @@ done
 self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/polispec"
 if [ -n "${POLISPEC_STATE_HOME:-}" ] && [ ! -e /etc/polispec/active.json ]; then state="$POLISPEC_STATE_HOME"; fi
+if [ -e /etc/polispec/active.json ]; then paused_at=/etc/polispec/paused; else paused_at="$state/paused"; fi
+if [ -f "$paused_at" ] && [ ! -L "$paused_at" ]; then
+  cat >/dev/null 2>&1
+  finish 0
+fi
 export POLISPEC_GUARD_PATH="$self_dir/polispec-guard"
 shielded=0
 if [ -e "$state/shield.active" ]; then shielded=1; fi

@@ -97,6 +97,7 @@ Plan targets: a package (`environment-control` and others), `project:ID`, `globa
 | `promote PROJECT --to stable` | Flip prod. When the candidate's proof manifest weakens proof against the stable tag, a second phrase `accept proof changes for <project>` follows the stable phrase | operator | |
 | `deploy PROJECT test` | Deploy the test checkout | agent | |
 | `deploy PROJECT stable` | Deploy or roll back prod | operator | |
+| `pause --all`, `resume --all` | Switch every check off everywhere until resumed; the pause needs the phrase `pause polispec everywhere` | operator | |
 | `pause PROJECT`, `allow-once ID [ID ...]` | Suspend the guard briefly, redeem one grant or several, each with its own typed phrase | operator | |
 | `queue [--json] [--all]` | The authorizations waiting for the operator, with the reported tool, project, rules and command; `--all` adds those settled or lapsed in the last 24 hours. Under an active plane it needs the protected launcher and otherwise exits 3 with `operator_required`. | operator | reads |
 

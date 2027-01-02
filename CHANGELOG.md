@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.73.0] - 2027-01-02
+
+A global pause: `polispec pause --all` switches every check off in every harness and project until `polispec resume --all`.
+
+### Added
+
+- `polispec pause --all` and `polispec resume --all`. While paused, the guard launcher and the git hooks answer at once without judging. The pause needs your terminal and the phrase `pause polispec everywhere`. On a sealed host its marker is `/etc/polispec/paused`, which only root can create.
+- `polispec status` and `polispec doctor` say when a global pause is on.
+
 ## [0.72.1] - 2027-01-02
 
 The check on outgoing data no longer runs out of time on ordinary commands, and asks only about sends it could not inspect.

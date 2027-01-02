@@ -4,6 +4,7 @@
 
 require_relative "../operator/git"
 require_relative "../directory_pauses"
+require_relative "../global_pause"
 
 module Polispec
   class StatusCommand
@@ -28,6 +29,8 @@ module Polispec
       args = args.dup
       json = args.delete("--json")
       return usage unless args.length <= 1
+
+      @err.puts GlobalPause.notice if GlobalPause.notice
 
       ledger = Polispec::Trace.step("load ledger") { Ledger.load }
       return directory_status(ledger, args.first, json) if DirectoryPauses.operand?(args.first)

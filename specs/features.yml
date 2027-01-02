@@ -642,6 +642,32 @@ features:
     - commands/promote, deploy
     - "--no-record"
     rung: 2
+- id: commands.global-pause
+  summary: Switch every check off everywhere until the operator resumes.
+  paths:
+  - lib/polispec/commands/pause.rb
+  - lib/polispec/commands/resume.rb
+  - lib/polispec/commands/status.rb
+  - lib/polispec/commands/hook.rb
+  - lib/polispec/global_pause.rb
+  - bin/polispec-guard
+  - smoke/scenarios/global-pause.yml
+  spec:
+    file: specs/app.yml
+    at: commands/global pause
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - commands/global pause
+    - "--no-record"
+    rung: 2
 - id: commands.directory-pause
   summary: Pause and resume a directory independently of nested repositories.
   paths:
