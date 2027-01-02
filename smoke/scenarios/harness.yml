@@ -105,6 +105,7 @@ steps:
   - name: scan returns a structured result
     requires: [rplugin_state]
     run: [sh, -c, 'RPLUGIN_HOME="$HOME/.rplugin" HOME="$1" exec "$2" harness scan --json', sh, "{{home}}", "{{polispec}}"]
+    home: false
     expect:
       exit: 0
       json: { schema: polispec.harness.result/v1, ok: true, operation: scan }

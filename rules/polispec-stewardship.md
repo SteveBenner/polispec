@@ -20,6 +20,10 @@ The polispec that runs the guard judges every agent tool call on the host. If it
 - Settings change only through `rplugin settings` on an rplugin host, or `polispec settings set` without it. Switching `polispec.enforce` between `advise` and `enforce`, or changing the ledger or global source, needs the user's explicit yes through the question tool.
 - Sealing, plane activation, rollback and harness-control loosening belong to the authenticated operator. Give them the command; do not run it.
 
+## Back up first
+
+polispec copies the configuration of every harness before each install, upgrade, removal, or rulebook change, and stops when the copy fails (`docs/harness-backup.md`). Never work around a `backup_failed`: tell the user the reason. Tell them the backup id of a change that ran. Before you edit a harness's settings by hand or install through a plugin marketplace, run `polispec backup create --reason "<the change>"`. The real `polispec backup restore` is for the user's own terminal; `--dry-run` is yours.
+
 ## Plan before every apply
 
 Every change to a rulebook is planned first and applied through polispec:

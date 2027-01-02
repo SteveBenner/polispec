@@ -75,8 +75,9 @@ module Polispec
       traced_check("check code enforcers", findings) { check_code_enforcers(findings) }
       traced_check("check asks", findings) { check_asks(findings) }
       traced_check("check exfil", findings) { check_exfil(findings) }
+      backups = traced_check("check harness backups", findings) { check_harness_backups(findings) }
       blocking = findings.reject { |item| NONBLOCKING.include?(item["severity"]) }
-      json ? puts(JSON.generate("ok" => blocking.empty?, "runtime" => runtime_info, "findings" => findings)) : print_text(findings, all)
+      json ? puts(JSON.generate({ "ok" => blocking.empty?, "runtime" => runtime_info, "findings" => findings }.merge(backups ? { "harness_backup" => backups.slice("folder", "count", "bytes", "form") } : {}))) : print_text(findings, all, backups)
       blocking.empty? ? 0 : 1
     end
 
@@ -733,6 +734,18 @@ module Polispec
       findings << finding(nil, "ledger_ahead_of_runtime", "#{error.class}: #{error.message}").merge("severity" => "info")
     end
 
+    def check_harness_backups(findings)
+      require_relative "../host_backup"
+      health = HostBackup.health
+      return nil unless health
+
+      health["warnings"].each { |kind, detail| findings << finding(nil, kind, detail).merge("severity" => "warn") }
+      health
+    rescue Polispec::Error, SystemCallError => e
+      findings << finding(nil, "harness_backup_unreadable", e.message).merge("severity" => "warn")
+      nil
+    end
+
     def finding(project, kind, detail)
       { "project" => project, "kind" => kind, "detail" => detail }
     end
@@ -741,8 +754,9 @@ module Polispec
       { "kind" => Runtime.kind, "commit" => Runtime.commit, "root" => Runtime.root, "release_ref" => Runtime.release && Runtime.release["ref"] }
     end
 
-    def print_text(findings, all = false)
+    def print_text(findings, all = false, backups = nil)
       puts "runtime: #{Runtime.kind}#{Runtime.release_kind == 'native' ? ' (native)' : ''} #{Runtime.commit ? Runtime.commit[0, 12] : '-'} #{Runtime.root}"
+      puts "harness backups: #{backups['count']} (#{HostBackup.human(backups['bytes'])}) in #{backups['folder']}" if backups
       blocking = findings.reject { |item| NONBLOCKING.include?(item["severity"]) }
       if findings.empty?
         puts "polispec doctor: 0 findings"

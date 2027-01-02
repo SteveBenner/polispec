@@ -4,6 +4,7 @@
 require_relative "scenario"
 require_relative "process"
 require_relative "fixture"
+require_relative "../host_backup/verbs"
 
 module Polispec
   module Smoke
@@ -37,7 +38,7 @@ module Polispec
 
         argv, payload = invocation(expanded, layout)
         cwd = expanded["cwd"] || layout.scratch
-        env = layout.env(expanded["env"] || {}, home: expanded["home"] == true)
+        env = layout.env(expanded["env"] || {}, home: expanded.fetch("home") { changes_configuration?(expanded["run"], layout.polispec) } == true)
         timeout = expanded["timeout"] || DEFAULT_TIMEOUT
         Polispec::Trace.step("step #{step['name']}", argv: argv.is_a?(Array) ? argv.join(" ") : argv, cwd: Polispec::Trace.on? ? Polispec::Trace.path(cwd) : nil) do
           result = if expanded["tty"]
@@ -59,6 +60,13 @@ module Polispec
         end
       rescue ScenarioError => e
         failure(step, e.message)
+      end
+
+      def changes_configuration?(run, polispec)
+        words = Array(run).map(&:to_s)
+        return words.any? { |word| word.include?(polispec) } unless words.first == polispec
+
+        words.length > 1 && !HostBackupVerbs.change(words[1], words.drop(2)).nil?
       end
 
       def trace_outcome(result, checks)

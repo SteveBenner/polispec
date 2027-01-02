@@ -1,7 +1,7 @@
 schema: rplugin/v1
 id: polispec
 name: Polispec
-version: 0.71.2
+version: 0.72.0
 rplugin: ">= 1.17.0"
 native: true
 description: "Spec-based policy guardrails for agentic development and operations: committed environment policies and deterministic harness controls, with explicit backend capabilities and enforcement limits."
@@ -22,6 +22,7 @@ extensions:
   enabled: [rstack, claude-code, hermes, pi, deepseek-tui, antigravity, os]
   only: [claude-code, hermes, pi, deepseek-tui, antigravity]
 corpora: null
+before_change: [bin/polispec, backup, create, --reason, rplugin]
 settings:
   - { key: polispec.edition, type: enum, options: [standard, lock], default: standard, scopes: [machine], description: "Requested edition; lock still requires verified native and protected prerequisites." }
   - { key: polispec.root_guard, type: bool, default: false, scopes: [machine], description: "Initial root-guard setting; protected exposure history and lock fallback may force it on." }
@@ -76,6 +77,7 @@ settings:
   - { key: polispec.exfil.classifier, type: string, default: none, scopes: [machine], description: "Second classifier for what an agent reads, after the built-in heuristics: none (default), command, or the id of an adapter an rplugin extension declares under adapters: sensitivity:. It can only add findings, and it sees at most 3000 characters of a text." }
   - { key: polispec.exfil.command, type: string, default: "", scopes: [machine], description: "Argv (no shell) of the program polispec.exfil.classifier=command runs. It reads one polispec.sensitivity/v1 request on stdin and prints the answer. The program is yours: polispec cannot know whether it keeps the text on this machine. A program writable by group or others is refused." }
   - { key: polispec.exfil.trusted, type: string, default: "", scopes: [machine], description: "Host globs and absolute paths, separated by commas, that the data-loss guard treats as trusted destinations. Empty by default." }
+  - { key: polispec.backup.logins, type: enum, options: ["off", "on"], default: "off", scopes: [machine], description: "on or off; default off. on: harness backups also store login files (.credentials.json, auth.json, .env and its variants, key and token files), which hold live tokens. off: they are left out and listed by name in each backup. A settings file with a key written inside it is always stored." }
 contents:
   skills:
     - { id: polispec, path: skills/polispec/SKILL.md }

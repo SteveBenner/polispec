@@ -25,6 +25,7 @@ module Polispec
       list << entry { NativeSettings.path }
       list << entry { Code::Paths.specs_link }
       list << entry { File.join(NativePin.data_home, "backups") }
+      list << entry { File.join(NativePin.data_home, "harness-backup") }
       list << entry { File.join(config_home, "rplugin", "polispec", "settings.yml") }
       list << entry { File.join(state_base, "rplugin", "polispec", "settings.resolved.json") }
       list.concat(launcher_paths)

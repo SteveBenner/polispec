@@ -1,0 +1,476 @@
+schema: polispec.smoke-scenario/v1
+unit: commands/backup
+summary: every change to harness configuration is preceded by a verified backup; dry runs write nothing, a linked home and a link to an instruction file are kept, a .gitattributes in a copy alters no byte, login files are left out and listed until polispec.backup.logins is on, the repository has no remote, a blocked backup stops the install with the harness unchanged, each table verb records its backup, restore needs the typed phrase and returns exact bytes, mode and link, and without git every installed, updated and deleted policy gets one zip
+fixture:
+  enforce: advise
+  projects:
+    - id: wired
+      variant: service
+      status: live
+steps:
+  - name: a claude home that is a link, a codex home with sessions and databases, and a hermes home
+    run:
+      - sh
+      - -c
+      - |
+        set -eu
+        secret="smk$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+        printf '%s' "$secret" > "$HOME/secret"
+        mkdir -p "$HOME/dotfiles/claude/projects/p1/memory" "$HOME/dotfiles/claude/hooks" "$HOME/dotfiles/claude/cache"
+        ln -s dotfiles/claude "$HOME/.claude"
+        printf '{"model":"old-claude"}\n' > "$HOME/.claude/settings.json"
+        chmod 640 "$HOME/.claude/settings.json"
+        printf 'old instructions\n' > "$HOME/dotfiles/AGENTS.md"
+        ln -s "$HOME/dotfiles/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+        printf '{"token":"%s"}\n' "$secret" > "$HOME/.claude/.credentials.json"
+        printf 'remember\n' > "$HOME/.claude/projects/p1/memory/note.md"
+        printf 'chat\n' > "$HOME/.claude/projects/p1/chat.jsonl"
+        printf 'typed\n' > "$HOME/.claude/history.jsonl"
+        printf '{}\n' > "$HOME/.claude/cache/page.json"
+        printf '#!/bin/sh\necho hi\n' > "$HOME/.claude/hooks/h.sh"
+        chmod 755 "$HOME/.claude/hooks/h.sh"
+        printf 'model = "old-codex"\n' > "$HOME/.codex/config.toml"
+        printf '{"OPENAI_API_KEY":"%s"}\n' "$secret" > "$HOME/.codex/auth.json"
+        mkdir -p "$HOME/.codex/sessions" "$HOME/.codex/hooks"
+        printf 'talk\n' > "$HOME/.codex/sessions/s.jsonl"
+        printf 'db\n' > "$HOME/.codex/state.sqlite"
+        printf '* text eol=lf ident filter=rewrite working-tree-encoding=UTF-16\n' > "$HOME/.codex/hooks/.gitattributes"
+        printf '$Id$\r\nkeep these endings\r\n' > "$HOME/.codex/hooks/crlf.sh"
+        mkdir -p "$HOME/.hermes/skills/s" "$HOME/.hermes/logs"
+        printf 'model: old-hermes\n' > "$HOME/.hermes/config.yaml"
+        printf 'KEY=%s\n' "$secret" > "$HOME/.hermes/.env"
+        printf 'skill\n' > "$HOME/.hermes/skills/s/SKILL.md"
+        printf 'log\n' > "$HOME/.hermes/logs/agent.log"
+        mkdir -p "$HOME/dotfiles/skills/design"
+        printf 'linked skill\n' > "$HOME/dotfiles/skills/design/SKILL.md"
+        printf '{"color":"blue"}\n' > "$HOME/dotfiles/skills/design/tokens.json"
+        printf '{"access":"%s"}\n' "$secret" > "$HOME/dotfiles/skills/design/token.json"
+        ln -s "$HOME/dotfiles/skills" "$HOME/.claude/skills"
+    home: true
+    stop: true
+    expect:
+      exit: 0
+  - name: dry runs, checks and lists write no backup
+    run:
+      - sh
+      - -c
+      - |
+        index="{{scratch}}/polispec-data/harness-backup/index.jsonl"
+        before=$(cat "$index" 2>/dev/null | wc -l)
+        "{{polispec}}" install --harness codex --scope user --dry-run >/dev/null || echo install-failed
+        "{{polispec}}" uninstall --harness codex --scope user --dry-run >/dev/null || echo uninstall-failed
+        "{{polispec}}" harness uninstall --harness codex --dry-run >/dev/null 2>&1
+        "{{polispec}}" register "{{files}}" --id dry --dry-run >/dev/null 2>&1
+        "{{polispec}}" steward --check >/dev/null 2>&1
+        "{{polispec}}" restore --list >/dev/null
+        "{{polispec}}" settings get polispec.enforce >/dev/null 2>&1
+        "{{polispec}}" backup list
+        "{{polispec}}" backup restore hbk_000000000000 --dry-run 2>&1
+        test "$(cat "$index" 2>/dev/null | wc -l)" = "$before" && echo nothing-written
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["unknown_backup", "nothing-written"]
+      stdout_excludes: ["install-failed", "uninstall-failed"]
+  - name: a backup folder that is a link stops the install
+    run:
+      - sh
+      - -c
+      - |
+        mkdir -p "{{scratch}}/elsewhere" "{{scratch}}/polispec-data/harness-backup"
+        mv "{{scratch}}/polispec-data/harness-backup" "{{scratch}}/set-aside"
+        ln -s "{{scratch}}/elsewhere" "{{scratch}}/polispec-data/harness-backup"
+        "{{polispec}}" install --harness codex --scope user
+        echo "exit=$?"
+        rm "{{scratch}}/polispec-data/harness-backup"
+        mv "{{scratch}}/set-aside" "{{scratch}}/polispec-data/harness-backup"
+        grep -c old-codex "$HOME/.codex/config.toml"
+        test "$(wc -l < "$HOME/.codex/config.toml")" = 1 && test ! -e "$HOME/.codex/hooks.json" && test -z "$(ls "{{scratch}}/elsewhere")" && echo harness-unchanged
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["exit=1", "harness-unchanged"]
+  - name: an unreadable file in a harness home stops the install and names it
+    run:
+      - sh
+      - -c
+      - |
+        chmod 000 "$HOME/.hermes/config.yaml"
+        "{{polispec}}" install --harness codex --scope user 2>&1
+        echo "exit=$?"
+        chmod 600 "$HOME/.hermes/config.yaml"
+        test ! -e "$HOME/.codex/hooks.json" && test "$(wc -l < "$HOME/.codex/config.toml")" = 1 && echo harness-unchanged
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["backup_failed", "cannot read {{home}}/.hermes/config.yaml", "nothing was changed", "exit=1", "harness-unchanged"]
+  - name: install takes a git backup first
+    run: ["{{polispec}}", install, --harness, codex, --scope, user]
+    home: true
+    stop: true
+    expect:
+      exit: 0
+      stderr_includes: ["polispec: harness backup hbk_", "taken before install"]
+  - name: the commit holds the old bytes, the links, the untouched attribute file, and no login, chat or database
+    run:
+      - sh
+      - -c
+      - |
+        set -u
+        repo="{{scratch}}/polispec-data/harness-backup/repo"
+        at() { git -C "$repo" show "HEAD:files$1"; }
+        git -C "$repo" log --format=%s
+        at "$HOME/.codex/config.toml"
+        at "$HOME/.claude/settings.json"
+        at "$HOME/.claude/CLAUDE.md"
+        at "$HOME/.claude/projects/p1/memory/note.md"
+        at "$HOME/.hermes/config.yaml"
+        at "$HOME/.claude/skills/design/SKILL.md"
+        at "$HOME/.claude/skills/design/tokens.json"
+        at "$HOME/.codex/hooks/crlf.sh" | cmp - "$HOME/.codex/hooks/crlf.sh" && echo crlf-exact
+        git -C "$repo" ls-tree -r --name-only HEAD | grep -E 'auth\.json|credentials|\.env$|sessions|history|chat\.jsonl|sqlite|cache/page|\.log$' || echo nothing-private
+        test -z "$(git -C "$repo" remote)" && echo no-remote
+        stat -c '%a %n' "{{scratch}}/polispec-data/harness-backup" "{{scratch}}/polispec-data/harness-backup/index.jsonl" | sed 's|{{scratch}}||'
+        id=$(tail -n 1 "{{scratch}}/polispec-data/harness-backup/index.jsonl" | cut -d'"' -f4)
+        "{{polispec}}" backup show "$id"
+        "{{polispec}}" backup show "$id" --json > "{{scratch}}/manifest.json"
+        "{{polispec}}" backup verify "$id"
+        "{{polispec}}" backup show "$id" | grep -qF "$(cat "$HOME/secret")" || echo no-secret-printed
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["before install: codex user", 'model = "old-codex"', '{"model":"old-claude"}', "old instructions", "remember", "model: old-hermes", "linked skill", '{"color":"blue"}', "login file left out: {{home}}/.claude/skills/design/token.json", "crlf-exact", "nothing-private", "no-remote", "700 /polispec-data/harness-backup", "600 /polispec-data/harness-backup/index.jsonl", "login file left out: {{home}}/.claude/.credentials.json", "login file left out: {{home}}/.codex/auth.json", "login file left out: {{home}}/.hermes/.env", "link  0777  -  {{home}}/.claude -> dotfiles/claude", "{{home}}/.claude/CLAUDE.md -> {{home}}/dotfiles/AGENTS.md", "file  0755", "  verified", "no-secret-printed"]
+  - name: the manifest matches its schema
+    run:
+      - ruby
+      - -e
+      - |
+        require File.join("{{tree}}", "lib", "polispec")
+        require File.join("{{tree}}", "lib", "polispec", "schema", "core")
+        require "json"
+        require "yaml"
+        schema = YAML.safe_load(File.read(File.join("{{tree}}", "schemas", "harness-backup.v1.yml")), aliases: false)
+        data = JSON.parse(File.read("{{scratch}}/manifest.json"))
+        missing = schema["required"] - data.keys
+        extra = data.keys - schema["properties"].keys
+        entry = schema["properties"]["entries"]["items"]
+        bad = data["entries"].reject { |row| (entry["required"] - row.keys).empty? && (row.keys - entry["properties"].keys).empty? }
+        puts "entries=#{data['entries'].length} missing=#{missing} extra=#{extra} bad=#{bad.length}"
+    expect:
+      exit: 0
+      stdout_includes: ["missing=[] extra=[] bad=0"]
+  - name: a remote on the backup repository is refused
+    run:
+      - sh
+      - -c
+      - |
+        repo="{{scratch}}/polispec-data/harness-backup/repo"
+        git -C "$repo" remote add elsewhere "{{scratch}}/elsewhere"
+        "{{polispec}}" backup create 2>&1
+        echo "exit=$?"
+        "{{polispec}}" doctor 2>/dev/null | grep -E 'harness.backup'
+        git -C "$repo" remote remove elsewhere
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["has a remote", "exit=1", "harness backups: ", "harness_backup_remote"]
+  - name: apply takes a backup that holds the ledger before the change
+    run:
+      - sh
+      - -c
+      - |
+        sed 's/^host: smoke$/host: smoke-two/' "{{ledger}}" > "{{files}}/next-ledger.yml"
+        "{{polispec}}" apply ledger --from "{{files}}/next-ledger.yml" --dry-run >/dev/null
+        "{{polispec}}" apply ledger --from "{{files}}/next-ledger.yml"
+        echo "exit=$?"
+        repo="{{scratch}}/polispec-data/harness-backup/repo"
+        git -C "$repo" log -1 --format=%s
+        git -C "$repo" show "HEAD:files{{ledger}}" | grep '^host:'
+        grep '^host:' "{{ledger}}"
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["exit=0", "before apply: ledger", "host: smoke\n", "host: smoke-two"]
+  - name: the calls the web app makes without the command line take their own backup
+    run:
+      - ruby
+      - -e
+      - |
+        require "json"
+        require File.join("{{tree}}", "lib", "polispec")
+        require File.join("{{tree}}", "lib", "polispec", "cli")
+        require File.join("{{tree}}", "lib", "polispec", "commands", "apply")
+        require File.join("{{tree}}", "lib", "polispec", "directive_install")
+        index = File.join("{{scratch}}", "polispec-data", "harness-backup", "index.jsonl")
+        before = File.readlines(index).length
+        ledger = File.join("{{files}}", "web-ledger.yml")
+        File.write(ledger, File.read("{{ledger}}").sub(/^host: .*/, "host: smoke-web"))
+        puts "apply=#{Polispec::ApplyCommand.run(['ledger', '--from', ledger])}"
+        choice = { "harness" => "codex", "scope" => "project", "project" => "{{project.wired}}", "delivery" => "prose", "directives" => "all" }
+        puts "directives=#{Polispec::DirectiveInstall.new.run(choice, apply: true)['applied']}"
+        File.readlines(index).drop(before).each { |line| puts JSON.parse(line).values_at("op", "subject").join(" | ") }
+    home: true
+    timeout: 60
+    expect:
+      exit: 0
+      stdout_includes: ["apply=0", "directives=true", "apply | ledger", "install | directives codex project"]
+  - name: login files are stored once the setting is on
+    run:
+      - sh
+      - -c
+      - |
+        "{{polispec}}" settings set polispec.backup.logins on
+        "{{polispec}}" backup create --reason with-logins
+        repo="{{scratch}}/polispec-data/harness-backup/repo"
+        git -C "$repo" show "HEAD:files$HOME/.codex/auth.json" | grep -qF "$(cat "$HOME/secret")" && echo login-stored
+        "{{polispec}}" backup status
+        "{{polispec}}" settings unset polispec.backup.logins
+        "{{polispec}}" backup create --reason without-logins
+        git -C "$repo" show "HEAD:files$HOME/.codex/auth.json" >/dev/null 2>&1 || echo login-left-out
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["login-stored", "login files: on", "remote: none", "login-left-out"]
+  - name: restore without a terminal is refused and a dry run writes nothing
+    run:
+      - sh
+      - -c
+      - |
+        index="{{scratch}}/polispec-data/harness-backup/index.jsonl"
+        id=$(grep -m 1 '"op":"install"' "$index" | cut -d'"' -f4)
+        printf '%s' "$id" > "$HOME/backup-id"
+        printf '{"model":"broken"}\n' > "$HOME/.claude/settings.json"
+        chmod 600 "$HOME/.claude/settings.json"
+        rm "$HOME/.claude/CLAUDE.md"
+        printf 'a plain file now\n' > "$HOME/.claude/CLAUDE.md"
+        printf 'broken\n' > "$HOME/dotfiles/AGENTS.md"
+        printf '{}\n' > "$HOME/.claude/added-later.json"
+        before=$(wc -l < "$index")
+        "{{polispec}}" backup restore "$id" --path "$HOME/.claude" 2>&1
+        echo "exit=$?"
+        "{{polispec}}" backup restore "$id" --path "$HOME/.claude" --dry-run
+        "{{polispec}}" backup restore "$id" --path /etc/hostname --dry-run 2>&1
+        grep -q broken "$HOME/.claude/settings.json" && test "$(wc -l < "$index")" = "$before" && echo untouched
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["needs the operator's interactive terminal", "exit=1", "content,mode  {{home}}/.claude/settings.json", "link,content  {{home}}/.claude/CLAUDE.md", "newer than the backup, left in place: {{home}}/.claude/added-later.json", "dry run: nothing was written", "path_not_recorded", "untouched"]
+  - name: restore with the typed phrase
+    run:
+      - sh
+      - -c
+      - |
+        "{{polispec}}" backup restore "$(cat "$HOME/backup-id")" --path "$HOME/.claude"
+    home: true
+    tty: ["restore harness config"]
+    stop: true
+    expect:
+      exit: 0
+      stdout_includes: ["Type exactly: restore harness config", "restored 2 paths from hbk_", "nothing was deleted"]
+  - name: the restored bytes, mode and link are the recorded ones
+    run:
+      - sh
+      - -c
+      - |
+        cat "$HOME/.claude/settings.json"
+        stat -c '%a' "$HOME/.claude/settings.json"
+        readlink "$HOME/.claude"
+        readlink "$HOME/.claude/CLAUDE.md"
+        cat "$HOME/dotfiles/AGENTS.md"
+        test -f "$HOME/.claude/added-later.json" && echo newer-kept
+        grep -m 1 -c '"op":"backup restore"' "{{scratch}}/polispec-data/harness-backup/index.jsonl"
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ['{"model":"old-claude"}', "640", "dotfiles/claude", "{{home}}/dotfiles/AGENTS.md", "old instructions", "newer-kept"]
+  - name: each verb of the table records its own backup before it runs
+    run:
+      - sh
+      - -c
+      - |
+        index="{{scratch}}/polispec-data/harness-backup/index.jsonl"
+        try() {
+          want="$1"
+          shift
+          before=$(wc -l < "$index")
+          "{{polispec}}" "$@" >/dev/null 2>&1 </dev/null
+          if [ "$(wc -l < "$index")" -gt "$before" ] && tail -n 1 "$index" | grep -qF "\"op\":\"$want\""; then
+            echo "recorded $want"
+          else
+            echo "MISSING $want"
+          fi
+        }
+        try install install --harness nothing
+        try uninstall uninstall --harness nothing
+        try restore restore bkp_000000000000
+        try pin pin --source "{{scratch}}/no-source" --ref v0.0.0
+        try apply apply ledger --from "{{scratch}}/missing.yml"
+        try register register "{{scratch}}/missing"
+        try unregister unregister missing
+        try "settings set" settings set polispec.operator someone
+        try "settings unset" settings unset polispec.operator
+        try "ledger init" ledger init
+        try "harness install" harness install --harness nothing
+        try "harness uninstall" harness uninstall --harness nothing
+        try seal seal --from "{{scratch}}/missing"
+        try "plane activate" plane activate missing
+        try "plane rollback" plane rollback missing
+        try "catalog activate" catalog activate nothing
+        try "catalog deactivate" catalog deactivate nothing
+        try "catalog provision" catalog provision nothing/nothing --from "{{scratch}}/missing"
+        try "exceptions add" exceptions add
+        try "exceptions promote" exceptions promote missing
+        try "exceptions remove" exceptions remove missing
+        try install directives install --harness nothing
+        try uninstall directives uninstall --harness nothing
+        try "no-entry close" no-entry close "{{scratch}}/missing"
+        try "no-entry open" no-entry open "{{scratch}}/missing"
+        try "agents render" agents render "{{scratch}}/missing"
+        try "hook git install" hook git install missing dev
+        try "hook git uninstall" hook git uninstall missing dev
+        try "specs link" specs link
+        try "specs promote" specs promote
+        try promote promote missing --to test
+        try "delegate grant" delegate grant missing
+        try "delegate revoke" delegate revoke missing
+        try "contract approve" contract approve missing
+        try "contract render" contract render missing --write
+        try "behavior render" behavior render missing --write
+        try "code generate" code generate "{{scratch}}/missing"
+        try "code baseline" code baseline "{{scratch}}/missing"
+        try "proof except" proof except missing
+        try manifest manifest missing --write
+        try "deployments scan" deployments --scan
+    home: true
+    timeout: 120
+    expect:
+      exit: 0
+      stdout_includes: ["recorded deployments scan", "recorded settings unset", "recorded harness uninstall", "recorded delegate revoke", "recorded code baseline"]
+      stdout_excludes: ["MISSING"]
+  - name: uninstall leaves the backups and says where they are
+    run: ["{{polispec}}", uninstall, --harness, codex, --scope, user]
+    home: true
+    expect:
+      exit: 0
+      stderr_includes: ["taken before uninstall", "harness backups are kept in {{scratch}}/polispec-data/harness-backup; uninstall never removes them"]
+  - name: without git a declined offer gives one zip for each installed, updated and deleted policy
+    run:
+      - sh
+      - -c
+      - |
+        set -u
+        mkdir -p "{{scratch}}/nogit"
+        for tool in ruby sh env; do ln -sf "$(command -v $tool)" "{{scratch}}/nogit/$tool"; done
+        ln -sf "$(command -v ruby)" "{{scratch}}/nogit/apt-get"
+    home: true
+    stop: true
+    expect:
+      exit: 0
+  - name: the offer shows the exact command and a no is remembered
+    run: ["{{polispec}}", backup, create, --reason, first-without-git]
+    env: { PATH: "{{scratch}}/nogit" }
+    home: true
+    tty: ["n"]
+    expect:
+      exit: 0
+      stdout_includes: ["It can be installed with: ", "apt-get install -y git", "Run that command now? [y/N]", "this backup is a zip file"]
+  - name: polispec backup git asks again and a failed install keeps the zip form
+    run: ["{{polispec}}", backup, git]
+    env: { PATH: "{{scratch}}/nogit" }
+    home: true
+    tty: ["y"]
+    expect:
+      exit: 1
+      stdout_includes: ["Run that command now? [y/N]", "git was not installed"]
+  - name: one zip for the install, the update and the removal, and a repeated failure adds none
+    run:
+      - sh
+      - -c
+      - |
+        set -u
+        zips="{{scratch}}/polispec-data/harness-backup/zips"
+        real="$PATH"
+        count() { (PATH="$real"; ls "$zips" | wc -l | tr -d ' '); }
+        export PATH="{{scratch}}/nogit"
+        start=$(count)
+        PATH="$real" mkdir -p "{{files}}/tool"
+        "{{polispec}}" register "{{files}}/tool" --id scratch-tool 2>&1 >/dev/null
+        echo "register=$?"
+        installed=$(count)
+        PATH="$real" sed 's/^host: .*/host: smoke-three/' "{{ledger}}" > "{{files}}/third-ledger.yml"
+        "{{polispec}}" apply ledger --from "{{files}}/third-ledger.yml" 2>&1 >/dev/null
+        echo "apply=$?"
+        updated=$(count)
+        plan=$("{{polispec}}" unregister scratch-tool --dry-run --json 2>/dev/null | PATH="$real" sed -n 's/.*"plan_id":"\([^"]*\)".*/\1/p')
+        "{{polispec}}" unregister scratch-tool --confirm "$plan" 2>&1 >/dev/null
+        echo "unregister=$?"
+        deleted=$(count)
+        "{{polispec}}" apply ledger --from "{{scratch}}/missing.yml" 2>&1
+        "{{polispec}}" apply ledger --from "{{scratch}}/missing.yml" 2>&1
+        again=$(count)
+        PATH="$real"
+        echo "steps=$((installed - start)),$((updated - installed)),$((deleted - updated)),$((again - deleted))"
+        for zip in "$zips"/*.zip; do unzip -tq "$zip" >/dev/null || echo "BAD $zip"; done
+        "{{polispec}}" backup verify | tail -n 1
+    home: true
+    timeout: 120
+    expect:
+      exit: 0
+      stdout_includes: ["register=0", "apply=0", "unregister=0", "taken before register", "this backup is a zip file", "taken before apply", "taken before unregister", "was removed again", "steps=1,1,1,1", " backups verified"]
+      stdout_excludes: ["BAD "]
+  - name: a damaged backup fails verify and is not restored from
+    run:
+      - sh
+      - -c
+      - |
+        zips="{{scratch}}/polispec-data/harness-backup/zips"
+        newest=$(ls "$zips" | sort | tail -n 1)
+        id=$(printf '%s' "$newest" | sed 's/.*-\(hbk_[0-9a-f]*\)\.zip$/\1/')
+        printf 'XXXXXXXX' | dd of="$zips/$newest" bs=1 seek=0 conv=notrunc 2>/dev/null
+        "{{polispec}}" backup verify "$id" 2>&1
+        echo "verify=$?"
+        "{{polispec}}" backup restore "$id" --dry-run 2>&1
+        echo "restore=$?"
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["FAILED", "has a damaged entry header", "verify=1", "backup_damaged", "restore=1"]
+  - name: the exact id of a whole zip is noted and a linked skill, a settings file and a mode are changed
+    run:
+      - sh
+      - -c
+      - |
+        set -eu
+        zips="{{scratch}}/polispec-data/harness-backup/zips"
+        oldest=$(ls "$zips" | sort | head -n 1)
+        printf '%s' "$oldest" | sed 's/.*-\(hbk_[0-9a-f]*\)\.zip$/\1/' > "{{scratch}}/zip-id"
+        cp "$HOME/.hermes/config.yaml" "{{scratch}}/hermes-before"
+        printf 'broken\n' > "$HOME/.claude/skills/design/SKILL.md"
+        printf 'broken\n' > "$HOME/.hermes/config.yaml"
+        chmod 644 "$HOME/.claude/hooks/h.sh"
+        printf 'newer\n' > "$HOME/.claude/rules-added.md"
+    home: true
+    expect:
+      exit: 0
+  - name: a zip restores after the typed phrase without git
+    run: [sh, -c, 'id=$(cat "$3"); PATH="$1" exec "$2" backup restore "$id"', sh, "{{scratch}}/nogit", "{{polispec}}", "{{scratch}}/zip-id"]
+    home: true
+    tty: ["restore harness config"]
+    expect:
+      exit: 0
+      stdout_includes: ["content  {{home}}/.hermes/config.yaml", "newer than the backup, left in place: {{home}}/.claude/rules-added.md", "nothing was deleted"]
+  - name: the zip gave back the bytes behind the link, the mode and the link itself
+    run:
+      - sh
+      - -c
+      - |
+        cat "$HOME/.claude/skills/design/SKILL.md"
+        cmp "$HOME/.hermes/config.yaml" "{{scratch}}/hermes-before" && echo same-bytes
+        stat -c %a "$HOME/.claude/hooks/h.sh"
+        readlink "$HOME/.claude/skills"
+        cat "$HOME/.claude/rules-added.md"
+        find "$HOME" -name '*.polispec-restore-*' | grep . || echo no-leftovers
+    home: true
+    expect:
+      exit: 0
+      stdout_includes: ["linked skill", "same-bytes", "755", "{{home}}/dotfiles/skills", "newer", "no-leftovers"]

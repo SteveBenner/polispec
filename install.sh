@@ -13,8 +13,51 @@ else
   data="$HOME/.local/share/polispec"
 fi
 
+git_install_command() {
+  as_root=""
+  if [ "$(id -u)" != "0" ] && command -v sudo >/dev/null 2>&1; then
+    as_root="sudo "
+  fi
+  if command -v apt-get >/dev/null 2>&1; then
+    echo "${as_root}apt-get install -y git"
+  elif command -v dnf >/dev/null 2>&1; then
+    echo "${as_root}dnf install -y git"
+  elif command -v yum >/dev/null 2>&1; then
+    echo "${as_root}yum install -y git"
+  elif command -v pacman >/dev/null 2>&1; then
+    echo "${as_root}pacman -S --noconfirm --needed git"
+  elif command -v zypper >/dev/null 2>&1; then
+    echo "${as_root}zypper --non-interactive install git"
+  elif command -v apk >/dev/null 2>&1; then
+    echo "${as_root}apk add git"
+  elif command -v brew >/dev/null 2>&1; then
+    echo "brew install git"
+  elif command -v port >/dev/null 2>&1; then
+    echo "${as_root}port install git"
+  elif command -v xcode-select >/dev/null 2>&1; then
+    echo "xcode-select --install"
+  fi
+}
+
+if ! git --version >/dev/null 2>&1; then
+  git_command="$(git_install_command)"
+  if [ "$dry_run" != "1" ] && [ -n "$git_command" ] && [ -z "${CLAUDECODE:-}" ] && (: </dev/tty) 2>/dev/null; then
+    echo "polispec needs git to fetch the release and to keep backups of your harness configuration, and git is not installed." >/dev/tty
+    echo "It can be installed with: $git_command" >/dev/tty
+    printf 'Run that command now? [y/N] ' >/dev/tty
+    answer=""
+    read -r answer </dev/tty || answer=""
+    case "$answer" in
+      y | Y | yes | YES | Yes) $git_command </dev/tty >/dev/tty 2>&1 || true ;;
+    esac
+  fi
+  if ! git --version >/dev/null 2>&1; then
+    echo "polispec install: git is required and is not installed, so nothing was changed.${git_command:+ Install it with: $git_command}" >&2
+    exit 1
+  fi
+fi
+
 missing=""
-command -v git >/dev/null 2>&1 || missing="$missing git"
 command -v ruby >/dev/null 2>&1 || missing="$missing ruby"
 if [ -n "$missing" ]; then
   echo "polispec install: missing:$missing" >&2

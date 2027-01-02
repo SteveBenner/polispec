@@ -48,12 +48,7 @@ module Polispec
         if @web && apply && confirm != token
           raise Conflict, "preview changed, review the current files before installing"
         end
-        if apply && !result["changes"].empty?
-          before = Changes.epoch
-          files.apply
-          Changes.record(kind: @remove ? "uninstall" : "install", subject: { "harness" => @harness, "scope" => @scope },
-                         epoch_before: before, details: result.slice("delivery", "opcodes", "changes"))
-        end
+        write(files, result) if apply && !result["changes"].empty?
         result.merge("applied" => apply)
       end
     rescue SystemCallError, IOError => e
@@ -61,6 +56,17 @@ module Polispec
     end
 
     private
+
+    def write(files, result)
+      require_relative "host_backup"
+      kind = @remove ? "uninstall" : "install"
+      HostBackup.around(kind, "directives #{@harness} #{@scope}", repos: @scope == "project" ? [@root] : []) do
+        before = Changes.epoch
+        files.apply
+        Changes.record(kind: kind, subject: { "harness" => @harness, "scope" => @scope },
+                       epoch_before: before, details: result.slice("delivery", "opcodes", "changes"))
+      end
+    end
 
     def validate(options)
       raise Error, "invalid installation parameters" unless options.is_a?(Hash) && (options.keys - OPTIONS).empty?

@@ -157,9 +157,28 @@ module Polispec
       end
 
       def invoke(entry, args)
-        klass = entry.klass
-        status = klass.respond_to?(:run) ? klass.run(args) : klass.new.run(args)
-        status.is_a?(Integer) ? status : 0
+        with_backup(entry.name, args) do
+          klass = entry.klass
+          status = klass.respond_to?(:run) ? klass.run(args) : klass.new.run(args)
+          status.is_a?(Integer) ? status : 0
+        end
+      end
+
+      def with_backup(verb, args)
+        return yield if verb == "code-hook" || (verb == "hook" && args.first != "git")
+
+        require_relative "host_backup/verbs"
+        change = HostBackupVerbs.change(verb, args)
+        return yield unless change
+
+        require_relative "host_backup"
+        json = args.include?("--json")
+        begin
+          HostBackup.around(change.op, change.subject, repos: change.repos) { yield }
+        rescue HostBackup::Failed => e
+          e.report(json: json)
+          1
+        end
       end
 
       def version

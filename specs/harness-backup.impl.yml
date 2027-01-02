@@ -1,0 +1,92 @@
+schema: rstack.blueprint/v1
+task: harness-backup
+version: 0.72.0
+intent: >
+  Before polispec changes a harness, a policy, or its own installation, it takes one complete backup of the harness
+  configuration and of the policies on this computer. With git the backup is a commit in a local repository without a
+  remote. Without git polispec offers to install it, and after a no it writes one zip file for each change. A change
+  whose backup fails does not run.
+harness: claude-code
+worker: { model: inherit, effort: high }
+constraints:
+  - Read AGENTS.md, rules/polispec-stewardship.md, and docs/smoke.md first. Ask veins before grep.
+  - Work only in the worktree of the branch and only in the owns_paths of your slice. Never write to a real harness home, to the live state home, to the live data home, or to /etc. Verify in the smoke sandbox with --out outside the tree, or with a scratch HOME plus scratch XDG and POLISPEC variables.
+  - A refused command is not sent again in another shape. Report it.
+  - No unit tests, comments, docstrings, or agent attribution. Do not commit, tag, push, promote, or install. Delete nothing that you did not create.
+  - Ruby standard library only, Ruby 2.6 to 4.0, Linux and macOS. Every walk, read, and process has a bound as a named constant. No error disappears.
+  - Public repository. No personal paths, names, or hostnames. Test secrets are built at run time.
+decisions:
+  B1_when: >
+    HostBackup.around(op, subject) runs before the first write. Callers are CLI.invoke, through one table of verbs and
+    subcommands, and ApplyCommand, because the web app and exceptions call it directly. Nested calls in one thread take
+    one backup. Dry runs, help, lists, and checks take none. The table holds each verb that writes a harness file, a
+    policy, the ledger, settings, a git hook, or the installation: install, uninstall, restore, pin, steward (not
+    --check), apply, register, unregister, settings set and unset, ledger init, harness install and uninstall, seal,
+    plane activate and rollback, catalog activate, deactivate, and provision, exceptions changes, directives changes,
+    no-entry close and open, agents render, hook git install and uninstall, specs link and promote, editions changes,
+    and backup restore. Check every command file and add what is missing. pause, resume, and allow-once change no
+    configuration and stay out.
+  B2_fail_closed: When the backup cannot be completed and verified the command stops with backup_failed, exit 1, names the cause, and has changed nothing. There is no switch that skips the backup.
+  B3_place: >
+    <NativePin.data_home>/harness-backup, mode 0700, files 0600: repo/ (git), zips/, index.jsonl, lock. One flock for the
+    whole backup, with a bounded wait. A symbolic link, another owner, or a group or world writable folder is refused.
+    The folder is added to ProtectedState. Uninstall never removes it, and says where it is.
+  B4_what: >
+    HostBackup::Sources names, for each harness (claude-code, codex, hermes, antigravity, pi, deepseek-tui), its home with the
+    environment overrides that already exist in the code, and what belongs to configuration: settings, hooks, rules,
+    agents, commands, skills, memories, cron, MCP lists, instruction files, and the lists of plugins and marketplaces
+    (not the plugin caches). Top level regular files with a configuration extension and at most 1 MiB are included even
+    when unknown, so that a new setting file is not missed. Chats, history, caches, logs, telemetry, databases, sockets, and nested
+    .git folders are left out. Also included: managed harness settings under /etc, readable files of /etc/polispec
+    without keys, the ledger, the global shelf, the settings files of polispec and of its rplugin host, catalog state,
+    exceptions, the deployments manifest, controls files, and for each project in the ledger specs/polispec, .claude settings, .codex config and hooks,
+    .mcp.json, AGENTS.md, .agents/directives, and the git hooks. --project and --repo arguments add their folder.
+  B5_links: The home may be a link; it is resolved once. A link inside is recorded as a link. When it points to a regular file the content is stored too, because a write may go through the link. Linked folders are not walked.
+  B6_logins: >
+    Login files (.credentials.json, auth.json, .env and its variants, *.key, *.pem, token and credential files) are left
+    out and listed by name in the manifest. polispec.backup.logins (off | on, default off, machine scope) includes them.
+    A settings file with a key inside is always stored. Output never prints file content.
+  B7_manifest: manifest.json, schema polispec.harness-backup/v1 (new file in schemas/), holds id hbk_<12 hex>, time, op, subject, version, for each entry the original path, stored path, kind, mode, size, sha256, link target, and the lists skipped_logins, unreadable, and too_large. An unreadable or oversized configuration file is reported in the output. An unreadable file in a harness home of the same user fails the backup.
+  B8_git: >
+    Plain files under repo/files/ plus manifest.json, one commit for each change even when nothing moved, subject line
+    "before <op>: <subject>". Runs with no system or global git config, no hooks, no signing, no gc in the foreground, a fixed
+    local identity, core.autocrlf false, and .git/info/attributes that turns off text, filter, ident, and encoding, so that
+    a .gitattributes inside a copy cannot alter bytes. add uses -f. After the commit each blob id in the tree is compared with the
+    bytes that were read. A repository that has a remote is refused. polispec never adds one and never pushes.
+  B9_no_git: >
+    Git counts as present when git --version succeeds. Otherwise, at a terminal (Operator::Tty.terminal?), polispec shows the exact install command for
+    the package manager it finds and asks y or N. Only a yes runs it. A no is remembered in the backup folder, and `polispec backup git` asks again.
+    Without a terminal, or after a no or a failed install, the zip form is used and the output says so. When git appears later it is used from then on, and the zips stay.
+  B10_zip: >
+    zips/<UTC stamp>-<op>-<id>.zip, deflate, written by a small writer on Zlib, so no zip program is needed. A temp file, fsync, rename,
+    then read back and every entry compared. One file for each policy or installation change. When the command then fails
+    and the content equals the newest earlier zip, its own zip is removed again. Zip limits (4 GiB, 65535 entries) are checked, not overrun.
+  B11_restore: >
+    `polispec backup create [--reason TEXT]`, `list [--json]`, `show ID [--json]`, `verify [ID]`, `status [--json]`, `git`, and
+    `restore ID [--path P]... [--dry-run] [--json]`. restore needs the operator's terminal and the phrase "restore harness config", takes a backup
+    first, verifies the chosen one, shows each file that would change, and writes through a temp file and rename with the
+    stored mode. It restores links. It deletes nothing; files that are newer than the backup are listed. A path outside the recorded originals, or one that would pass
+    through a link that was not recorded, is refused. One failed file is reported and makes the exit 1.
+  B12_keep: Nothing is pruned. status and doctor show count and size, and doctor warns above 2 GiB, when the last backup fails verify, and when the repository has a remote.
+  B13_rplugin: rplugin writes to harness homes before polispec code runs. Its manifest gets a generic optional key `before_change`, an argv relative to the plugin root. Installer#apply and #unapply run it before the first write, and stop when it fails. polispec sets it to [bin/polispec, backup, create, --reason, rplugin].
+slices:
+  - id: host-backup
+    worker: coding-worker-high
+    worktree: branch harness-backup of polispec
+    owns_paths: [lib/polispec/**, schemas/harness-backup.v1.yml, polispec.rplugin.yml, smoke/scenarios/harness-backup.yml, install.sh]
+    notes:
+      - NativeSettings and the manifest settings list must agree on the new setting.
+      - install.sh needs git to fetch the release. When it is missing it offers the same install at the terminal, and stops with a clear line otherwise. Every write it causes goes through pin and install, which back up first.
+    acceptance:
+      - New scenario harness-backup.yml with fixtures of claude, codex, and hermes homes. It proves a commit with the old bytes before install and before apply, a linked home, a .gitattributes in a copy that alters nothing, a login file left out and listed and included with the setting on, no remote, a blocked backup that stops the install with the harness unchanged, the zip form with git hidden from PATH and one zip for an installed, an updated, and a deleted policy, a dry run that writes nothing, and a restore (TTY as other scenarios do it) that returns the exact bytes, mode, and link.
+      - Every table entry is exercised or named in the report with its reason.
+      - All scenarios that name install, uninstall, restore, apply, pin, settings, catalog, harness, steward, seal, register, and exceptions give the same verdicts as v0.71.2.
+      - Time of one backup on a 40 MB configuration is reported, for git and zip.
+  - id: rplugin-before-change
+    worker: coding-worker-high
+    worktree: branch before-change of rplugin
+    owns_paths: [lib/rplugin/manifest.rb, lib/rplugin/installer.rb, specs/plugin.yml, docs/**]
+    acceptance:
+      - A scratch plugin whose command succeeds runs it once before the first write, a failing one stops install and uninstall with nothing written, dry run does not run it, and a manifest without the key behaves as before. The timeout is bounded.
+      - rplugin's own check passes for the polispec worktree with the key.
+shared_surfaces: [VERSION, CHANGELOG.md, README.md, AGENTS.md, FEATURES.md, docs/ of polispec, skills/, specs/app.yml, specs/features.yml, proofs/, generated plugin files belong to the session]

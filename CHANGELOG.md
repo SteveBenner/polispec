@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.72.0] - 2027-01-01
+
+polispec backs up the configuration of every harness before it changes anything. No policy verdict changes, except that a write into the backup folder is refused like a write into polispec's other protected folders.
+
+### Added
+
+- A backup before every command that installs, updates, or removes polispec, a policy, or a setting. It holds the configuration of Claude Code, Codex, Hermes, Antigravity, Pi, and the DeepSeek TUI, the managed folders in `/etc`, polispec's own configuration, and the harness and policy files of each project in the ledger. When the backup fails, the command stops with `backup_failed` and nothing is changed. A change made in the web app is covered too. See `docs/harness-backup.md`.
+- With git, each backup is a commit in a repository under `<data home>/harness-backup/repo` that never leaves the computer: polispec adds no remote, never pushes, and refuses a repository that has one. Without git, polispec offers once to install it, and after a no it writes one zip file for each change. Every backup is read back and compared.
+- `polispec backup create`, `list`, `show`, `verify`, `status`, `git`, and `restore`. A restore needs your terminal and the phrase `restore harness config`, checks the backup, takes a new one first, and deletes nothing.
+- The setting `polispec.backup.logins`, off by default. Off, login files such as `auth.json` and `.env` are left out and listed by name.
+- `polispec doctor` shows the number and size of the backups, and warns above 2 GiB, when the repository has a remote, and when the newest backup no longer verifies.
+- `before_change` in the plugin manifest: rplugin 1.21.0 and later runs `polispec backup create` before an install or uninstall. An older rplugin ignores it and installs without a backup.
+
+### Changed
+
+- `install.sh` offers to install git when it is missing. Before, it only stopped.
+- The smoke runner gives its fixture setup, and each step that changes configuration, the scratch home, so a test run never copies your own configuration.
+
 ## [0.71.2] - 2027-01-01
 
 No policy verdict changes.

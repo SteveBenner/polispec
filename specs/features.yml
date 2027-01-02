@@ -272,6 +272,34 @@ features:
     - commands/install, uninstall
     - "--no-record"
     rung: 2
+- id: commands.backup
+  summary: Smoke proof for the commands/backup coverage unit of specs/app.yml.
+  paths:
+  - lib/polispec/commands/backup.rb
+  - lib/polispec/host_backup.rb
+  - lib/polispec/host_backup/**/*
+  - lib/polispec/cli.rb
+  - lib/polispec/commands/apply.rb
+  - lib/polispec/directive_install.rb
+  - schemas/harness-backup.v1.yml
+  - install.sh
+  - smoke/scenarios/harness-backup.yml
+  spec:
+    file: specs/app.yml
+    at: commands/backup
+  targets:
+  - linux-x86-64-ruby3.3
+  - linux-x86-64-ruby4.0
+  - macos-arm64
+  smoke:
+    run:
+    - bin/polispec
+    - smoke
+    - run
+    - "--unit"
+    - commands/backup
+    - "--no-record"
+    rung: 2
 - id: commands.uninstall-all-restore
   summary: Smoke proof for the commands/uninstall --all, restore coverage unit of specs/app.yml.
   paths:

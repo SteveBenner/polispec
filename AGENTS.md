@@ -14,6 +14,11 @@ installs and runs without it.
   rplugin, it is installed with `~/.rplugin/bin/rplugin install polispec` and
   checked with `~/.rplugin/bin/rplugin doctor polispec`, which must report zero
   findings; read rplugin's own `~/.rplugin/AGENTS.md` for that path.
+- Before you install, upgrade, or remove polispec, or apply a policy, read
+  `docs/harness-backup.md`. polispec backs up the configuration of every harness
+  before each such change and stops when the backup fails. Never work around
+  that, tell the person the backup id, and run `polispec backup create` yourself
+  before you edit a harness's settings by hand or use a plugin marketplace.
 - What polispec does and its settings (`polispec.enforce`, `polispec.ledger`,
   `polispec.operator` and `polispec.code.specs_repo`, changed with
   `polispec settings set`, or `rplugin settings` on an rplugin host) are

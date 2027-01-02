@@ -1,0 +1,48 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: polispec.harness-backup/v1
+title: Polispec harness backup manifest
+type: object
+additionalProperties: false
+required: [schema, id, time, op, subject, version, logins, entries, skipped_logins, unreadable, too_large, vanished]
+properties:
+  schema: { const: polispec.harness-backup/v1 }
+  id: { type: string, pattern: "^hbk_[0-9a-f]{12}$" }
+  time: { type: string, minLength: 1 }
+  op: { type: string, minLength: 1 }
+  subject: { type: string }
+  version: { type: string, minLength: 1 }
+  logins: { enum: ["off", "on"] }
+  entries:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [original, kind, mode, size, parent, source]
+      properties:
+        original: { type: string, minLength: 1 }
+        original_b64: { type: string, minLength: 1 }
+        parent: { type: string, minLength: 1 }
+        parent_b64: { type: string, minLength: 1 }
+        stored: { type: string, minLength: 1 }
+        kind: { enum: [file, link] }
+        source: { type: string, minLength: 1 }
+        mode: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        link_target: { type: string }
+        link_target_b64: { type: string, minLength: 1 }
+        resolved: { type: string, minLength: 1 }
+        resolved_b64: { type: string, minLength: 1 }
+        target_mode: { type: integer, minimum: 0 }
+  skipped_logins:
+    type: array
+    items: { type: string, minLength: 1 }
+  unreadable:
+    type: array
+    items: { type: string, minLength: 1 }
+  too_large:
+    type: array
+    items: { type: string, minLength: 1 }
+  vanished:
+    type: array
+    items: { type: string, minLength: 1 }

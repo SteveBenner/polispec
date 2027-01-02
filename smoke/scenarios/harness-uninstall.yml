@@ -41,6 +41,7 @@ steps:
   - name: install the minimal control at user scope into the scratch home
     requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, install, "{{tree}}/examples/controls.minimal.yml", --harness, claude-code, --scope, user, --json]
+    home: false
     env: { PATH: "{{files}}/fakebin" }
     expect:
       exit: 0
@@ -49,6 +50,7 @@ steps:
   - name: uninstall without a TTY is refused with operator_required
     requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, uninstall, "@ID@", --json]
+    home: false
     expect:
       exit: 3
       json:
@@ -66,6 +68,7 @@ steps:
   - name: a wrong phrase on a TTY is refused with operator_required
     requires: [rplugin_state]
     run: [sh, "{{files}}/lc.sh", "{{home}}", "{{polispec}}", harness, uninstall, "@ID@", --json]
+    home: false
     tty: ["uninstall something-else"]
     expect:
       exit: 3
@@ -85,6 +88,7 @@ steps:
   - name: a receipt owned by another uid is refused even with the right phrase
     requires: [rplugin_state]
     run: [sh, -c, 'id=$(cat "$1/installation-id"); printf "uninstall %s\n" "$id" | script -qec "sh $1/lc.sh $2 $3 harness uninstall $id --json" /dev/null', sh, "{{files}}", "{{home}}", "{{polispec}}"]
+    home: false
     expect:
       exit: 3
       stdout_includes: ['"code":"operator_required"', "requires effective uid 0"]
@@ -103,6 +107,7 @@ steps:
   - name: the right phrase on a TTY uninstalls the overlay
     requires: [rplugin_state]
     run: [sh, -c, 'id=$(cat "$1/installation-id"); printf "uninstall %s\n" "$id" | script -qec "sh $1/lc.sh $2 $3 harness uninstall $id --json" /dev/null', sh, "{{files}}", "{{home}}", "{{polispec}}"]
+    home: false
     expect:
       exit: 0
       stdout_includes: ['"status":"uninstalled"']

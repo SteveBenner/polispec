@@ -30,8 +30,17 @@ module Polispec
     private
 
     def perform(parsed)
+      return carry_out(parsed) if parsed.dry
+
       spec = parsed.spec
-      Trace.step("sealed check", target: spec.kind) { refuse_sealed(spec) } unless parsed.dry
+      Trace.step("sealed check", target: spec.kind) { refuse_sealed(spec) }
+      require_relative "../host_backup"
+      target = spec.kind == :project ? "project:#{spec.id}" : (spec.package || spec.kind).to_s
+      HostBackup.around("apply", target, repos: [spec.repo].compact) { carry_out(parsed) }
+    end
+
+    def carry_out(parsed)
+      spec = parsed.spec
       Trace.step("stewardship") { steward(parsed) } if parsed.with_stewardship && !parsed.dry
       return package_run(parsed, dry: true) if parsed.dry && spec.kind == :package
 

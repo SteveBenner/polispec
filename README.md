@@ -4,7 +4,7 @@
   <img src="assets/logo/polispec-threshold-frost-bottom-center.png" alt="polispec: a white robotic hand points at a frosted glass pane where a Claude Code push to stable is denied by the polispec rule R-PROD-GIT shown in the policy spec below it, above the polispec wordmark" width="100%">
 </p>
 
-> **AI agents:** read [`AGENTS.md`](AGENTS.md) first.
+> **AI agents:** read [`AGENTS.md`](AGENTS.md) first. Before you install, upgrade, or remove polispec, or apply a policy, on somebody's computer, also read [`docs/harness-backup.md`](docs/harness-backup.md): how polispec backs up the harness configuration first, and how to put it back.
 
 **A written rulebook for AI coding agents that work on software real people use.** You write down, once, what an agent may do in each copy of your project. polispec checks every agent action against that rulebook before it happens. It answers *go ahead*, *are you sure?*, or *no*, and always says why and what to do instead.
 
@@ -758,6 +758,8 @@ For a mixed catalog, preview `polispec install --directives all --harness codex 
 
 To add specific instructions or hooks to a project, run `polispec install --list-directives` or open **Change → Install directives** in `polispec web`. Preview both kinds of change with `polispec install --directives POLISPEC --harness codex --delivery both --dry-run`. See [selective installation](docs/operator.md#selective-installation) for user scope, custom catalogs, and removal.
 
+**Your configuration is backed up first.** Before polispec installs, updates, or removes anything, or applies a policy, it copies the configuration of every harness it finds (Claude Code, Codex, Hermes, and others) into a git repository that stays on your computer, or into one zip file for each change when there is no git. If the backup fails, nothing is changed. Login files are left out unless you turn them on. `polispec backup list` shows the backups and `polispec backup restore <id>` puts one back. A plugin marketplace changes files before polispec can run, so run `polispec backup create` before you install or update that way. See [harness backups](docs/harness-backup.md).
+
 polispec needs Ruby 2.6 or later and git, and no gems beyond the standard library. It works with Claude Code and Codex out of the box. Pick one way in:
 
 **One line.** Fetches the latest release, pins it read-only under `~/.local/share/polispec`, puts `polispec` in `~/.local/bin`, wires the guard into every harness it finds (Claude Code, Codex), and creates an empty starter ledger when the host has none:
@@ -898,6 +900,7 @@ Change settings with `polispec settings set <key> <value>`, which writes `~/.con
 - `polispec.lint.on_write`: `on` (default) or `off`. On, every generator that writes a structured file refuses an output with an error finding (`lint_failed`) and writes nothing; off restores the 0.41.1 behavior ([lint](docs/operator.md#linting-generated-files)).
 - `polispec.lint.doctor`: `on` (default) or `off`. On, `doctor` files the host-scope lint findings as `lint_<code>`.
 - `polispec.lint.strict`: `off` (default) or `on`. On, a warning finding makes `polispec lint` exit 1.
+- `polispec.backup.logins`: `off` (default) or `on`. On, harness backups also store login files such as `.credentials.json`, `auth.json`, and `.env`, which hold live tokens ([harness backups](docs/harness-backup.md)).
 - `polispec.verbose.trace`: `on` (default) or `off`. On, a run with `--verbose` also writes its trace to a 0600 file under `<state home>/trace/`; off streams to stderr only and writes no file ([watching an operation](docs/operator.md#watching-an-operation---verbose)).
 - `polispec.verbose.operations`: `auto` (default), `always` or `off`. Auto streams `promote` and `deploy` when stderr is a terminal; always streams them wherever stderr goes, including an agent shell and a delegate run log; off leaves it to `--verbose` and `POLISPEC_VERBOSE`.
 - `polispec.verbose.pty`: `off` (default) or `on`. On, while a trace is on, gate, deploy, health and after steps get a pseudo-terminal on stdout and stderr, so a program that buffers a pipe prints line by line. A program may behave differently on a terminal ([watching an operation](docs/operator.md#watching-an-operation---verbose)).
@@ -969,6 +972,7 @@ Today polispec governs where an agent may act and how code travels to users. Wit
 - [`docs/environments.md`](docs/environments.md): the environment manifest, applying environment control, `[ENVS]`, and git hooks.
 - [`docs/packages.md`](docs/packages.md): packages, `plan`, `apply`, classification, verdict replay, and `--with-stewardship`.
 - [`rules/polispec-stewardship.md`](rules/polispec-stewardship.md): the rule agents follow when they install, change, or repair polispec and its rulebooks.
+- [`docs/harness-backup.md`](docs/harness-backup.md): the backup taken before every change: what it holds, where it is, and how to restore it.
 - [`docs/operator.md`](docs/operator.md): sealed authority, protected allow-once, promote, deploy, pause, and host wiring.
 - [`docs/harness-controls.md`](docs/harness-controls.md): grammar, native installation, authority ceilings, editions, and verification limits.
 - [`docs/web.md`](docs/web.md): the local web app: starting it, sessions and CSRF, every view, write safety, the author panel, the exceptions delegate, registration, the lock edition, local storage, and the API.

@@ -29,4 +29,4 @@ polispec records every place it is deployed in one manifest. `polispec uninstall
 ## Never
 
 - Do not run `polispec uninstall --all` or `polispec restore <id>` without `--dry-run` from an agent shell.
-- Do not delete a backup directory.
+- Do not delete a backup directory, and nothing under `<data home>/harness-backup`: those are the copies of the harness configuration taken before each change (`docs/harness-backup.md`), and uninstall leaves them.

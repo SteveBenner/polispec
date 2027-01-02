@@ -182,7 +182,7 @@ module Polispec
       end
 
       def sh(layout, argv, chdir, label)
-        result = Exec.run(argv, env: layout.env, chdir: chdir, timeout: 120)
+        result = Exec.run(argv, env: layout.env(home: true), chdir: chdir, timeout: 120)
         return result if result.exit == 0 && !result.timed_out
 
         detail = result.error || (result.timed_out ? "timed out" : "exit #{result.exit}: #{(result.stderr.empty? ? result.stdout : result.stderr).strip.lines.last(3).join(' ').strip[0, 300]}")

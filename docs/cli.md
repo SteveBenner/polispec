@@ -73,6 +73,9 @@ Plan targets: a package (`environment-control` and others), `project:ID`, `globa
 | `shadow start --runtime TREE`, `shadow stop` | Run a candidate runtime in shadow beside the live guard, then end it | agent + yes | writes `shadow.json` in the state home |
 | `install --harness H` | Wire hooks and skill links | agent + yes | writes harness settings, with backups |
 | `uninstall --harness H` | Remove marked hooks and links | agent + yes | writes |
+| `backup create\|list\|show\|verify\|status` | Copies of the harness configuration, taken before every change ([harness backups](harness-backup.md)) | agent | `create` writes a backup; the others read |
+| `backup git` | Offer to install git for the backups | operator | may install git |
+| `backup restore ID [--path P] [--dry-run]` | Put a backup back | agent for `--dry-run`; operator for the real one | writes, needs `restore harness config` |
 | `uninstall --all`, `restore` | Remove or restore every deployment | operator | writes, needs `uninstall polispec` or `restore polispec` |
 | `steward [--check]` | Stewardship rule links, runtime protection, pinned runtime | agent; `steward` itself agent + yes | `--check` reads |
 | `settings set\|unset` | Change a setting | agent + yes | writes the settings file; refused while sealed |
