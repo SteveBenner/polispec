@@ -16,6 +16,19 @@ fixture:
       status: live
       checkouts: true
 steps:
+  - name: keep a launcher from before the global pause, as an open session has
+    run: [sh, -c, 'mkdir -p "$2/old/bin" "$2/files/bin" && ln -s "$1/lib" "$2/old/lib" && ln -s "$3" "$2/files/bin/polispec" && sed "/^if .*paused_at=/,/^fi$/d" "$1/bin/polispec-guard" > "$2/old/bin/polispec-guard" && chmod 755 "$2/old/bin/polispec-guard" && ! grep -q paused_at "$2/old/bin/polispec-guard"', sh, "{{tree}}", "{{scratch}}", "{{polispec}}"]
+    expect: { exit: 0 }
+  - name: an older launcher denies the write and starts the judge
+    run: ["{{scratch}}/old/bin/polispec-guard", pretool, --harness, claude]
+    env: { HOME: "{{scratch}}/home", POLISPEC_BIN: "{{scratch}}/files/bin/polispec", POLISPEC_JUDGE_IDLE: "120" }
+    stdin: "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"{{scratch}}/projects/readme.txt\",\"content\":\"x\"},\"cwd\":\"{{scratch}}/projects\",\"session_id\":\"old\"}"
+    expect: { exit: 0, stdout_includes: ["SMOKE-WRITE"] }
+  - name: the judge comes up
+    requires: [bash5]
+    run: [sh, -c, 'i=0; while [ "$i" -lt 100 ]; do if "$1" judge status >/dev/null 2>&1; then exit 0; fi; i=$((i+1)); sleep 0.2; done; exit 1', sh, "{{polispec}}"]
+    timeout: 40
+    expect: { exit: 0 }
   - name: an agent shell cannot pause everything
     run: ["{{polispec}}", pause, --all]
     expect: { exit: 1, stderr_includes: ["not_tty"] }
@@ -36,6 +49,11 @@ steps:
   - name: the same hook lets the write through
     hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "during" }, cwd: "{{scratch}}/projects" }
     expect: { decision: allow }
+  - name: an older launcher gets an allow from the judge
+    run: [sh, -c, 'before=$(wc -c < "$2/state/judgments.jsonl"); answer=$(printf "%s" "$3" | "$1" pretool --harness claude) || exit 1; test -z "$answer" && "$4" judge status >/dev/null && test "$before" = "$(wc -c < "$2/state/judgments.jsonl")" && ! grep -q judge_stale "$2/state/launcher.jsonl" && echo "silent allow"', sh, "{{scratch}}/old/bin/polispec-guard", "{{scratch}}", "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"{{scratch}}/projects/readme.txt\",\"content\":\"x\"},\"cwd\":\"{{scratch}}/projects\",\"session_id\":\"old\"}", "{{polispec}}"]
+    requires: [bash5]
+    env: { HOME: "{{scratch}}/home", POLISPEC_BIN: "{{scratch}}/files/bin/polispec" }
+    expect: { exit: 0, stdout_includes: ["silent allow"] }
   - name: another harness is paused too
     hook: { harness: codex, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "during" }, cwd: "{{scratch}}/projects" }
     expect: { decision: allow }
@@ -48,3 +66,6 @@ steps:
   - name: the hook denies the write again
     hook: { harness: claude, event: pretool, tool: Write, input: { file_path: "{{scratch}}/projects/readme.txt", content: "after" }, cwd: "{{scratch}}/projects" }
     expect: { decision: deny, rule: SMOKE-WRITE }
+  - name: the judge stops
+    run: ["{{polispec}}", judge, stop]
+    expect: { exit: 0 }

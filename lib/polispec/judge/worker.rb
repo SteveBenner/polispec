@@ -142,6 +142,8 @@ module Polispec
 
         payload = payload.byteslice(marked, bytes - marked)
 
+        return reply(conn, "0", "") && nil if GlobalPause.since
+
         outcome = CODE_MODES.include?(mode) ? run_code(mode, harness, payload) : run_judge(mode, harness, payload, caller_pid(caller_text))
         hold_pending
         return refuse(conn) unless outcome

@@ -1,6 +1,8 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: MIT
 
+require_relative "../global_pause"
+
 module Polispec
   module Code
     class Hook
@@ -16,6 +18,8 @@ module Polispec
       end
 
       def run(args)
+        return 0 if GlobalPause.since
+
         mode = args.shift
         index = args.index("--harness")
         harness = index ? args[index + 1].to_s : ""

@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.73.1] - 2027-01-02
+
+### Fixed
+
+- `polispec pause --all` did not cover a harness session opened before the upgrade to 0.73.0. Such a session keeps its older launcher, which sent its calls to the resident judge, and the judge still judged them. The judge and `polispec code-hook` now honor the pause as well.
+
 ## [0.73.0] - 2027-01-02
 
 A global pause: `polispec pause --all` switches every check off in every harness and project until `polispec resume --all`.

@@ -651,6 +651,8 @@ features:
   - lib/polispec/commands/hook.rb
   - lib/polispec/global_pause.rb
   - bin/polispec-guard
+  - lib/polispec/judge/worker.rb
+  - lib/polispec/code/hook.rb
   - smoke/scenarios/global-pause.yml
   spec:
     file: specs/app.yml
