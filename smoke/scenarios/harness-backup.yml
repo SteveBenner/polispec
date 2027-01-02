@@ -222,11 +222,12 @@ steps:
         "{{polispec}}" settings set polispec.backup.logins on
         "{{polispec}}" backup create --reason with-logins
         repo="{{scratch}}/polispec-data/harness-backup/repo"
-        git -C "$repo" show "HEAD:files$HOME/.codex/auth.json" | grep -qF "$(cat "$HOME/secret")" && echo login-stored
+        stored() { git -C "$repo" show "HEAD:files$1"; }
+        stored "$HOME/.codex/auth.json" | grep -qF "$(cat "$HOME/secret")" && echo login-stored
         "{{polispec}}" backup status
         "{{polispec}}" settings unset polispec.backup.logins
         "{{polispec}}" backup create --reason without-logins
-        git -C "$repo" show "HEAD:files$HOME/.codex/auth.json" >/dev/null 2>&1 || echo login-left-out
+        stored "$HOME/.codex/auth.json" >/dev/null 2>&1 || echo login-left-out
     home: true
     expect:
       exit: 0

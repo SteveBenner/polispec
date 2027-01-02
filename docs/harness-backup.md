@@ -124,7 +124,7 @@ The backups are plain git and plain zip. `manifest.json` lists each file with it
 
 ```
 git -C ~/.local/share/polispec/harness-backup/repo log --oneline
-git -C ~/.local/share/polispec/harness-backup/repo show HEAD:files/home/you/.claude/settings.json
+git -C ~/.local/share/polispec/harness-backup/repo show "HEAD:files$HOME/.claude/settings.json"
 ```
 
 ## When a backup fails
