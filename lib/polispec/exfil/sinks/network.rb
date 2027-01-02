@@ -70,7 +70,7 @@ module Polispec
           parts, clear = input_parts(cmd, line)
           parts.unshift(text(literal(rest).join(" ")))
           parts.concat(substitution_parts(rest, cmd.cwd))
-          clear = false if rest.any? { |item| Classify::Support.dynamic?(item) || item.to_s.match?(/\$[({A-Za-z_]/) }
+          clear = false if rest.any? { |item| Classify::Support.dynamic?(item) }
           options_given = args.take(args.length - rest.length) + rest.map(&:to_s).take_while { |word| word.start_with?("-") }
           add("ssh", [Sinks.host_of(host)], parts, clear, via: via, reroute: ssh_routes(options_given))
         end

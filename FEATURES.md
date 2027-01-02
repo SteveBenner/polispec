@@ -1,6 +1,6 @@
 # Features
 
-The 0.72.1 candidate keeps the check on outgoing data from running out of time: repeated content is scanned once, the operating system's own programs are not scanned, large local copies get a small allowance of their own, and a command that `bwrap` seals off from the network is not a send.
+The 0.72.1 candidate keeps the check on outgoing data from running out of time: repeated content is scanned once, the operating system's own programs are not scanned, large local copies get a small allowance of their own, a command that `bwrap` seals off from the network is not a send, and a send that was inspected in full and matches nothing no longer asks.
 
 The 0.72.0 candidate backs up the configuration of every harness before polispec changes anything, as a commit in a git repository that stays on the computer, or as one zip per change without git. A failed backup stops the change. `polispec backup restore` puts one back after a typed phrase, verifies it first, and deletes nothing. Login files are left out unless `polispec.backup.logins` is on. The scenario `harness-backup` covers the git and the zip form, both restores, damaged and blocked backups, and every command that takes one (`docs/harness-backup.md`). Not proven: macOS, and a git install accepted at the offer.
 

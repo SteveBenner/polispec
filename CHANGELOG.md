@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.72.1] - 2027-01-02
 
-The check on outgoing data no longer runs out of time on ordinary commands.
+The check on outgoing data no longer runs out of time on ordinary commands, and asks only about sends it could not inspect.
 
 ### Fixed
 
@@ -16,6 +16,8 @@ The check on outgoing data no longer runs out of time on ordinary commands.
 
 ### Changed
 
+- **Loosened:** after a session read something sensitive, a send that was inspected in full and matches nothing it read is no longer a question. Before, `POLISPEC-EXFIL-UNCLEAR` asked about every send of such a session. A match is still denied, a send that cannot be inspected still asks, and the conditions for `git push` and the lock edition are unchanged. What this gives up: a secret that an agent rewords or summarizes matches nothing, and now leaves without a question.
+- **Loosened:** an `ssh` command whose `$` stands in single quotes counts as inspected, because that text is expanded on the other computer. A value filled in on this computer still counts as not inspected.
 - **Loosened:** a command inside `bwrap` with `--unshare-all` or `--unshare-net` has no network and is no longer judged as a send. One with `--share-net`, or with a bind that could hold a socket (`/`, `/run`, `/tmp`, `/var/lib`, or the home folder), still is.
 - **Loosened:** the part of a large local copy that was not read within 0.4 s no longer causes a question. Nothing from that part is recorded; the content is scanned when it is sent. A large copy into an archive format that polispec cannot open, such as zip, can hide what it holds from that later scan.
 - The limit for the whole check is 3 s instead of 1.5 s, and the message no longer advises a retry.

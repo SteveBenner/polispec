@@ -216,7 +216,7 @@ module Polispec
             next if item.quiet
 
             if marked?
-              next if item.complete && result.inspectable && item.inspectable && verified? && recorded?(item)
+              next if result.inspectable && item.inspectable && verified? && settled?(item)
 
               unclear ||= unclear_verdict(item, result)
             elsif !(result.inspectable && item.inspectable)
@@ -224,6 +224,12 @@ module Polispec
             end
           end
           unclear
+        end
+
+        def settled?(item)
+          return item.complete && recorded?(item) if item.parts.any? { |part| part.type == :git }
+
+          Exfil.ask_level == "warn"
         end
 
         def recorded?(item)
